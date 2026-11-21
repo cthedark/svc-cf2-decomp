@@ -39,3 +39,24 @@ A dated evidence log. Every entry names the method used and a confidence level
   notes-data.md per item.
   - Correction to the 0x081020 entry above: those are card records (card 38 starts at
     0x081024), not a character table.
+- Disassembly pipeline works on Ghidra 12.1.4 (setup in `docs/environment.md`, evidence in
+  `docs/notes-disassembly.md`). 3,595 functions in `config/functions.txt`, mostly found by
+  seeding task "continuation" pointers (`lda XIX,<addr>; ld (XIZ),XIX`). Code is
+  0x200000-0x25FFFF plus an island near 0x26E8xx; 0x270000 up is data. Main loop
+  0x2000FB-0x200156; VBlank alternates 0x2003B7/0x2003F0, so logic likely runs at 30 Hz.
+  String lookup is 0x2067FF (id in WA -> pointer in XDE from the table at 0x2E0000). BIOS calls
+  use `swi 1` or the wrapper at 0x25663E with the number in RW3. Two processor-module bugs
+  fixed (`jr T` treated as conditional; `ldx` length 3 instead of 6). Method: Ghidra headless +
+  `tools/ghidra/*`, cross-checked against ngdis (lengths agree on all but 3 of 90,852
+  instruction starts). Confidence: confirmed for the cross-checked decoding; function list is
+  static only and not yet checked against runtime coverage.
+- The NGPC machine model (MAME TLCS-900/H + TMP95C061 + T6W28, superzazu Z80, our own K2GE,
+  flash and HLE BIOS) boots the game to its title screen. Frames 1-860 match Mednafen 1.32.1
+  pixel for pixel (offset by Mednafen's 2 startup frames); the title jingle matches in timing
+  and pitch. Pressing A reaches NEW GAME and the story intro. Method: `build/ngpc-run` vs a
+  local Mednafen build, `work/tools/cmp_frames.py` and `cmp_audio.py`. Confidence: confirmed
+  for the attract/title path; menus beyond the intro are not yet compared. Details in
+  `docs/notes-machine.md`.
+- The game reads the joypad from RAM 0x6F82 (filled by the BIOS each VBlank), not port 0xB0,
+  and it needs 0x6C58 = 3 (16 Mbit flash); with 1 its save code erases its own code at
+  0x220000/0x230000. Method: ROM references + runs with each value. Confidence: confirmed.
