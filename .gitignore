@@ -1,0 +1,26 @@
+# Copyrighted inputs: never commit
+rom/
+*.ngc
+*.ngp
+*.npc
+*.bin
+english-patch-ips/
+*.ips
+bios/
+
+# Anything derived from the ROM (extracted assets, dumps, generated code, upscales)
+work/
+extracted/
+generated/
+traces/
+
+# Build output
+build/
+cmake-build-*/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+__pycache__/
+*.pyc
