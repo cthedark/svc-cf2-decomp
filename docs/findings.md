@@ -29,3 +29,13 @@ A dated evidence log. Every entry names the method used and a confidence level
 - 0x081020 and 0x081060 start records 0x40 bytes apart that each hold a short name (the patch
   writes `oruru` into the second half of one). Probably a per-character or per-card table.
   Method: `tools/ips_peek.py 0x081020 0x50`. Confidence: guess.
+- Data format survey done (details and per-claim evidence in `docs/notes-data.md`, clean
+  reference in `docs/formats.md`). Summary: no compression found; font at 0x08D00C (752 8x8
+  2bpp glyphs, escapes `01 xx` and `02 xx` select glyph pages 0x100 and 0x200), full charmap in
+  `config/charmap.tbl` (12 kanji marked unsure); 3,655 strings (~79k characters) through a main
+  text-id table at 0x0E0000, card names at 0x080000; 424 cards as 0x40-byte records from
+  0x0806A4; card pictures as 298-byte tilemaps from 0x115A90 with tiles packed at
+  0x13494A-0x1F4E21. Method: `tools/extract/*.py`, images checked by eye. Confidence: see
+  notes-data.md per item.
+  - Correction to the 0x081020 entry above: those are card records (card 38 starts at
+    0x081024), not a character table.
