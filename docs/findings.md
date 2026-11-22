@@ -68,3 +68,23 @@ A dated evidence log. Every entry names the method used and a confidence level
   17 story backgrounds. Method: RAM dumps and traces from `ngpc-run` during a duel,
   `tools/extract/{tiles,screens}.py`, exports compared pixel for pixel with emulator frames.
   Confidence: confirmed (details and remaining guesses in `docs/notes-data.md`).
+- Static recompiler works (`docs/notes-recomp.md`): 3,821 routines to ~28 MB of C++ generated at
+  build time from the user's ROM. `cf2-verify` shows recompiled == interpreter after every
+  frame for 47,300 frames of `tests/inputs/story_duel.txt` (story, first duel, town map) with
+  99.6% of instructions native. Method: own rebuild in work/build-check, 2026-11-21.
+  Confidence: confirmed on macOS arm64; x86-64 and Windows paths untested.
+- Runtime coverage over the three scripts in `tests/inputs/` reaches 1,294 of 3,589 known
+  functions (36%); 345 entry points Ghidra missed are in `config/runtime_functions.txt`
+  (mostly task continuations run by the task walker at 0x200180). Method: `ngpc-run
+  --coverage` + `tools/coverage_diff.py`. Confidence: confirmed.
+- Story music was missing: CF2 changes T23MOD (0x28) with read-modify-write, and MAME's core
+  reads it as 0, which stopped timer 3 and the Z80. T01MOD/T23MOD now read back what was
+  written. Method: interrupt/PSG-write counts before and after (117 -> 9,977 Z80 IRQs in 2,400
+  frames). Confidence: confirmed.
+- Against Mednafen with input keyed to the game's frame counter and the six raster/RTC
+  random-seed reads pinned, work RAM matches on 51,028 of 51,032 ticks of `deck_save` and the
+  saved flash matches byte for byte. Unpinned, runs diverge because the seed comes from the
+  raster position register 0x8008 (coarse in our model, counts the other way in Mednafen), and
+  Mednafen drops 69 frames vs our 9. Open: ~0.64 lost timer-2 interrupts per frame, dialogue
+  gradient 2 lines early. Method: patched local Mednafen build. Confidence: confirmed
+  (details in `docs/notes-coverage.md`).

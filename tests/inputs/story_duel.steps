@@ -1,0 +1,41 @@
+# Fresh cart (no --save): title -> NEW GAME -> story intro -> name entry -> deck
+# select -> tutorial (left at its step menu) -> first duel against Haruna -> main menu.
+# Timing was found by viewing ngpc-run frames; see tests/inputs/README.md.
+include story_prefix.steps
+# The rest of the duel: a fixed cycle (duel_cycle.steps, about 2,190 frames) that
+# plays the first hand card, attacks and ends the turn, with B presses to back out
+# of whatever prompt is open. 17 cycles outlast the duel whichever way the cards
+# fall (it ended about frame 27,100 in a plain run and 33,700 with --pin-reads);
+# the same presses then carry the story on to the town map.
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+mark map
+# On the town map: OPTION MENU -> BACK TO MAIN MENU, which first asks to save (yes).
+wait 60
+tap B x3 g30
+tap O g80
+tap down g40          # CARD MENU / SAVE / BACK TO MAIN MENU
+tap down g40
+tap left g40
+tap A g80             # BACK TO MAIN MENU
+tap left g40          # "save?" yes
+tap A g80
+wait 300
+tap A g80             # "saved"
+wait 150
+mark main-menu        # cursor on STORY

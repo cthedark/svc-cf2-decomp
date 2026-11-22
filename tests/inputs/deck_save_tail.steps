@@ -1,0 +1,72 @@
+# From the main menu (cursor on STORY): DECK WORK, deck building, album, SAVE.
+# Shared by deck_save.steps and oracle_deck_save.steps.
+tap down g30          # main menu: STORY, BATTLE, DECK WORK, SAVE
+tap down g30
+wait 30
+tap A g60             # DECK WORK
+wait 120
+mark deck-work
+tap A g80             # CARD MENU
+wait 60
+mark card-menu
+tap A g60             # BUILD DECK
+wait 30
+tap A g60             # deck 1 (SNK deck)
+wait 60
+mark deck-make
+tap down x3 g16       # move in the card list
+tap left g30          # page back / forward
+tap right g30
+tap down x10 g10
+tap O g60             # OPTION: sort, twice
+tap O g60
+tap A g60             # card detail
+wait 20
+tap B g60             # close the detail
+wait 60
+tap B g60             # cursor to the tab row (SNK / CAP / AC / RE)
+wait 60
+tap right g30         # tabs
+tap right g30
+tap left g30
+tap left g30
+tap B g60             # menu: DECIDE / CANCEL / BREAK UP
+tap A g80             # DECIDE
+wait 40
+mark card-menu-again
+tap down g30          # CARD ALBUM
+tap A g80
+wait 60
+mark album
+tap down g20
+tap down x3 g16
+tap A g80             # card detail
+tap B g50
+tap right g40         # pages
+tap right g40
+tap left g40
+tap O g60             # sort
+tap up x3 g16
+tap right g40
+tap right g40
+tap B g60             # out of the album
+wait 30
+tap B g60
+wait 30
+tap B g60             # CARD MENU -> DECK WORK
+wait 60
+mark deck-work-again
+tap B g80             # DECK WORK -> main menu
+wait 40
+mark main-menu-again
+tap down g40          # SAVE
+tap A g80
+wait 60
+mark save-prompt
+tap left g40          # "save?" yes
+tap A g80
+wait 200
+mark saved
+tap A g80
+wait 200
+mark main-menu-after-save

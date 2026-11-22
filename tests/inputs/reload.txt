@@ -1,0 +1,83 @@
+# Generated from reload.steps by mkscript.py; edit the .steps file.
+0 -
+100 A
+104 -
+230 A
+234 -
+# main-menu: frame 514
+514 down
+518 -
+548 down
+552 -
+582 down
+586 -
+616 A
+620 -
+# save-screen: frame 780
+780 B
+784 -
+924 up
+928 -
+958 up
+962 -
+992 A
+996 -
+# battle-menu: frame 1136
+1136 down
+1140 -
+1170 down
+1174 -
+1204 down
+1208 -
+1238 down
+1242 -
+1272 A
+1276 -
+# glossary: frame 1436
+1436 A
+1440 -
+1520 down
+1524 -
+1554 down
+1558 -
+1588 down
+1592 -
+1622 A
+1626 -
+1706 A
+1710 -
+1750 A
+1754 -
+1794 A
+1798 -
+1838 A
+1842 -
+1882 A
+1886 -
+1926 A
+1930 -
+2030 B
+2034 -
+2094 B
+2098 -
+2198 up
+2202 -
+2232 A
+2236 -
+# map: frame 2436
+2436 O
+2440 -
+2560 B
+2564 -
+2644 right
+2684 -
+2714 left
+2794 -
+2824 down
+2864 -
+2894 up
+2974 -
+3004 A
+3008 -
+# end: frame 3208
+# end: frame 3208

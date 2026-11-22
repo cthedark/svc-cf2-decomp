@@ -1,0 +1,33 @@
+# One turn of the generic duel cycle used by story_duel.steps (about 1,500 frames).
+# Back out (B), cursor to HAND, play the first card into the slot right of the
+# arrow, back out, ATTACK with the first character and confirm, back out, END TURN,
+# then A through the opponent's turn. Presses that land in the wrong state are
+# harmless: the next B presses recover the battle menu.
+tap B x4 g24
+tap up g20
+tap left g20
+tap left g20
+tap A g40
+tap A g40
+tap A g50
+tap right g24
+tap A g60
+tap A g40
+tap B x4 g24
+tap up g20
+tap left g20
+tap left g20
+tap down g20
+tap A g50
+tap A g50
+tap A g60
+tap A x6 g50
+tap B x4 g24
+tap up g20
+tap left g20
+tap left g20
+tap down g20
+tap right g20
+tap right g20
+tap A g60
+tap A x14 g46

@@ -1,0 +1,49 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# main menu -> SAVE screen (shows the loaded record, answer no) -> BATTLE menu ->
+# GLOSSARY (one entry) -> back -> STORY -> town map: OPTION MENU, then walk the map.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 100
+tap A g80             # CONTINUE (only offered when a save exists)
+wait 200
+mark main-menu
+tap down x3 g30       # SAVE
+tap A g100
+wait 60
+mark save-screen      # CPU 0 won 1 lost, TIME 0:10, ALBUM 30/424
+tap B g80             # "save?" no
+wait 60
+tap up x2 g30         # BATTLE
+tap A g80
+wait 60
+mark battle-menu      # FREE BATTLE, LINK EXHIBITION, LINK DEATHMATCH, TUTORIAL, GLOSSARY
+tap down x4 g30       # GLOSSARY
+tap A g100
+wait 60
+mark glossary
+tap A g80             # "deck" entry
+tap down x3 g30
+tap A g80
+tap A x6 g40
+wait 60
+tap B g60
+tap B g60             # back to the main menu
+wait 40
+tap up g30            # STORY
+tap A g100
+wait 100
+mark map
+tap O g80             # OPTION MENU (card menu, save, back to main menu)
+wait 40
+tap B g80
+hold right 40         # walk the map
+wait 30
+hold left 80
+wait 30
+hold down 40
+wait 30
+hold up 80
+wait 30
+tap A g100
+wait 100
+mark end

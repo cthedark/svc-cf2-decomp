@@ -27,6 +27,7 @@ endif()
 
 # NGPC machine model.
 add_library(ngpc STATIC
+  src/ngpc/coverage.cpp
   src/ngpc/flash.cpp
   src/ngpc/hle_bios.cpp
   src/ngpc/image.cpp
@@ -55,8 +56,14 @@ if(NGPC_BUILD_PLAY)
 endif()
 
 enable_testing()
-add_executable(ngpc-tests tests/test_main.cpp tests/test_k2ge.cpp tests/test_flash.cpp tests/test_input.cpp)
+add_executable(ngpc-tests tests/test_main.cpp tests/test_k2ge.cpp tests/test_flash.cpp tests/test_input.cpp tests/test_coverage.cpp tests/test_machine.cpp)
 target_link_libraries(ngpc-tests PRIVATE ngpc)
 add_test(NAME k2ge COMMAND ngpc-tests k2ge)
 add_test(NAME flash COMMAND ngpc-tests flash)
 add_test(NAME input COMMAND ngpc-tests input)
+add_test(NAME coverage COMMAND ngpc-tests coverage)
+add_test(NAME coverage_repeat COMMAND ngpc-tests coverage_repeat)
+add_test(NAME timer_mode COMMAND ngpc-tests timer_mode)
+
+# Phase 4: static recompiler, runtime and the cf2 / cf2-verify apps (-DCF2_ROM=...).
+include(src/recomp/recomp.cmake)

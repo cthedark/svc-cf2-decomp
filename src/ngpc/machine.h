@@ -15,6 +15,7 @@ extern "C" {
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -41,6 +42,12 @@ public:
 	explicit Cpu(Machine *m) : m_machine(m) {}
 	bool hle_hook() override;
 	void write_byte(uint32_t addr, uint8_t data) override;
+	// T01MOD (0x24) and T23MOD (0x28) read back what was written. The MAME core
+	// treats them as write-only (reads return 0), but CF2 changes T23MOD with a
+	// read-modify-write and its music stops when the read returns 0 (see
+	// docs/notes-coverage.md). Kept here so src/cpu/ stays as vendored.
+	uint8_t read_byte(uint32_t addr) override;
+	void reset_shadow() { m_timer_mode[0] = m_timer_mode[1] = 0; }
 	using tmp95c061_device::m_xwa;
 	using tmp95c061_device::m_xbc;
 	using tmp95c061_device::m_xde;
@@ -48,14 +55,23 @@ public:
 
 private:
 	Machine *m_machine;
+	uint8_t m_timer_mode[2] = { 0, 0 };  // last values written to 0x24, 0x28
 };
 
 struct Options {
 	int language = 0;          // 0x6F87: 0 = Japanese, 1 = English
 	bool audio = false;        // generate audio samples
 	int audio_rate = 48000;    // output rate when audio is on (PSG runs at 192 kHz)
+	// Mix levels (see docs/notes-coverage.md, audio): output = psg_gain * PSG sample
+	// + dac_gain * (DAC byte - 0x80), per channel.
+	float psg_gain = 0.26f;
+	float dac_gain = 100.0f;
 	// Fixed RTC start time (BCD-free, plain values) so runs are reproducible.
 	int rtc_year = 2001, rtc_month = 9, rtc_day = 13, rtc_hour = 12, rtc_minute = 0, rtc_second = 0;
+	// Oracle comparisons only: reads of the raster position (0x8008/0x8009) or the
+	// RTC (0x91-0x97) by an instruction starting at one of these addresses return 0,
+	// so a game's timing-seeded random numbers do not depend on CPU cycle counts.
+	std::vector<uint32_t> pin_read_pcs;
 };
 
 class Machine {
@@ -90,6 +106,10 @@ public:
 	unsigned problem_count() const { return m_problems; }  // unimplemented op/BIOS call
 	// BIOS call usage: call number -> count.
 	const std::map<int, uint64_t> &bios_calls() const { return m_bios_calls; }
+
+	// Called at the start of VBlank (line 151 drawn, before the BIOS joypad copy to
+	// 0x6F82), the point where Mednafen ends a frame. Used for oracle comparisons.
+	std::function<void()> on_vblank_start;
 
 	bool flash_trace = false;  // log every write to cart space
 	bool reg_trace = false;    // log every write to CPU internal registers 0x00-0x7F

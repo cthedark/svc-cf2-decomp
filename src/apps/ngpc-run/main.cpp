@@ -3,15 +3,28 @@
 //
 //   ngpc-run --rom PATH --frames N [--png-every K --out DIR] [--ppm]
 //            [--dump-ram DIR] [--input SCRIPT] [--wav PATH] [--save PATH]
-//            [--lang ja|en] [--trace FROM:TO PATH] [--quiet]
+//            [--lang ja|en] [--trace FROM:TO PATH] [--coverage PATH] [--quiet]
 //
 // --trace FROM:TO PATH logs every instruction (PC, SR, current-bank registers)
 //   executed during frames FROM..TO (0-based) to PATH.
+// --coverage PATH writes every executed instruction start and every call/jump/
+//   interrupt-handler target reached, deduplicated (format: src/ngpc/coverage.h,
+//   read by tools/coverage_diff.py).
+// --oracle-dump DIR writes, at each VBlank start (where Mednafen ends a frame):
+//   DIR/ram.bin (0x4000-0x6FFF appended per frame), DIR/video.txt (frame number and
+//   FNV-1a 64 of the RGB24 picture), DIR/f_NNNNN.rgb raw RGB24 pictures for frames
+//   picked by --rgb-every K and/or --rgb-from N --rgb-to M (1-based), and at the end
+//   DIR/flash.bin (cart 0x3F8000-0x3FFFFF). Same layout as work/oracle/run_cvs.sh.
+//   Also DIR/tickpad.txt: per frame, the game's frame counter (word at 0x4FFA) and
+//   the pad written at that VBlank, for driving the oracle by game tick (CVS_TICKPAD).
+// --pin-reads HEX[,HEX...] makes raster/RTC reads by instructions at these
+//   addresses return 0 (oracle comparisons; see docs/notes-coverage.md).
 // --png-every K writes frame_NNNNN.png (or .ppm) every K frames into --out.
 // --dump-ram DIR writes ram_NNNNN.bin after every frame: CPU 0x4000-0xBFFF
 //   (work RAM, Z80 shared RAM, K2GE registers/VRAM), 32 KiB.
 // --save PATH loads cart flash changes from PATH if it exists and writes them back.
 // Exit code: 0 = ran clean, 1 = usage/IO error, 2 = unimplemented opcode or BIOS call hit.
+#include "../../ngpc/coverage.h"
 #include "../../ngpc/image.h"
 #include "../../ngpc/input_script.h"
 #include "../../ngpc/machine.h"
@@ -24,6 +37,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -43,12 +57,14 @@ static void usage()
 	std::fprintf(stderr,
 	             "usage: ngpc-run --rom PATH [--frames N] [--png-every K --out DIR] [--ppm]\n"
 	             "                [--dump-ram DIR] [--input SCRIPT] [--wav PATH] [--save PATH]\n"
-	             "                [--lang ja|en] [--trace FROM:TO PATH] [--quiet]\n");
+	             "                [--lang ja|en] [--trace FROM:TO PATH] [--coverage PATH] [--quiet]\n"
+	             "                [--oracle-dump DIR [--rgb-every K] [--rgb-from N --rgb-to M]] [--pin-reads HEX,...]\n");
 }
 
 int main(int argc, char **argv)
 {
-	std::string rom_path, out_dir, ram_dir, input_path, wav_path, save_path, trace_path;
+	std::string rom_path, out_dir, ram_dir, input_path, wav_path, save_path, trace_path, coverage_path, oracle_dir;
+	long rgb_every = 0, rgb_from = -1, rgb_to = -1;
 	long frames = 600, png_every = 0, trace_from = 0, trace_to = -1;
 	bool ppm = false, quiet = false, flash_trace = false, reg_trace = false;
 	uint32_t dasm_addr = 0;
@@ -81,6 +97,20 @@ int main(int argc, char **argv)
 				return 1;
 			}
 		}
+		else if (a == "--coverage") coverage_path = next();
+		else if (a == "--oracle-dump") oracle_dir = next();
+		else if (a == "--psg-gain") opt.psg_gain = std::strtof(next().c_str(), nullptr);
+		else if (a == "--dac-gain") opt.dac_gain = std::strtof(next().c_str(), nullptr);
+		else if (a == "--pin-reads") {
+			// --pin-reads HEX[,HEX...]: see Options::pin_read_pcs
+			std::stringstream ss(next());
+			std::string tok;
+			while (std::getline(ss, tok, ','))
+				opt.pin_read_pcs.push_back(uint32_t(std::strtoul(tok.c_str(), nullptr, 16)));
+		}
+		else if (a == "--rgb-every") rgb_every = std::atol(next().c_str());
+		else if (a == "--rgb-from") rgb_from = std::atol(next().c_str());
+		else if (a == "--rgb-to") rgb_to = std::atol(next().c_str());
 		else if (a == "--flash-trace") flash_trace = true;
 		else if (a == "--reg-trace") reg_trace = true;
 		else if (a == "--dasm") {
@@ -162,8 +192,26 @@ int main(int argc, char **argv)
 	if (!ram_dir.empty())
 		fs::create_directories(ram_dir);
 
-	struct Trace { std::FILE *f = nullptr; ngpc::Machine *m = nullptr; } trace;
+	std::unique_ptr<ngpc::Coverage> cov;
+	if (!coverage_path.empty()) {
+		cov = std::make_unique<ngpc::Coverage>([&m](uint32_t pc) {
+			auto [text, len] = disasm_one(m, pc);
+			ngpc::Coverage::Decoded d;
+			d.len = uint8_t(len ? len : 1);
+			d.kind = ngpc::Coverage::classify(text);
+			return d;
+		});
+		cov->root = m.cpu().pc();
+	}
+
+	struct Trace {
+		std::FILE *f = nullptr;
+		bool on = false;
+		ngpc::Machine *m = nullptr;
+		ngpc::Coverage *cov = nullptr;
+	} trace;
 	trace.m = &m;
+	trace.cov = cov.get();
 	if (!trace_path.empty()) {
 		trace.f = std::fopen(trace_path.c_str(), "w");
 		if (!trace.f) {
@@ -174,20 +222,64 @@ int main(int argc, char **argv)
 	auto trace_fn = [](void *ctx) {
 		auto *t = static_cast<Trace *>(ctx);
 		ngpc::Cpu &c = t->m->cpu();
+		if (t->cov)
+			t->cov->step(c.insn_pc(), c.xsp(), t->m->frame_number());
+		if (!t->on)
+			return;
 		const int b = c.regbank();
 		std::fprintf(t->f, "%llu %06X %-28s sr=%04X wa=%08X bc=%08X de=%08X hl=%08X ix=%08X iy=%08X iz=%08X sp=%08X\n",
 		             static_cast<unsigned long long>(t->m->frame_number()), c.insn_pc(),
 		             disasm_one(*t->m, c.insn_pc()).first.c_str(), c.sr(), c.xwa(b), c.xbc(b), c.xde(b), c.xhl(b),
 		             c.xix(), c.xiy(), c.xiz(), c.xsp());
 	};
+	m.cpu().trace_ctx = &trace;
+
+	// --oracle-dump: the same files work/oracle/run_cvs.sh makes Mednafen write.
+	std::FILE *dump_ram = nullptr, *dump_video = nullptr, *dump_tickpad = nullptr;
+	if (!oracle_dir.empty()) {
+		fs::create_directories(oracle_dir);
+		dump_ram = std::fopen((fs::path(oracle_dir) / "ram.bin").string().c_str(), "wb");
+		dump_video = std::fopen((fs::path(oracle_dir) / "video.txt").string().c_str(), "w");
+		dump_tickpad = std::fopen((fs::path(oracle_dir) / "tickpad.txt").string().c_str(), "w");
+		if (!dump_ram || !dump_video || !dump_tickpad) {
+			std::fprintf(stderr, "cannot write in %s\n", oracle_dir.c_str());
+			return 1;
+		}
+		m.on_vblank_start = [&]() {
+			const uint64_t n = m.frame_number() + 1;
+			uint8_t buf[0x3000];
+			for (uint32_t a = 0; a < sizeof(buf); ++a)
+				buf[a] = m.peek(0x4000 + a);
+			std::fwrite(buf, 1, sizeof(buf), dump_ram);
+			std::fprintf(dump_tickpad, "%u %02X\n", unsigned(buf[0xffa] | (buf[0xffb] << 8)), unsigned(script.buttons_at(n - 1)));
+			std::vector<uint8_t> rgb(size_t(ngpc::kScreenW) * ngpc::kScreenH * 3);
+			const uint32_t *fb = m.framebuffer();
+			for (size_t i = 0; i < size_t(ngpc::kScreenW) * ngpc::kScreenH; ++i) {
+				rgb[i * 3] = uint8_t(fb[i] >> 16);
+				rgb[i * 3 + 1] = uint8_t(fb[i] >> 8);
+				rgb[i * 3 + 2] = uint8_t(fb[i]);
+			}
+			uint64_t h = 0xcbf29ce484222325ULL;
+			for (uint8_t c : rgb) {
+				h ^= c;
+				h *= 0x100000001b3ULL;
+			}
+			std::fprintf(dump_video, "%llu %016llx\n", static_cast<unsigned long long>(n), static_cast<unsigned long long>(h));
+			const bool want = (rgb_every > 0 && n % uint64_t(rgb_every) == 0) ||
+			                  (rgb_from >= 0 && long(n) >= rgb_from && long(n) <= rgb_to);
+			if (want) {
+				char name[64];
+				std::snprintf(name, sizeof(name), "f_%05llu.rgb", static_cast<unsigned long long>(n));
+				std::ofstream o(fs::path(oracle_dir) / name, std::ios::binary);
+				o.write(reinterpret_cast<const char *>(rgb.data()), std::streamsize(rgb.size()));
+			}
+		};
+	}
 
 	long ran = 0;
 	for (long fr = 0; fr < frames; ++fr) {
-		if (trace.f) {
-			const bool on = fr >= trace_from && fr <= trace_to;
-			m.cpu().trace_hook = on ? +trace_fn : nullptr;
-			m.cpu().trace_ctx = &trace;
-		}
+		trace.on = trace.f && fr >= trace_from && fr <= trace_to;
+		m.cpu().trace_hook = (trace.on || trace.cov) ? +trace_fn : nullptr;
 		m.set_pad(script.buttons_at(uint64_t(fr)));
 		m.run_frame();
 		++ran;
@@ -214,6 +306,24 @@ int main(int argc, char **argv)
 			break;
 	}
 
+	if (dump_ram) {
+		std::fclose(dump_ram);
+		std::fclose(dump_video);
+		std::fclose(dump_tickpad);
+		std::ofstream o(fs::path(oracle_dir) / "flash.bin", std::ios::binary);
+		for (uint32_t a = 0x3f8000; a < 0x400000; ++a) {
+			const char b = char(m.peek(a));
+			o.write(&b, 1);
+		}
+	}
+	if (cov) {
+		char hdr[160];
+		std::snprintf(hdr, sizeof(hdr), "frames %ld input %s", ran, input_path.empty() ? "-" : input_path.c_str());
+		if (!cov->write(coverage_path, hdr)) {
+			std::fprintf(stderr, "cannot write %s\n", coverage_path.c_str());
+			return 1;
+		}
+	}
 	if (!wav_path.empty()) {
 		auto &au = m.audio();
 		ngpc::write_wav(wav_path, au.data(), au.size() / 2, opt.audio_rate);

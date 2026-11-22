@@ -6,6 +6,10 @@
 // Changes: the MAME device/state/debugger interfaces are removed so the core runs
 // standalone; memory goes through read_byte()/write_byte() virtuals; register
 // accessors and an HLE hook opcode (0x1F) are added for the NGPC HLE BIOS.
+// Static recompiler support (cvs-cf2-decomp, phase 4): tlcs900_access<N> is
+// granted friendship so generated code and its runtime can perform the same
+// operand setup and call the same handlers as execute_op(); run() can be
+// redirected through run_hook. Instruction semantics are unchanged.
 #ifndef MAME_CPU_TLCS900_TLCS900_H
 #define MAME_CPU_TLCS900_TLCS900_H
 
@@ -49,8 +53,13 @@ enum tlcs900_inputs
 };
 
 
+// cvs-cf2-decomp: friend hook for the static recompiler (src/recomp, src/recomp_rt).
+template <int N> struct tlcs900_access;
+
 class tlcs900_device
 {
+	template <int N> friend struct tlcs900_access;
+
 public:
 	virtual ~tlcs900_device() = default;
 	enum
@@ -107,6 +116,10 @@ public:
 	// Called before each instruction when set (instruction tracing).
 	void (*trace_hook)(void *) = nullptr;
 	void *trace_ctx = nullptr;
+	// cvs-cf2-decomp: when set, run(cycles) returns run_hook(run_hook_ctx, cycles)
+	// instead of interpreting (the recompiled-code runtime installs it).
+	int (*run_hook)(void *, int) = nullptr;
+	void *run_hook_ctx = nullptr;
 	uint32_t xssp_value() const { return m_xssp.d; }
 
 	uint8_t RDMEM(offs_t addr) { return read_byte(addr & 0xffffff); }
@@ -690,6 +703,8 @@ protected:
 
 class tlcs900h_device : public tlcs900_device
 {
+	template <int N> friend struct tlcs900_access;  // cvs-cf2-decomp
+
 protected:
 	// construction/destruction
 	tlcs900h_device();

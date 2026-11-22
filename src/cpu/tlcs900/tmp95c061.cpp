@@ -12,7 +12,9 @@ A/D logic are MAME's. Changes, each marked "cvs-cf2-decomp":
 - serial channels kept as storage only (no link cable);
 - a timer, A/D or DMA-end interrupt request now also sets m_check_irqs, so it is
   taken after the next instruction instead of waiting for an unrelated event;
-- save-state and disassembler symbol tables removed.
+- save-state and disassembler symbol tables removed;
+- recomp_quiet() added at the end of the file for the static recompiler (not
+  produced by tools/vendor/adapt_tmp95c061.py; re-add it if the file is rebuilt).
 
 *******************************************************************/
 
@@ -1316,3 +1318,78 @@ void tmp95c061_device::dmemcr_w(uint8_t data)
 	m_dram_access = data;
 }
 
+
+
+/* cvs-cf2-decomp: for the static recompiler's --readable fast blocks.
+   True if running the next `cycles` states as several steps that touch no
+   memory would change nothing but the timer counters and the prescaler: no
+   timer reaches its match value, no A/D conversion ends and no micro-DMA
+   channel has a transfer pending.  Then one tlcs900_handle_timers() call over
+   the sum gives the same state as one call per step.  Conservative: 16-bit
+   cascade mode answers false. */
+bool tmp95c061_device::recomp_quiet(int cycles) const
+{
+	if (m_ad_cycles_left > 0)
+		return false;
+
+	if ((m_sr.b.h & 0x70) != 0x70)
+	{
+		for (int ch = 0; ch < 4; ch++)
+		{
+			const uint8_t vector = (m_dma_vector[ch] & 0x1f) << 2;
+			if (vector >= 0x28 && vector != 0x3c && vector < 0x74)
+			{
+				for (int irq = 0; irq < NUM_MASKABLE_IRQS; irq++)
+				{
+					if (tmp95c061_irq_vector_map[irq].vector == vector &&
+						(m_int_reg[tmp95c061_irq_vector_map[irq].reg] & tmp95c061_irq_vector_map[irq].iff))
+						return false;
+				}
+			}
+		}
+	}
+
+	const uint32_t pre0 = m_timer_pre;
+	const uint32_t pre1 = BIT(m_trun, 7) ? pre0 + uint32_t(cycles) : pre0;
+	auto ticks = [&](int shift) -> int { return int((pre1 >> shift) - (pre0 >> shift)); };
+	auto quiet = [&](int t, int incs) {
+		if (m_timer_change[t] > 0)
+			incs += m_timer_change[t];
+		const int distance = uint8_t(m_t8_reg[t] - m_timer_8[t]) ? uint8_t(m_t8_reg[t] - m_timer_8[t]) : 256;
+		return incs < distance;
+	};
+	for (int pair = 0; pair < 2; pair++)
+		if ((m_t8_mode[pair] & 0xc0) == 0x40)
+			return false;
+
+	if (BIT(m_trun, 0))
+	{
+		static const int tap0[4] = { -1, PRESCALE_T1, PRESCALE_T4, PRESCALE_T16 };
+		const int s = tap0[m_t8_mode[0] & 0x03];
+		/* TIO: counts TI0 pulses, which only the machine raises between slices */
+		if (!quiet(0, s < 0 ? 0 : ticks(s)))
+			return false;
+	}
+	if (BIT(m_trun, 1))
+	{
+		static const int tap1[4] = { -1, PRESCALE_T1, PRESCALE_T16, PRESCALE_T256 };
+		const int s = tap1[(m_t8_mode[0] >> 2) & 0x03];
+		/* TO0TRG counts timer 0 matches, and timer 0 is quiet if running */
+		if (!quiet(1, s < 0 ? 0 : ticks(s)))
+			return false;
+	}
+	if (BIT(m_trun, 2))
+	{
+		static const int tap2[4] = { PRESCALE_T1, PRESCALE_T1, PRESCALE_T4, PRESCALE_T16 };
+		if (!quiet(2, ticks(tap2[m_t8_mode[1] & 0x03])))
+			return false;
+	}
+	if (BIT(m_trun, 3))
+	{
+		static const int tap3[4] = { -1, PRESCALE_T1, PRESCALE_T16, PRESCALE_T256 };
+		const int s = tap3[(m_t8_mode[1] >> 2) & 0x03];
+		if (!quiet(3, s < 0 ? 0 : ticks(s)))
+			return false;
+	}
+	return true;
+}

@@ -1,0 +1,50 @@
+# Shared start of story_duel and oracle_duel: title -> NEW GAME -> intro -> name ->
+# deck select -> tutorial (left) -> first duel up to the generic turn cycle.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 170
+tap A                 # NEW GAME
+wait 100
+mark intro
+# Intro dialogue, then the name screen: these A taps type two "a" kana after the
+# default name (it becomes RIKUTO-a-a) and the cursor ends on the END key; then the
+# "is this OK?" prompt (yes), more dialogue, the SNK/CAPCOM deck choice (SNK) and
+# the first tutorial step.
+tap A x82 g36
+wait 20
+tap B g56             # tutorial step menu: B leaves the tutorial
+wait 60
+mark duel-start
+tap A x40 g36         # battle intro, set-up, draw; places the first character
+wait 40
+tap B g56             # back out of a "support which character?" prompt
+wait 60
+tap B g56
+wait 60
+mark turn1-menu
+tap down g20          # battle menu: down, right, right = END TURN
+tap right g20
+tap right g20
+tap A g40
+wait 30
+tap A x10 g56         # opponent's turn
+wait 40
+mark turn2-menu
+tap A g40             # HAND
+tap A g40             # first card
+tap A g50             # USE
+tap right g30         # move the place arrow to the free slot
+tap A g60             # place it
+wait 60
+tap A g50
+wait 30
+mark turn2-attack
+tap down g30          # ATTACK
+tap A g60
+wait 30
+tap A g60             # attacker
+wait 60
+tap A g60             # "attack?" yes
+mark turn2-battle
+tap A x30 g56
+mark cycles

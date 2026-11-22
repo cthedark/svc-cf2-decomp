@@ -5,7 +5,8 @@
 // (commit 6f9a2f023e1a). Changes: MAME devcb callbacks become std::function;
 // the internal register address map becomes internal_read()/internal_write();
 // the serial channels are reduced to plain registers (no link cable);
-// external bus access goes through ext_read/ext_write.
+// external bus access goes through ext_read/ext_write. Static recompiler support:
+// tlcs900_access<N> is a friend, and recomp_quiet() is added.
 #ifndef MAME_CPU_TLCS900_TMP95C061_H
 #define MAME_CPU_TLCS900_TMP95C061_H
 
@@ -18,6 +19,8 @@
 
 class tmp95c061_device : public tlcs900h_device
 {
+	template <int N> friend struct tlcs900_access;  // cvs-cf2-decomp: static recompiler
+
 public:
 	static constexpr uint8_t PORT_1 = 0; // 8 bit I/O. Shared with D8-D15
 	static constexpr uint8_t PORT_2 = 1; // 8 bit output only. Shared with A16-A23
@@ -64,6 +67,9 @@ public:
 	void set_int_reg(int index, uint8_t value) { m_int_reg[index] = value; m_check_irqs = 1; }
 	uint8_t dma_vector(int ch) const { return m_dma_vector[ch]; }
 	uint32_t timer_pre() const { return m_timer_pre; }
+	// cvs-cf2-decomp: no timer match, A/D end or micro-DMA within `cycles` states
+	// of register-only code (used by the recompiler's --readable fast blocks).
+	bool recomp_quiet(int cycles) const;
 
 protected:
 	virtual void tlcs900_check_hdma() override;

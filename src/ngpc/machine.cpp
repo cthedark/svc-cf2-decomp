@@ -40,7 +40,20 @@ void Cpu::write_byte(uint32_t addr, uint8_t data)
 		std::snprintf(buf, sizeof(buf), "reg: write %02X to %02X (insn at %06X)", data, addr, insn_pc());
 		m_machine->log_event(buf);
 	}
+	if (addr == 0x24)
+		m_timer_mode[0] = data;
+	else if (addr == 0x28)
+		m_timer_mode[1] = data;
 	tmp95c061_device::write_byte(addr, data);
+}
+
+uint8_t Cpu::read_byte(uint32_t addr)
+{
+	if (addr == 0x24)
+		return m_timer_mode[0];
+	if (addr == 0x28)
+		return m_timer_mode[1];
+	return tmp95c061_device::read_byte(addr);
 }
 
 Machine::Machine(const Options &opt) : m_opt(opt)
@@ -111,6 +124,7 @@ void Machine::reset()
 	tlcs900_compat::set_log_sink(cpu_log_sink, this);
 	m_cpu->device_start();
 	m_cpu->device_reset();
+	m_cpu->reset_shadow();
 	m_ram.fill(0);
 	m_io.fill(0);
 	m_k2ge.reset();
@@ -145,6 +159,11 @@ void Machine::reset()
 uint8_t Machine::bus_read(uint32_t addr)
 {
 	addr &= 0xffffff;
+	if (!m_opt.pin_read_pcs.empty() && (addr == 0x8008 || addr == 0x8009 || (addr >= 0x91 && addr <= 0x97))) {
+		for (uint32_t pc : m_opt.pin_read_pcs)
+			if (pc == m_cpu->insn_pc())
+				return 0;
+	}
 	if (addr < 0x80)
 		return m_cpu->internal_read(addr);
 	if (addr < 0xc0)
@@ -368,8 +387,8 @@ void Machine::sound_sync()
 	const int psg_rate = kCpuClock / 32;
 	for (int i = 0; i < n; ++i) {
 		// stream 0 is "right" in MAME's routing (offset 0), stream 1 "left"
-		const int32_t l = m_psg_buf[size_t(n + i)] / 2 + (int32_t(m_dac[0]) - 0x80) * 64;
-		const int32_t r = m_psg_buf[size_t(i)] / 2 + (int32_t(m_dac[1]) - 0x80) * 64;
+		const int32_t l = int32_t(m_opt.psg_gain * float(m_psg_buf[size_t(n + i)]) + m_opt.dac_gain * float(int32_t(m_dac[0]) - 0x80));
+		const int32_t r = int32_t(m_opt.psg_gain * float(m_psg_buf[size_t(i)]) + m_opt.dac_gain * float(int32_t(m_dac[1]) - 0x80));
 		m_resample_sum[0] += l;
 		m_resample_sum[1] += r;
 		++m_resample_n;
@@ -473,6 +492,8 @@ void Machine::run_frame()
 			// The BIOS keeps the joypad state at 0x6F82 for games (they read it there,
 			// e.g. CF2 at 0x20080B). Real hardware updates it from the BIOS VBlank
 			// handler; Mednafen writes it at the same point, the start of VBlank.
+			if (on_vblank_start)
+				on_vblank_start();
 			m_ram[0x6f82 - 0x4000] = m_pad;
 			m_k2ge.set_vblank(true);
 			if (m_k2ge.vblank_irq_enabled())

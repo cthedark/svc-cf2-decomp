@@ -1,0 +1,5 @@
+# story_duel, then DECK WORK -> CARD MENU -> build deck 1 (browse, card detail,
+# sort, tabs, confirm) -> CARD ALBUM (browse, card detail, pages, sort, tabs) ->
+# back to the main menu -> SAVE (yes). Run with --save PATH to keep the save.
+include story_duel.steps
+include deck_save_tail.steps

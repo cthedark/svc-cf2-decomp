@@ -8,7 +8,9 @@ Adapted for cvs-cf2-decomp from MAME src/devices/cpu/tlcs900/tlcs900.cpp
 (mamedev/mame commit 6f9a2f023e1a951ba34f289d6a4d214a9578676b).
 Changes: MAME device plumbing (save states, debugger state, disassembler,
 address spaces) removed; execute_run() becomes run(cycles); opcode 0x1F
-dispatches to hle_hook() for the NGPC HLE BIOS. Instruction semantics are
+dispatches to hle_hook() for the NGPC HLE BIOS. For the static recompiler
+(phase 4): run() returns run_hook() when one is installed, and the ALU/shift
+helper templates are explicitly instantiated. Instruction semantics are
 unchanged.
 
 TODO:
@@ -193,6 +195,28 @@ void tlcs900h_device::device_reset()
 #include "900tbl.hxx"
 #include "900htbl.hxx"
 
+/* cvs-cf2-decomp: the recompiler's --readable output inlines handler bodies,
+   which call these helpers; instantiate them here so they can be linked. */
+#define CF2_INST3(decl) decl(uint8_t) decl(uint16_t) decl(uint32_t)
+#define CF2_BIN(T) template T tlcs900_device::adc<T>(T, T); template T tlcs900_device::add<T>(T, T); \
+	template T tlcs900_device::sbc<T>(T, T); template T tlcs900_device::sub<T>(T, T); \
+	template T tlcs900_device::and_<T>(T, T); template T tlcs900_device::or_<T>(T, T); \
+	template T tlcs900_device::xor_<T>(T, T); template void tlcs900_device::parity<T>(T);
+#define CF2_SHIFT(T) template T tlcs900_device::rl<T>(T, uint8_t); template T tlcs900_device::rlc<T>(T, uint8_t); \
+	template T tlcs900_device::rr<T>(T, uint8_t); template T tlcs900_device::rrc<T>(T, uint8_t); \
+	template T tlcs900_device::sla<T>(T, uint8_t); template T tlcs900_device::sra<T>(T, uint8_t); \
+	template T tlcs900_device::srl<T>(T, uint8_t);
+#define CF2_CF(T) template void tlcs900_device::ldcf<T>(uint8_t, T); template void tlcs900_device::andcf<T>(uint8_t, T); \
+	template void tlcs900_device::orcf<T>(uint8_t, T); template void tlcs900_device::xorcf<T>(uint8_t, T);
+CF2_INST3(CF2_BIN)
+CF2_INST3(CF2_SHIFT)
+CF2_CF(uint8_t)
+CF2_CF(uint16_t)
+#undef CF2_INST3
+#undef CF2_BIN
+#undef CF2_SHIFT
+#undef CF2_CF
+
 
 void tlcs900_device::op_HLE()
 {
@@ -205,6 +229,10 @@ void tlcs900_device::op_HLE()
 
 int tlcs900_device::run(int cycles)
 {
+	/* cvs-cf2-decomp: recompiled code runs the same steps elsewhere */
+	if (run_hook)
+		return run_hook(run_hook_ctx, cycles);
+
 	m_icount = cycles;
 	do
 	{

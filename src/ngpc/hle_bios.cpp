@@ -145,11 +145,11 @@ void Machine::bios_boot_state()
 	// Internal registers
 	c.internal_write(0x22, 0x01);  // TREG0
 	c.internal_write(0x23, 0x90);  // TREG1
-	c.internal_write(0x24, 0x03);  // T01MOD
+	c.write_byte(0x24, 0x03);      // T01MOD (through Cpu: readable shadow)
 	c.internal_write(0x25, 0xb0);  // TFFCR
 	c.internal_write(0x26, 0x90);  // TREG2
 	c.internal_write(0x27, 0x62);  // TREG3
-	c.internal_write(0x28, 0x05);  // T23MOD
+	c.write_byte(0x28, 0x05);      // T23MOD (through Cpu: readable shadow)
 	c.internal_write(0x20, 0x80);  // TRUN: prescaler on, all timers stopped
 	c.set_int_reg(0x0, 0x02);      // INTE0AD: RTC alarm (INT0) at level 2
 	c.set_int_reg(0x1, 0x32);      // INTE45: VBlank (INT4) level 2, Z80 (INT5) level 3
