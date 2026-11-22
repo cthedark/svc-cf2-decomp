@@ -113,3 +113,27 @@ A dated evidence log. Every entry names the method used and a confidence level
   `config/runtime_functions.txt`. A won duel needs pinned random reads
   (`free_battle_win`). Shop and trade machine are not reachable this early in the story;
   story duel 2 is lost by the generic turn cycle, which blocks further story progress.
+
+## 2026-11-22
+
+- Translation groundwork (`docs/l10n.md`, `docs/notes-l10n.md`): `tools/l10n/export.py` exports
+  all 3,881 strings (80,805 glyphs) with control codes as tags, each re-encoding byte-identical
+  to the ROM; language files are flat UTF-8 JSON checked by `tools/l10n/check.py`;
+  `cf2 --lang` loads them into an overlay chip at 0x800000 the ROM's own dialogue code reads.
+  Font CF2 Mono 8 (from GalmuriMono7, OFL, renamed): half-width Latin, 7x7 Hangul. Confirmed on
+  screen for dialogue, prompts, speaker labels and card names; name entry and RAM-built strings
+  not covered. Limit: 1,280 distinct tiles per language.
+- Readable dialogue system (`docs/notes-game.md`): 38 more routines (dialogue box task steps,
+  window setup, display queue, task walker 0x200158, card list cells), 54 in all. With every
+  override on and registers poisoned, all nine scripts play the same game; 0x4080-0x4083 is
+  reported but not failed (the ROM stores a leftover XDE into that slot's resume address and
+  overwrites it before use). Re-checked by the parent on story_duel and deck_save.
+  Confidence: confirmed, with that exclusion; dialogue steps do not yet reproduce the ROM's
+  leftover register values.
+- Duel bot (`docs/notes-duel.md`, `src/bot/`, `ngpc-run --bot story`): reads duel state from
+  RAM (layout in `docs/formats.md`, 'Duel state (RAM)') and drives menus by the game's cursor
+  variables. From a fresh cart it wins duel 1, story duel 2 (9 of 16 deals from the deck_save
+  save), Kido, and makes a card shop exchange (ししおう, frame ~92,500, `tests/inputs/bot_shop.txt`;
+  parent replayed it and saw the card screen). It then loses to Asou every time with the
+  starter deck, so the trade machine was not reached. The recompiler stays in lockstep for
+  100,000 frames of `bot_shop`. Confidence: confirmed.

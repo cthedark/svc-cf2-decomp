@@ -10,6 +10,8 @@
 //     RAM and VRAM and reports any access outside ROM, RAM or VRAM.
 #pragma once
 
+#include "regs.h"
+
 #include <cstdint>
 
 namespace cf2::game {
@@ -19,6 +21,21 @@ public:
 	virtual ~Bus() = default;
 	virtual uint8_t read8(uint32_t addr) = 0;
 	virtual void write8(uint32_t addr, uint8_t value) = 0;
+
+	// Runs the ROM routine at `addr` as a call instruction would: `r` holds the
+	// registers it gets (current bank, XIX/XIY/XIZ, F; XSP = the caller's stack
+	// pointer, the return address is pushed below it) and is left as the routine
+	// leaves them. This is how readable code uses ROM systems that have no
+	// readable version yet (src/game/rom.h names each one). The recompiled
+	// runtime runs the generated code (interrupts, timers and the cycle budget
+	// carry on inside it); cf2-fntest runs the interpreter. Returns false if this
+	// bus cannot run ROM code or the routine did not return normally.
+	virtual bool call_rom(uint32_t addr, Regs &r)
+	{
+		(void)addr;
+		(void)r;
+		return false;
+	}
 
 	// The CPU is little-endian; multi-byte values are read byte by byte, as the
 	// CPU core does, so a value may straddle any boundary.

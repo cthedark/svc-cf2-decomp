@@ -3,12 +3,15 @@
 // in text_render.cpp.
 #include "text.h"
 
+#include "l10n.h"
+
 namespace cf2::game::text {
 
 uint32_t string_address(Bus &bus, uint16_t id)
 {
 	bus.charge(29);
-	return bus.read32(kStringTable + 4u * id);
+	// l10n hook 1: a translated string lives in the overlay (no-op without a language)
+	return l10n::remap(bus.read32(kStringTable + 4u * id));
 }
 
 // The ROM computes 16n in 16 bits and adds it as a signed offset; every glyph
@@ -40,12 +43,14 @@ uint16_t recolour_row(uint16_t row, Colours c)
 void draw_glyph(Bus &bus, uint32_t dest, uint16_t glyph, Colours colours)
 {
 	const uint32_t src = glyph_address(glyph);
+	// l10n hook 3: glyphs 0x300+ of a translation come from its font (no-op without a language)
+	const font::Tile *own = l10n::glyph_tile(glyph);
 	colours.paper &= 3;
 	colours.ink &= 3;
 	// The font is drawn in paper 1 / ink 3; those colours copy the glyph as it is.
 	const bool as_is = colours.paper == 1 && colours.ink == 3;
 	for (uint32_t row = 0; row < 8; ++row) {
-		const uint16_t bits = bus.read16(src + 2 * row);
+		const uint16_t bits = own ? uint16_t((*own)[2 * row] | (*own)[2 * row + 1] << 8) : bus.read16(src + 2 * row);
 		bus.write16(dest + 2 * row, as_is ? bits : recolour_row(bits, colours));
 	}
 	bus.charge(as_is ? 95 : 915);

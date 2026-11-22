@@ -1,0 +1,15 @@
+# Addresses inside generated routines where cf2-recomp (--hooks) also emits the
+# Phase 5 override check, so a readable routine table entry (src/game/routines*.cpp)
+# can sit there. They are task steps: continuation addresses that the ROM code
+# also reaches by falling through or jumping inside a routine. Facts about the
+# ROM (addresses only). Columns: cpu_addr name
+2057C8 dialogue.wait_open
+20599F dialogue.reveal_row0
+2059E0 dialogue.reveal_row1
+205A2D dialogue.reveal_row2
+205B04 dialogue.fast_delay
+205B09 dialogue.next_page
+205BD9 dialogue.close
+205C34 dialogue.wait_close
+205E1D dialogue.answer_delay
+205E38 dialogue.after_answer

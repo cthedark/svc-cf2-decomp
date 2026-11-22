@@ -109,6 +109,14 @@ bool timing_only(uint32_t a)
 	return false;
 }
 
+// Bytes a ROM dead store fills from a leftover register (counted, not failed):
+// the task list set-up stores the XDE it happens to get as the resume address
+// of task slot 0x4080 (`ld (0x4080),XDE` at 0x20270D). That slot is only ever
+// called (0x208029) after 0x20514F-0x205359 store a real step there (coverage of
+// all nine scripts: targets 0x20D09F and 0x20D0AB only). Readable task steps
+// do not reproduce every register the ROM leaves, so the leftover can differ.
+bool dead_store(uint32_t a) { return a >= 0x4080 && a <= 0x4083; }
+
 void usage()
 {
 	std::fprintf(stderr, "usage: cf2-gamecheck --rom PATH --input SCRIPT [--save PATH] [--game LIST] [--poison]\n"
@@ -233,6 +241,7 @@ int main(int argc, char **argv)
 	};
 
 	uint64_t compared = 0, differing = 0, picture_diffs = 0, picture_fails = 0, picture_tearing = 0;
+	uint64_t dead_store_ticks = 0;
 	int picture_dumps = 0;
 	int last_picture_diff = -10;
 	std::vector<std::string> reports;
@@ -259,8 +268,13 @@ int main(int argc, char **argv)
 			++compared;
 			std::vector<std::string> diffs;
 			size_t nd = 0;
+			bool dead_diff = false;
 			for (uint32_t i = 0; i < 0x3000; ++i) {
 				const uint32_t addr = 0x4000 + i;
+				if (x.ram[i] != y.ram[i] && dead_store(addr)) {
+					dead_diff = true;
+					continue;
+				}
 				if (x.ram[i] != y.ram[i] && !timing_only(addr)) {
 					if (nd < 16) {
 						char buf[80];
@@ -301,6 +315,8 @@ int main(int argc, char **argv)
 				}
 				last_picture_diff = x.tick;
 			}
+			if (dead_diff)
+				++dead_store_ticks;
 			tick_result[x.tick] = { true, pic && diffs.empty() };
 			if (!png_dir.empty() && mark_ticks.count(x.tick)) {
 				const std::string &n = mark_ticks[x.tick];
@@ -360,6 +376,9 @@ int main(int argc, char **argv)
 	std::printf("ticks compared: %" PRIu64 ", differing: %" PRIu64 "; picture differs at %" PRIu64 " (%" PRIu64
 	            " single-tick tearing with the same RAM/VRAM, not counted)\n",
 	            compared, differing, picture_diffs, picture_tearing);
+	std::printf("dead-store bytes 0x4080-0x4083 (slot 0x4080 resume set from a leftover XDE) differ at %" PRIu64
+	            " ticks (not counted)\n",
+	            dead_store_ticks);
 	std::printf("save flash 0x3F8000-0x3FFFFF: %s\n", flash_same ? "same" : "DIFFERENT");
 	if (pad_missing)
 		std::printf("warning: B reached an idle tick A never reached; its pad was left as it was\n");

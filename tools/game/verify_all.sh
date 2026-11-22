@@ -1,7 +1,10 @@
 #!/bin/sh
 # Function-level (cf2-fntest) and game-level (cf2-gamecheck --poison) checks of
-# every src/game routine over every tests/inputs script. Needs the saves that
-# tools/game/run_cov.sh writes. Logs go to work/game/verify/.
+# every src/game routine (text, card, dialogue, window, task, list) over every
+# tests/inputs script, plus the ROM-free cf2-game-tests. Needs the saves that
+# tools/game/run_cov.sh writes. Logs go to work/game/verify/. Known: task.run_list
+# fails a few cf2-fntest entries (ROM calls see BIOS/flash state the scratch
+# machine already advanced; docs/notes-game.md 2026-11-22).
 #   BUILD=work/build-game BUILD_RECOMP=work/build-game-recomp tools/game/verify_all.sh [fntest|gamecheck]
 cd "$(dirname "$0")/../.." || exit 1
 ROM=${ROM:-$(ls rom/*.ngc | head -1)}
@@ -35,4 +38,6 @@ if [ "$what" != fntest ]; then
   done
   wait
 fi
+[ -x "$BUILD/cf2-game-tests" ] && "$BUILD/cf2-game-tests"
 grep -H "RESULT" $O/*.log
+grep -H "^dead-store" $O/gc_*.log 2>/dev/null

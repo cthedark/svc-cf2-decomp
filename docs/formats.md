@@ -298,3 +298,78 @@ by chance.
 Not reached yet: the main menu with a save present, deck edit, card list / collection, shop,
 trade machine, world map (bg 16), endings. The window and text-box tiles 0x10A32D-0x10B15C
 are loaded on every screen with text.
+
+## Duel state (RAM)
+
+Work RAM the game keeps during a card battle and around it, as read by the duel bot
+(`src/bot/game_view.*`, `src/bot/town.*`). Evidence and method per field:
+`docs/notes-duel.md`. CPU addresses; words are little-endian.
+
+### Player records
+
+Two records of 0x1A0 bytes: the player at 0x4C40, the opponent at 0x4DE0.
+
+| Offset | Size | Field | Confidence |
+|---|---|---|---|
+| +0x00 | u16 | side / character id written at set-up (player: 0x42C7 + 0x5AF0, opponent: 0x42CF) | likely |
+| +0x02 | u16 | HP / 100 | confirmed |
+| +0x04 | u16 | SP | confirmed |
+| +0x06 | u8 | flags (bits 0-2, 4 tested by the battle commands) | guess |
+| +0x18 | 3 x 0x18 | field slots 0-2 (below) | confirmed |
+| +0x60 | u16 + u16[] | hand: count, then card numbers | confirmed |
+| +0xC8 | u16 + u16[50] | deck: count, then card numbers (next draw first, likely) | confirmed for the count |
+| +0x130 | u16 + u16[] | discard pile: count, then card numbers | confirmed |
+
+Entries past a pile's count are stale.
+
+### Field slot (0x18 bytes)
+
+| Offset | Size | Field | Confidence |
+|---|---|---|---|
+| +0x00 | u16 | card number, 0xFFFF = empty | confirmed |
+| +0x02 | u16 | current BP / 100 (printed BP, minus damage taken, plus supports and boosts) | confirmed |
+| +0x04 | 3 x u16 | support cards attached | likely |
+| +0x0A | u8 | flags: 0x08 just played, 0x10 in battle, 0x40/0x80 united attack | likely |
+| +0x0B | u8 | flags | guess |
+| +0x0C | u8 | state: 1 ready, 2 frozen, 3 just played, 4 solo attacker, 5/6/7 united attack members (5 = leader, "一番手"), 8 countering | confirmed |
+| +0x0D | u8 | slot it counters, 0xFF none | confirmed |
+| +0x10 | 4 x u16 | picture state | guess |
+
+### Duel globals
+
+| Address | Size | Field | Confidence |
+|---|---|---|---|
+| 0x4B80 | u8 | side whose turn it is: 0 player, 1 opponent (also 0 while the player plays a reaction card) | confirmed |
+| 0x4B81 | u8 | turn number | confirmed |
+| 0x4B94 | 6 | card list cursor: +0 index, +1 count, +2 row in the 5-row window, +4 u16 list pointer (0x4CA2 = player's hand) | confirmed |
+| 0x4B9A | 2 | field cursor {index, valid mask}: placing, choosing attackers, choosing a counter; 0-2 the deciding side's slots, 3-5 the other side's | confirmed |
+| 0x4B9C | 2 | second field cursor: the attacker to counter (3-5), the second member of a united attack (0-2) | confirmed |
+| 0x4C30 | u16 | pointer to the cursor record an action/reaction card's target choice uses | confirmed |
+
+On the opponent's row (3-5) RIGHT lowers the index (3 -> 5 -> 4 -> 3): the row is drawn
+mirrored.
+
+### Screen identity
+
+| Address | Size | Field | Confidence |
+|---|---|---|---|
+| 0x4110 | u32 | text renderer's string pointer, left just past the last byte drawn; the main-table string containing it names the message or prompt on screen | confirmed |
+| 0x4168 | u8 | menu record item-count byte | confirmed |
+| 0x416A | u8 | menu cursor item | confirmed |
+| 0x416D | u8 | bit 0: a menu record is up (stays set through the animation a yes/no starts) | confirmed |
+| 0x4174 | u32 | first item of the current menu record (its text id names the menu) | confirmed |
+| 0x4000 | task | first task record; +0 continuation, +6 next task, +8 = 0xFF ends the chain. The second task is the scene task (0x4380 in a duel, 0x4200 the story interpreter) | confirmed |
+| 0x4FDA / 0x4FDB / 0x4FDD | u8 | joypad held / newly pressed / auto-repeat, as the game reads them | confirmed |
+
+### Town map and story flags
+
+| Address | Size | Field | Confidence |
+|---|---|---|---|
+| 0x4220 | u8 | map number (0x10 = the town) | confirmed |
+| 0x40C2, 0x40C6 | u16 | player x, y on the map (nodes 8 pixels apart) | confirmed |
+| 0x4287 | u8 | place the player stands on, 0xFF none | confirmed |
+| 0x5A64 | bits | story flags: flag n = byte n >> 3, bit n & 7 (0x209727); place p is open while flag 0xC8 + p is set | confirmed |
+
+Place rectangles are in ROM: (0x287104) points at a table indexed by map number - 0x10
+of pointers to entries {u16 x, u16 y, u8 width, u8 height, u8 place, u8 pad}, ended by
+0xFFFF (0x20BD73; bounds inclusive). Confidence: confirmed.

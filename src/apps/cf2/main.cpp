@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: MIT
 // cf2: Card Fighters 2 running as recompiled code in an SDL3 window.
 //
-//   cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|en] [--interpreter] [--frames N]
+//   cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en]
+//       [--interpreter] [--frames N]
 //
 // The ROM is still needed at run time for data (graphics, text, cards) and must be
 // the one the build recompiled. --interpreter runs the CPU interpreter instead.
+// --lang: ja (default) = the ROM's text; CODE = lang/CODE.json; or a language file
+// (docs/l10n.md). A language turns on the readable game routines it needs.
+// --bios-lang sets the BIOS language byte 0x6F87 (CF2 shows Japanese either way).
 // --frames N quits after N frames (for scripted smoke tests).
 // Keys: arrows = d-pad, Z = A, X = B, Enter = Option, Esc = quit.
+#include "game/l10n.h"
 #include "ngpc/machine.h"
+#include "override.h"
 #include "rt.h"
 
 #include <SDL3/SDL.h>
@@ -24,7 +30,7 @@ extern const cf2rt::GenTable cf2_gen_table;
 
 int main(int argc, char **argv)
 {
-	std::string rom_path, save_path;
+	std::string rom_path, save_path, lang_arg = "ja";  // l10n: --lang
 	int scale = 4;
 	bool use_interpreter = false;
 	long max_frames = -1;
@@ -35,16 +41,21 @@ int main(int argc, char **argv)
 		if (a == "--rom" && i + 1 < argc) rom_path = argv[++i];
 		else if (a == "--save" && i + 1 < argc) save_path = argv[++i];
 		else if (a == "--scale" && i + 1 < argc) scale = std::max(1, std::atoi(argv[++i]));
-		else if (a == "--lang" && i + 1 < argc) opt.language = std::string(argv[++i]) == "en" ? 1 : 0;
+		else if (a == "--lang" && i + 1 < argc) lang_arg = argv[++i];
+		else if (a == "--bios-lang" && i + 1 < argc) opt.language = std::string(argv[++i]) == "en" ? 1 : 0;
 		else if (a == "--interpreter") use_interpreter = true;
 		else if (a == "--frames" && i + 1 < argc) max_frames = std::atol(argv[++i]);
 		else {
-			std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|en] [--interpreter] [--frames N]\n");
+			std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N]\n");
 			return 1;
 		}
 	}
 	if (rom_path.empty()) {
-		std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|en] [--interpreter] [--frames N]\n");
+		std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N]\n");
+		return 1;
+	}
+	if (lang_arg != "ja" && use_interpreter) {
+		std::fprintf(stderr, "--lang needs the recompiled game (the readable text code), not --interpreter\n");
 		return 1;
 	}
 	std::ifstream f(rom_path, std::ios::binary);
@@ -69,6 +80,28 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	rt.record_fallback_pcs = false;
+
+	// l10n: a language's strings go into an overlay mapped as flash chip 1 at
+	// 0x800000, attached after reset so the BIOS still reports one chip.
+	cf2::game::l10n::Language lang;
+	if (lang_arg != "ja") {
+		const std::string path = lang_arg.find(".json") != std::string::npos ? lang_arg : "lang/" + lang_arg + ".json";
+		if (!lang.load(path, rom, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+		const auto &r = lang.report();
+		std::fprintf(stderr, "cf2: language %s: %d strings translated, %d failed (shown in Japanese)\n",
+		             lang.name().c_str(), r.translated, r.failed);
+		for (const std::string &msg : r.messages)
+			std::fprintf(stderr, "  %s\n", msg.c_str());
+		m.flash(1).attach(cf2::game::l10n::chip_image(lang));
+		cf2::game::l10n::set_active(&lang);
+		if (!cf2rt::use_game_code(rt, "all", false, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+	}
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
 		std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
@@ -156,6 +189,7 @@ int main(int argc, char **argv)
 		             (unsigned long long)s.interp);
 	}
 	rt.detach();
+	cf2::game::l10n::set_active(nullptr);
 	SDL_DestroyAudioStream(audio);
 	SDL_DestroyTexture(tex);
 	SDL_DestroyRenderer(ren);

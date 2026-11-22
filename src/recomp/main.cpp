@@ -2,7 +2,10 @@
 // cf2-recomp: static recompiler for the TLCS-900/H code of Card Fighters 2.
 //
 //   cf2-recomp --rom PATH --functions FILE [--functions FILE ...] [--entries FILE ...] --out DIR
-//              [--units N] [--self-check] [--readable --cpu-src PATH] [--quiet]
+//              [--hooks FILE ...] [--units N] [--self-check] [--readable --cpu-src PATH] [--quiet]
+//
+// --hooks: addresses inside routines (task steps) where the Phase 5 override
+// check is emitted as at a routine entry (src/game/hooks.txt).
 //
 // Decodes the ROM with the interpreter's own opcode tables (through a sandbox CPU
 // instance) and writes one C++ function per routine into DIR:
@@ -886,7 +889,7 @@ void usage()
 {
 	std::fprintf(stderr,
 	             "usage: cf2-recomp --rom PATH --functions FILE [--functions FILE ...] [--entries FILE ...] --out DIR\n"
-	             "                  [--units N] [--self-check] [--readable --cpu-src 900tbl.hxx] [--quiet]\n");
+	             "                  [--hooks FILE ...] [--units N] [--self-check] [--readable --cpu-src 900tbl.hxx] [--quiet]\n");
 }
 
 // Reads "addr [size] [name]" lines (hex addresses, '#' comments).
@@ -932,6 +935,9 @@ public:
 	explicit Emitter(G &gg, std::map<uint32_t, Func> &f) : g(gg), funcs(f) {}
 
 	bool is_entry(uint32_t a) const { return funcs.count(a) != 0; }
+	// Phase 5: --hooks addresses (task steps inside routines) get the override check too.
+	std::set<uint32_t> hooks;
+	bool has_ov_check(uint32_t a) const { return is_entry(a) || hooks.count(a) != 0; }
 
 	std::string jump_to(const Func &f, uint32_t t) const
 	{
@@ -978,7 +984,7 @@ public:
 	{
 		const std::string A = hex(d.addr);
 		o += "L_" + A + ":  // " + d.text + "\n";
-		if (is_entry(d.addr)) {
+		if (has_ov_check(d.addr)) {
 			// Phase 5: a hand-written routine may replace this one (rt.h ov_enter)
 			o += "\tif (CF2_UNLIKELY(R::ov_on(c))) { const int ov_ = R::ov_enter(c, " + lit(d.addr) +
 			     "); if (ov_ == 1) return; if (ov_ == 2) goto unwound; }\n";
@@ -1143,7 +1149,7 @@ public:
 					flush();
 					continue;
 				}
-				if (!run.empty() && (g.decode(run.back()).end != a || is_entry(a)))
+				if (!run.empty() && (g.decode(run.back()).end != a || has_ov_check(a)))
 					flush();  // a routine entry starts its own block (override check at its label)
 				run.push_back(a);
 			}
@@ -1176,7 +1182,7 @@ public:
 int main(int argc, char **argv)
 {
 	std::string rom_path, out_dir;
-	std::vector<std::string> fn_files, entry_files;
+	std::vector<std::string> fn_files, entry_files, hook_files;
 	int units = 32;
 	bool self_check = false, quiet = false, readable = false;
 	std::string cpu_src;
@@ -1192,6 +1198,7 @@ int main(int argc, char **argv)
 		if (a == "--rom") rom_path = next();
 		else if (a == "--functions") fn_files.push_back(next());
 		else if (a == "--entries") entry_files.push_back(next());
+		else if (a == "--hooks") hook_files.push_back(next());  // Phase 5: extra override-check addresses
 		else if (a == "--out") out_dir = next();
 		else if (a == "--units") units = std::max(1, std::atoi(next().c_str()));
 		else if (a == "--self-check") self_check = true;
@@ -1377,6 +1384,16 @@ int main(int argc, char **argv)
 	// Units: split routines in address order into `units` files of similar size.
 	Emitter em(g, funcs);
 	em.readable = readable;
+	for (const auto &p : hook_files) {
+		std::map<uint32_t, std::string> hk;
+		std::string err;
+		if (fs::exists(p) && !read_functions(p, hk, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+		for (const auto &kv : hk)
+			em.hooks.insert(kv.first);
+	}
 	std::vector<std::string> unit_text(static_cast<size_t>(units));
 	{
 		size_t done = 0;

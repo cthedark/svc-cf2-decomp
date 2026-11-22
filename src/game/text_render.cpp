@@ -7,6 +7,7 @@
 #include "text_render.h"
 
 #include "cards.h"
+#include "l10n.h"
 
 namespace cf2::game::text {
 
@@ -188,7 +189,11 @@ void Renderer::insert(uint8_t code)
 	}
 }
 
-void Renderer::insert_string(uint32_t src) { name(src); }
+void Renderer::insert_string(uint32_t src)
+{
+	src = l10n::remap(src);  // l10n hook 4: translated card names (no-op without a language)
+	name(src);
+}
 
 // Codes 18/19: a decimal number without leading zeros (at most 8 digits; the
 // ROM converts the low 24 bits).
@@ -270,12 +275,14 @@ TextResult Renderer::yes_no(uint32_t p, uint8_t cursor)
 	m_win.item_offset[1] = 6;
 	const bool alt = m_win.alt_prompt != 0;
 	m_win.items = kYesNoItems[alt][two_rows];
-	uint32_t q = alt ? kYesNoLabelAlt : kYesNoLabel;
+	// l10n hook 4: a translated label (two-byte glyphs; the ROM label has none,
+	// so glyph_of draws it exactly as before)
+	uint32_t q = l10n::remap(alt ? kYesNoLabelAlt : kYesNoLabel);
 	for (;;) {
 		const uint8_t c = byte(q);
 		if (c == END)
 			break;
-		put_glyph(c);
+		put_glyph(glyph_of(c, q));
 		if (full())
 			break;
 	}
@@ -381,8 +388,14 @@ TextResult Renderer::plain(uint32_t p)
 
 } // namespace
 
-TextResult draw_text(Bus &bus, uint32_t src, TextArea &area) { return Renderer(bus, area).text(src); }
-TextResult draw_plain(Bus &bus, uint32_t src, TextArea &area) { return Renderer(bus, area).plain(src); }
-TextStatus draw_name(Bus &bus, uint32_t &src, TextArea &area) { return Renderer(bus, area).name(src); }
+// l10n hook 4: a ROM string that has a translation is drawn from the overlay
+// (string starts only; no-op without a language).
+TextResult draw_text(Bus &bus, uint32_t src, TextArea &area) { return Renderer(bus, area).text(l10n::remap(src)); }
+TextResult draw_plain(Bus &bus, uint32_t src, TextArea &area) { return Renderer(bus, area).plain(l10n::remap(src)); }
+TextStatus draw_name(Bus &bus, uint32_t &src, TextArea &area)
+{
+	src = l10n::remap(src);
+	return Renderer(bus, area).name(src);
+}
 
 } // namespace cf2::game::text

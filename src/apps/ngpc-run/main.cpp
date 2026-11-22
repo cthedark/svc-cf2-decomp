@@ -23,7 +23,11 @@
 // --dump-ram DIR writes ram_NNNNN.bin after every frame: CPU 0x4000-0xBFFF
 //   (work RAM, Z80 shared RAM, K2GE registers/VRAM), 32 KiB.
 // --save PATH loads cart flash changes from PATH if it exists and writes them back.
+// --bot SPEC lets an input provider (src/bot/bot.h) choose the pad each frame from
+//   the emulated memory; --bot-log PATH is its log, --record PATH writes the pads
+//   it chose as an input script (they replay only under the same machine timing).
 // Exit code: 0 = ran clean, 1 = usage/IO error, 2 = unimplemented opcode or BIOS call hit.
+#include "../../bot/bot.h"
 #include "../../ngpc/coverage.h"
 #include "../../ngpc/image.h"
 #include "../../ngpc/input_script.h"
@@ -64,6 +68,7 @@ static void usage()
 int main(int argc, char **argv)
 {
 	std::string rom_path, out_dir, ram_dir, input_path, wav_path, save_path, trace_path, coverage_path, oracle_dir;
+	std::string bot_spec, bot_log_path, record_path;
 	long rgb_every = 0, rgb_from = -1, rgb_to = -1;
 	long frames = 600, png_every = 0, trace_from = 0, trace_to = -1;
 	bool ppm = false, quiet = false, flash_trace = false, reg_trace = false;
@@ -98,6 +103,9 @@ int main(int argc, char **argv)
 			}
 		}
 		else if (a == "--coverage") coverage_path = next();
+		else if (a == "--bot") bot_spec = next();
+		else if (a == "--bot-log") bot_log_path = next();
+		else if (a == "--record") record_path = next();
 		else if (a == "--oracle-dump") oracle_dir = next();
 		else if (a == "--psg-gain") opt.psg_gain = std::strtof(next().c_str(), nullptr);
 		else if (a == "--dac-gain") opt.dac_gain = std::strtof(next().c_str(), nullptr);
@@ -234,6 +242,30 @@ int main(int argc, char **argv)
 	};
 	m.cpu().trace_ctx = &trace;
 
+	// --bot: the input provider and the recording of what it pressed.
+	std::unique_ptr<cf2bot::Bot> bot;
+	std::FILE *bot_log = nullptr;
+	cf2bot::ScriptRecorder recorder;
+	const cf2bot::Memory bot_mem([&m](uint32_t a) { return m.peek(a); });
+	if (!bot_spec.empty()) {
+		if (!bot_log_path.empty() && !(bot_log = std::fopen(bot_log_path.c_str(), "w"))) {
+			std::fprintf(stderr, "cannot write %s\n", bot_log_path.c_str());
+			return 1;
+		}
+		bot = cf2bot::make_bot(bot_spec, bot_log, &err);
+		if (!bot) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+	}
+	if (!record_path.empty() &&
+	    !recorder.open(record_path, "recorded by ngpc-run" + (bot_spec.empty() ? std::string() : " --bot " + bot_spec) +
+	                                    (input_path.empty() ? std::string() : " --input " + input_path))) {
+		std::fprintf(stderr, "cannot write %s\n", record_path.c_str());
+		return 1;
+	}
+	uint8_t cur_pad = 0;
+
 	// --oracle-dump: the same files work/oracle/run_cvs.sh makes Mednafen write.
 	std::FILE *dump_ram = nullptr, *dump_video = nullptr, *dump_tickpad = nullptr;
 	if (!oracle_dir.empty()) {
@@ -251,7 +283,7 @@ int main(int argc, char **argv)
 			for (uint32_t a = 0; a < sizeof(buf); ++a)
 				buf[a] = m.peek(0x4000 + a);
 			std::fwrite(buf, 1, sizeof(buf), dump_ram);
-			std::fprintf(dump_tickpad, "%u %02X\n", unsigned(buf[0xffa] | (buf[0xffb] << 8)), unsigned(script.buttons_at(n - 1)));
+			std::fprintf(dump_tickpad, "%u %02X\n", unsigned(buf[0xffa] | (buf[0xffb] << 8)), unsigned(cur_pad));
 			std::vector<uint8_t> rgb(size_t(ngpc::kScreenW) * ngpc::kScreenH * 3);
 			const uint32_t *fb = m.framebuffer();
 			for (size_t i = 0; i < size_t(ngpc::kScreenW) * ngpc::kScreenH; ++i) {
@@ -280,7 +312,11 @@ int main(int argc, char **argv)
 	for (long fr = 0; fr < frames; ++fr) {
 		trace.on = trace.f && fr >= trace_from && fr <= trace_to;
 		m.cpu().trace_hook = (trace.on || trace.cov) ? +trace_fn : nullptr;
-		m.set_pad(script.buttons_at(uint64_t(fr)));
+		cur_pad = script.buttons_at(uint64_t(fr));
+		if (bot)
+			cur_pad = bot->next(bot_mem, uint64_t(fr), cur_pad);
+		recorder.frame(uint64_t(fr), cur_pad);
+		m.set_pad(cur_pad);
 		m.run_frame();
 		++ran;
 		char name[64];
@@ -302,8 +338,16 @@ int main(int argc, char **argv)
 				o.write(&b, 1);
 			}
 		}
-		if (m.shutdown_requested())
+		if (m.shutdown_requested() || (bot && bot->done()))
 			break;
+	}
+	recorder.close(uint64_t(ran));
+	if (bot) {
+		const std::string r = bot->report();
+		if (!r.empty())
+			std::printf("%s", r.c_str());
+		if (bot_log)
+			std::fclose(bot_log);
 	}
 
 	if (dump_ram) {

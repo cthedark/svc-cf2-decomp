@@ -27,14 +27,28 @@ struct Routine {
 	void (*run)(Regs &r, Bus &bus);
 	RegMask unused;       // left different from the ROM routine; no caller reads these
 	const char *summary;  // one line, for listings
+	// Part of `unused` that cf2-gamecheck --poison leaves alone: bits some ROM
+	// code later stores without using them (a dead store, so the RAM byte would
+	// differ without changing the game). Each use is explained in notes-game.md.
+	RegMask dead_store{};
 };
 
 const std::vector<Routine> &routines();
 const Routine *find_routine(uint32_t addr);
 
+// The parts of the table, by source file (routines.cpp holds text and card).
+const std::vector<Routine> &dialogue_routines();  // routines_dialogue.cpp
+const std::vector<Routine> &screen_routines();    // routines_screens.cpp
+
 // Selects routines by a comma-separated list of "all", group names, routine
 // names or hex addresses (with or without 0x). Returns false with a message
 // for an unknown item.
 bool select_routines(const std::string &list, std::vector<const Routine *> &out, std::string *err);
+
+// Runs the readable routine for ROM address `addr` with the registers a call
+// would pass (no stack push: `r` goes in and comes out as after the RET), for
+// readable routines whose ROM version calls another one and whose callers read
+// the registers it leaves.
+void call_routine(uint32_t addr, Regs &r, Bus &bus);
 
 } // namespace cf2::game

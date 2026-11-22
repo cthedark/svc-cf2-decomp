@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: MIT
+// ROM-free tests of the bot's decoding and decisions, on synthetic memory.
+#include "duel.h"
+#include "game_view.h"
+#include "menu_nav.h"
+#include "rom_data.h"
+#include "town.h"
+
+#include "test.h"
+
+#include <map>
+
+namespace {
+
+// Sparse little-endian memory.
+struct FakeMem {
+	std::map<uint32_t, uint8_t> b;
+	void u8(uint32_t a, uint8_t v) { b[a] = v; }
+	void u16(uint32_t a, uint16_t v) { u8(a, uint8_t(v)); u8(a + 1, uint8_t(v >> 8)); }
+	void u32(uint32_t a, uint32_t v) { u16(a, uint16_t(v)); u16(a + 2, uint16_t(v >> 16)); }
+	cf2bot::Memory view() const
+	{
+		return cf2bot::Memory([this](uint32_t a) {
+			auto it = b.find(a);
+			return it == b.end() ? uint8_t(0) : it->second;
+		});
+	}
+};
+
+cf2bot::Slot slot(int card, int bp, uint8_t state)
+{
+	cf2bot::Slot s;
+	s.card = card;
+	s.bp = bp;
+	s.state = state;
+	return s;
+}
+
+cf2bot::GameView field(std::array<cf2bot::Slot, 3> me, std::array<cf2bot::Slot, 3> opp, int me_hp, int opp_hp)
+{
+	cf2bot::GameView v;
+	v.me.slots = me;
+	v.opp.slots = opp;
+	v.me.hp = me_hp;
+	v.opp.hp = opp_hp;
+	return v;
+}
+
+const cf2bot::Slot E{};  // empty slot (card -1)
+
+} // namespace
+
+TEST_SUITE(text_index)
+{
+	FakeMem m;
+	for (int id = 0; id < 6250; ++id)
+		m.u32(0x2E0000 + 4 * uint32_t(id), 0xFFFFFFFF);
+	m.u32(0x2E0000 + 4 * 1046, 0x2E64EB);
+	m.u32(0x2E0000 + 4 * 1047, 0x2E64FE);
+	cf2bot::TextIndex t;
+	t.load(m.view());
+	CHECK_EQ(t.id_at(0x2E64EC), 1046);
+	// The renderer leaves its pointer past the end: the next string's start is
+	// still the previous string.
+	CHECK_EQ(t.id_at(0x2E64FE), 1046);
+	CHECK_EQ(t.id_at(0x2E64FF), 1047);
+	CHECK_EQ(t.id_at(0x2E64EB), -1);  // nothing starts before it
+	CHECK_EQ(t.id_at(0x2E64FE + 0x500), -1);
+}
+
+TEST_SUITE(view)
+{
+	FakeMem m;
+	m.u16(0x4C40 + 0x02, 20);           // HP 2000
+	m.u16(0x4C40 + 0x04, 7);            // SP
+	m.u16(0x4C40 + 0x18, 16);           // slot 0: card 16
+	m.u16(0x4C40 + 0x1A, 2);            // BP 200
+	m.u8(0x4C40 + 0x24, 1);             // ready
+	m.u16(0x4C40 + 0x30, 0xFFFF);       // slot 1 empty
+	m.u16(0x4C40 + 0x48, 0xFFFF);       // slot 2 empty
+	m.u16(0x4C40 + 0x60, 2);            // hand: 2 cards
+	m.u16(0x4C40 + 0x62, 27);
+	m.u16(0x4C40 + 0x64, 350);
+	m.u16(0x4C40 + 0xC8, 44);           // deck count
+	m.u16(0x4DE0 + 0x02, 10);           // opponent HP 1000
+	m.u16(0x4DE0 + 0x18 + 0x18 * 2, 239);
+	m.u16(0x4DE0 + 0x1A + 0x18 * 2, 1);
+	m.u8(0x4DE0 + 0x24 + 0x18 * 2, 4);  // attacking
+	m.u8(0x4B80, 1);
+	m.u8(0x4B81, 2);
+	m.u8(0x416D, 1);
+	cf2bot::TextIndex t;
+	const cf2bot::GameView v = cf2bot::read_view(m.view(), t);
+	CHECK_EQ(v.me.hp, 2000);
+	CHECK_EQ(v.me.sp, 7);
+	CHECK_EQ(v.me.slots[0].card, 16);
+	CHECK_EQ(v.me.slots[0].bp, 200);
+	CHECK(v.me.slots[1].empty());
+	CHECK_EQ(v.me.hand.size(), size_t(2));
+	CHECK_EQ(v.me.hand[1], 350);
+	CHECK_EQ(v.me.deck.size(), size_t(44));
+	CHECK_EQ(v.opp.hp, 1000);
+	CHECK(v.opp.slots[2].attacking());
+	CHECK_EQ(v.side, 1);
+	CHECK_EQ(v.turn, 2);
+	CHECK(v.menu_up);
+}
+
+TEST_SUITE(duel_plan)
+{
+	using namespace cf2bot;
+	// Three 100-BP attackers against one 800-BP blocker and 100 HP: at most one is
+	// countered, so attacking with all three wins.
+	GameView v = field({ slot(1, 100, SLOT_READY), slot(2, 100, SLOT_READY), slot(3, 100, SLOT_READY) },
+	                   { slot(4, 800, SLOT_READY), E, E }, 2000, 100);
+	AttackChoice c = choose_attack(v);
+	CHECK(c.attackers.size() >= 2);  // two already win: one gets through
+	// One 300 attacker against a ready 800 blocker at full HP: it would only die.
+	v = field({ slot(1, 300, SLOT_READY), E, E }, { slot(4, 800, SLOT_READY), E, E }, 2000, 2000);
+	CHECK(choose_attack(v).attackers.empty());
+	// Against a frozen opponent nothing can counter: attack.
+	v = field({ slot(1, 300, SLOT_READY), E, E }, { slot(4, 800, SLOT_FROZEN), E, E }, 2000, 2000);
+	CHECK_EQ(choose_attack(v).attackers.size(), size_t(1));
+	// A just-played character cannot attack.
+	v = field({ slot(1, 900, SLOT_NEW), E, E }, { E, E, E }, 2000, 2000);
+	CHECK(choose_attack(v).attackers.empty());
+	// Battle arithmetic: each side takes the other's BP; united attacks penetrate.
+	BattleResult r = resolve(200, false, 100);
+	CHECK_EQ(r.hp_damage, 0);
+	CHECK(r.blocker_ko);
+	CHECK(!r.attacker_ko);
+	CHECK_EQ(r.attacker_loss, 100);
+	r = resolve(1000, true, 400);
+	CHECK_EQ(r.hp_damage, 600);
+	r = resolve(500, false, -1);
+	CHECK_EQ(r.hp_damage, 500);
+}
+
+TEST_SUITE(counter)
+{
+	using namespace cf2bot;
+	// A 300 attacker: counter with a character that beats it and survives (900 or
+	// 400; never the 200 that would die).
+	GameView v = field({ slot(1, 900, SLOT_READY), slot(2, 400, SLOT_READY), slot(3, 200, SLOT_READY) },
+	                   { slot(4, 300, SLOT_ATTACKING), E, E }, 2000, 2000);
+	std::vector<CounterPlan> p = plan_counters(v, CardTable{});
+	CHECK_EQ(p.size(), size_t(1));
+	CHECK_EQ(p[0].attacker, 0);
+	CHECK(p[0].counter == 0 || p[0].counter == 1);
+	// Frozen characters cannot counter; a lethal attack must be blocked by anyone.
+	v = field({ slot(1, 900, SLOT_FROZEN), slot(2, 100, SLOT_READY), E }, { slot(4, 800, SLOT_ATTACKING), E, E }, 500,
+	          2000);
+	p = plan_counters(v, CardTable{});
+	CHECK_EQ(p[0].counter, 1);
+	// A united attack is one group.
+	v = field({ slot(1, 900, SLOT_READY), E, E }, { slot(4, 300, 6), slot(5, 300, 5), E }, 2000, 2000);
+	p = plan_counters(v, CardTable{});
+	CHECK_EQ(p.size(), size_t(1));
+	CHECK_EQ(p[0].counter, 0);
+}
+
+TEST_SUITE(menu_nav)
+{
+	using namespace cf2bot;
+	// The battle menu's record: 3 x 2 grid, wrapping (ROM 0x0E70E6 layout).
+	FakeMem m;
+	const uint8_t rec[] = {
+		1, 0, 3, 3, 2, 1, 0x60, 0x0B,  7, 0, 4, 4, 0, 2, 0x60, 0x0B, 14, 0, 5, 5, 1, 0, 0x60, 0x0B,
+		1, 1, 0, 0, 5, 4, 0x60, 0x0B,  7, 1, 1, 1, 3, 5, 0x60, 0x0B, 14, 1, 2, 2, 4, 3, 0x60, 0x0B, 0,
+	};
+	for (uint32_t i = 0; i < sizeof rec; ++i)
+		m.u8(0x2E70E6 + i, rec[i]);
+	const auto items = read_menu_items(m.view(), 0x2E70E6);
+	CHECK_EQ(items.size(), size_t(6));
+	CHECK_EQ(menu_step(items, 0, 5), uint8_t(0x01));  // up (or down) first: rows wrap
+	CHECK_EQ(menu_step(items, 0, 1), uint8_t(0x08));  // right
+	CHECK_EQ(menu_step(items, 0, 2), uint8_t(0x04));  // left wraps to the third column
+	CHECK_EQ(menu_step(items, 3, 3), uint8_t(0));
+	CHECK_EQ(ring_step(0, 2, 3, 0x08, 0x04), uint8_t(0x04));
+	CHECK_EQ(ring_step(0, 1, 3, 0x08, 0x04), uint8_t(0x08));
+}
+
+TEST_SUITE(town_walker)
+{
+	using namespace cf2bot;
+	// A road graph: (0,0) -right-> (8,0) -down-> (8,8); everything else blocked.
+	auto move = [](int x, int y, int d) -> std::pair<int, int> {
+		if (x == 0 && y == 0 && d == 3) return { 8, 0 };
+		if (x == 8 && y == 0 && d == 2) return { 0, 0 };
+		if (x == 8 && y == 0 && d == 1) return { 8, 8 };
+		if (x == 8 && y == 8 && d == 0) return { 8, 0 };
+		return { x, y };
+	};
+	Place target;
+	target.x0 = target.x1 = 8;
+	target.y0 = target.y1 = 8;
+	TownWalker w;
+	int x = 0, y = 0, steps = 0;
+	while (steps < 40) {
+		const int d = w.next(x, y, target);
+		if (d < 0)
+			break;
+		std::tie(x, y) = move(x, y, d);
+		++steps;
+	}
+	CHECK(target.contains(x, y));
+	CHECK(steps < 20);
+	// Once learned, the way back and forth is walked without trying again.
+	Place home;
+	home.x0 = home.x1 = 0;
+	home.y0 = home.y1 = 0;
+	int back = 0;
+	for (int d; (d = w.next(x, y, home)) >= 0 && back < 10; ++back)
+		std::tie(x, y) = move(x, y, d);
+	CHECK(home.contains(x, y));
+	CHECK(back <= 4);
+}

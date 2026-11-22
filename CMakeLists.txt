@@ -42,8 +42,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(ngpc PRIVATE -Wall -Wextra)
 endif()
 
+# Duel/story bot behind ngpc-run --bot (cf2bot library and its tests).
+include(src/bot/bot.cmake)
+
 add_executable(ngpc-run src/apps/ngpc-run/main.cpp)
-target_link_libraries(ngpc-run PRIVATE ngpc)
+target_link_libraries(ngpc-run PRIVATE ngpc cf2bot)
 
 include(cmake/sdl3.cmake)  # installed SDL3, else fetched (NGPC_FETCH_SDL3)
 if(NGPC_BUILD_PLAY)
@@ -71,6 +74,9 @@ add_test(NAME raster_hpos COMMAND ngpc-tests raster_hpos)
 
 # Phase 4: static recompiler, runtime and the cf2 / cf2-verify apps (-DCF2_ROM=...).
 include(src/recomp/recomp.cmake)
+
+# Phase 6: localisation tools, loader and tests (l10n worker).
+include(tools/l10n/l10n.cmake)
 
 # Compiler/platform settings for the targets above, and the fiber test.
 include(cmake/portability.cmake)

@@ -123,6 +123,16 @@ public:
 	}
 	std::vector<std::string> errors;
 
+	// ROM routines the readable code calls (Bus::call_rom) run on `machine` (the
+	// scratch interpreter, whose ROM run is finished by then) from this bus's
+	// memory, with interrupts masked like the ROM routine under test, and their
+	// memory comes back here. `base` gives the registers the call does not carry
+	// (other banks, SR).
+	ngpc::Machine *machine = nullptr;
+	CpuState base{};
+	uint64_t rom_call_states = 0, rom_calls = 0;
+	bool call_rom(uint32_t addr, Regs &r) override;
+
 private:
 	void bad(uint32_t a, const char *what)
 	{
@@ -136,9 +146,70 @@ private:
 	std::vector<uint8_t> &m_mem;
 };
 
+bool FlatBus::call_rom(uint32_t addr, Regs &r)
+{
+	if (!machine)
+		return false;
+	ngpc::Machine &m = *machine;
+	std::memcpy(m.ram().data(), m_mem.data(), 0x4000);
+	std::memcpy(m.video().vram.data(), m_mem.data() + 0x4000, 0x4000);
+	CpuState s = base;
+	const int bank = (s.sr >> 8) & 3;
+	s.bank[bank][0] = r.xwa;
+	s.bank[bank][1] = r.xbc;
+	s.bank[bank][2] = r.xde;
+	s.bank[bank][3] = r.xhl;
+	s.xix = r.xix;
+	s.xiy = r.xiy;
+	s.xiz = r.xiz;
+	s.xsp = r.xsp - 4;
+	s.sr = uint16_t((base.sr & 0xff00) | 0x7000 | r.f);
+	s.pc = addr;
+	ngpc::Cpu &c = m.cpu();
+	write_cpu(c, s);
+	const uint32_t ret = 0x2000FB;  // any address: the routine's RET pops it
+	m.ram()[s.xsp - 0x4000] = uint8_t(ret);
+	m.ram()[s.xsp - 0x4000 + 1] = uint8_t(ret >> 8);
+	m.ram()[s.xsp - 0x4000 + 2] = uint8_t(ret >> 16);
+	m.ram()[s.xsp - 0x4000 + 3] = 0;
+	long steps = 0;
+	bool returned = false;
+	while (steps++ < kStepLimit) {
+		rom_call_states += uint64_t(c.run(1));
+		if (c.xsp() > s.xsp) {
+			returned = true;
+			break;
+		}
+	}
+	++rom_calls;
+	const CpuState o = read_cpu(c);
+	std::memcpy(m_mem.data(), m.ram().data(), 0x4000);
+	std::memcpy(m_mem.data() + 0x4000, m.video().vram.data(), 0x4000);
+	r.xwa = o.bank[bank][0];
+	r.xbc = o.bank[bank][1];
+	r.xde = o.bank[bank][2];
+	r.xhl = o.bank[bank][3];
+	r.xix = o.xix;
+	r.xiy = o.xiy;
+	r.xiz = o.xiz;
+	r.f = uint8_t(o.sr);
+	// the other register banks (BIOS calls use bank 3) carry on to the next call
+	for (int b = 0; b < 4; ++b)
+		if (b != bank)
+			for (int k = 0; k < 4; ++k)
+				base.bank[b][k] = o.bank[b][k];
+	const bool ok = returned && (o.pc & 0xffffff) == ret && o.xsp == s.xsp + 4;
+	if (!ok && errors.size() < 8) {
+		char buf[96];
+		std::snprintf(buf, sizeof(buf), "ROM call %06X did not return normally", addr);
+		errors.push_back(buf);
+	}
+	return ok;
+}
+
 struct Result {
 	uint64_t entries = 0, passed = 0, failed = 0;
-	uint64_t rom_states = 0, rom_states_max = 0, charged = 0;
+	uint64_t rom_states = 0, rom_states_max = 0, charged = 0, rom_calls = 0;
 	uint64_t first_frame = 0;
 	std::vector<std::string> reports;
 };
@@ -236,6 +307,8 @@ struct Tester {
 		// 2. the readable routine on the flat bus, then the RET
 		hand_mem = snap_mem;
 		FlatBus bus(rom, hand_mem);
+		bus.machine = scratch;
+		bus.base = rs;
 		const int bank = (in.sr >> 8) & 3;
 		Regs regs;
 		regs.xwa = in.bank[bank][0];
@@ -250,7 +323,8 @@ struct Tester {
 		r.run(regs, bus);
 		const uint32_t ret_pc = bus.read32(regs.xsp) & 0xffffff;
 		regs.xsp += 4;
-		res.charged += uint64_t(bus.charged());
+		res.charged += uint64_t(bus.charged()) + bus.rom_call_states;  // ROM calls take their own time
+		res.rom_calls += bus.rom_calls;
 
 		// 3. compare
 		std::vector<std::string> diffs;
@@ -277,10 +351,19 @@ struct Tester {
 			                hex32(u.f) + ")");
 		if ((out.sr & 0x8f00) != (in.sr & 0x8f00))
 			diffs.push_back("ROM routine changed SR high byte: " + hex32(in.sr) + " -> " + hex32(out.sr));
+		// Other banks: left alone by the ROM routine, or (when the readable routine
+		// calls ROM code) the same as after the readable routine's ROM calls.
 		for (int b = 0; b < 4; ++b)
-			for (int k = 0; k < 4; ++k)
-				if (b != bank && out.bank[b][k] != in.bank[b][k])
-					diffs.push_back("ROM routine changed register bank " + std::to_string(b));
+			for (int k = 0; k < 4; ++k) {
+				if (b == bank)
+					continue;
+				const uint32_t want = bus.rom_calls ? bus.base.bank[b][k] : in.bank[b][k];
+				if (out.bank[b][k] != want) {
+					diffs.push_back("register bank " + std::to_string(b) + " differs: ROM " + hex32(out.bank[b][k]) +
+					                ", expected " + hex32(want));
+					break;
+				}
+			}
 		size_t mem_diffs = 0;
 		for (size_t i = 0; i < kMemSize; ++i) {
 			const uint32_t a = kMemLo + uint32_t(i);
@@ -490,6 +573,46 @@ struct Tester {
 				in.bank[(in.sr >> 8) & 3][0] = id;
 				run_case(*r, in, "text id " + std::to_string(id));
 			}
+		}
+		// number formatting: values around every digit boundary, every width, both digit sets
+		if (const Routine *r = selected(0x2182B1)) {
+			const uint16_t values[] = { 0, 1, 9, 10, 42, 99, 100, 255, 256, 999, 1000, 4096, 9999, 10000, 25600, 32767, 65535 };
+			for (uint16_t v : values)
+				for (uint8_t w = 0; w < 8; ++w)
+					for (uint8_t big : { 0, 0xFF }) {
+						snap_mem = base_mem;
+						CpuState in = base_cpu;
+						const int bank = (in.sr >> 8) & 3;
+						in.bank[bank][0] = 0xABCD0000u | v;
+						in.bank[bank][1] = uint32_t(big) << 8 | w;
+						in.bank[bank][3] = 0x6010;
+						run_case(*r, in, "number " + std::to_string(v) + " width " + std::to_string(w));
+					}
+		}
+		// card list cells: every card of every tab, rows 0-7, owned/in-deck counts varied
+		for (uint32_t a : { 0x2522ADu, 0x2522C9u, 0x252326u, 0x252315u, 0x2533B3u, 0x2533CAu, 0x2533D4u }) {
+			const Routine *r = selected(a);
+			if (!r)
+				continue;
+			const uint16_t firsts[] = { 1, 161, 321, 385 };
+			for (uint16_t first : firsts)
+				for (uint16_t idx = 0; idx < 160 && first + idx <= 424; ++idx) {
+					snap_mem = base_mem;
+					const uint32_t rec = 0x6100;
+					poke16(snap_mem, rec + 0x44, first);
+					poke16(snap_mem, rec + 0x30, 0x6200);
+					poke16(snap_mem, rec + 0x32, 0x6280);
+					poke(snap_mem, 0x6200 + 0x53, uint8_t(idx));
+					const uint16_t card = uint16_t(first + idx);
+					poke(snap_mem, 0x64F6 + card, uint8_t((idx * 37) & 0xFF));  // owned (bit 7 a flag)
+					poke(snap_mem, 0x510E + card, uint8_t(idx % 12));             // in the deck
+					CpuState in = base_cpu;
+					const int bank = (in.sr >> 8) & 3;
+					in.bank[bank][1] = 0x55660000u | (idx & 7);
+					in.bank[bank][2] = 0x77880000u | idx;
+					in.xiz = rec;
+					run_case(*r, in, "list card " + std::to_string(card));
+				}
 		}
 		if (const Routine *r = selected(0x2459CC)) {
 			for (uint32_t g = 0; g < 0x2F0; ++g)

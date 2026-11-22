@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <deque>
+#include <string>
 #include <unordered_set>
 
 using R = tlcs900_access<0>;
@@ -51,6 +52,21 @@ struct tlcs900_access<20> {
 		c.m_xssp.d = r.xsp;
 		c.m_sr.b.l = r.f;
 	}
+	// Bus::call_rom in the runtime (CpuBus below).
+	static bool call_rom(Cpu &c, uint32_t addr, uint32_t ret, cf2::game::Regs &r)
+	{
+		store(c, r);
+		const uint32_t sp = r.xsp - 4;
+		c.m_xssp.d = sp;
+		c.WRMEML(sp, ret);
+		c.m_pc.d = addr;
+		tlcs900_access<0>::call(c);
+		const bool ok = c.m_pc.d == ret && c.m_xssp.d == sp + 4;
+		// the callee's last step has ended; the override's charge starts a fresh count
+		c.m_cycles = 0;
+		load(c, r);
+		return ok;
+	}
 };
 
 namespace {
@@ -58,12 +74,25 @@ namespace {
 // Memory as the CPU sees it (the machine's bus), byte by byte like the core.
 class CpuBus final : public cf2::game::Bus {
 public:
-	explicit CpuBus(Cpu &c) : m_c(c) {}
+	CpuBus(Cpu &c, uint32_t ret) : m_c(c), m_ret(ret) {}
 	uint8_t read8(uint32_t a) override { return m_c.read_byte(a & 0xffffff); }
 	void write8(uint32_t a, uint8_t v) override { m_c.write_byte(a & 0xffffff, v); }
 
+	// A ROM routine called from readable code: the registers go into the CPU, a
+	// return address is pushed, and the routine runs as an emulated call (generated
+	// code or the interpreter), interrupts and the cycle budget included. The
+	// return address is the override's own entry: nothing dispatches to it, the
+	// callee's RET pops it and its C++ frame returns here.
+	bool call_rom(uint32_t addr, cf2::game::Regs &r) override
+	{
+		++calls;
+		return tlcs900_access<20>::call_rom(m_c, addr, m_ret, r);
+	}
+	int calls = 0;
+
 private:
 	Cpu &m_c;
+	uint32_t m_ret;
 };
 
 struct Binding {
@@ -73,6 +102,24 @@ struct Binding {
 };
 
 uint64_t g_rng = 0x9e3779b97f4a7c15ull;
+
+// Diagnostics: CF2_POISON_REGS=xwa,xbc,xde,xhl,xix,xiy,xiz,f limits --poison to
+// those registers (to find which leftover register some later code reads).
+struct PoisonRegs {
+	bool xwa = true, xbc = true, xde = true, xhl = true, xix = true, xiy = true, xiz = true, f = true;
+};
+PoisonRegs poison_regs()
+{
+	PoisonRegs p;
+	const char *e = std::getenv("CF2_POISON_REGS");
+	if (!e || !*e)
+		return p;
+	const std::string s = std::string(",") + e + ",";
+	auto has = [&](const char *n) { return s.find(std::string(",") + n + ",") != std::string::npos; };
+	p = { has("xwa"), has("xbc"), has("xde"), has("xhl"), has("xix"), has("xiy"), has("xiz"), has("f") };
+	return p;
+}
+const PoisonRegs g_poison_regs = poison_regs();
 std::deque<Binding> g_bindings;  // stable addresses for Override::data
 
 uint32_t next_random(uint64_t &s)
@@ -88,19 +135,21 @@ int run_game_routine(Cpu &c, const void *data)
 	const Binding &b = *static_cast<const Binding *>(data);
 	cf2::game::Regs regs;
 	tlcs900_access<20>::load(c, regs);
-	CpuBus bus(c);
+	CpuBus bus(c, b.routine->addr);
 	b.routine->run(regs, bus);
 	if (b.poison) {
-		const cf2::game::RegMask &m = b.routine->unused;
+		const cf2::game::RegMask &m = b.routine->unused, &d = b.routine->dead_store;
 		auto mix = [&](uint32_t &v, uint32_t mask) { v = (v & ~mask) | (next_random(*b.rng) & mask); };
-		mix(regs.xwa, m.xwa);
-		mix(regs.xbc, m.xbc);
-		mix(regs.xde, m.xde);
-		mix(regs.xhl, m.xhl);
-		mix(regs.xix, m.xix);
-		mix(regs.xiy, m.xiy);
-		mix(regs.xiz, m.xiz);
-		regs.f = uint8_t((regs.f & ~m.f) | (next_random(*b.rng) & m.f));
+		const PoisonRegs &p = g_poison_regs;
+		mix(regs.xwa, p.xwa ? m.xwa & ~d.xwa : 0);
+		mix(regs.xbc, p.xbc ? m.xbc & ~d.xbc : 0);
+		mix(regs.xde, p.xde ? m.xde & ~d.xde : 0);
+		mix(regs.xhl, p.xhl ? m.xhl & ~d.xhl : 0);
+		mix(regs.xix, p.xix ? m.xix & ~d.xix : 0);
+		mix(regs.xiy, p.xiy ? m.xiy & ~d.xiy : 0);
+		mix(regs.xiz, p.xiz ? m.xiz & ~d.xiz : 0);
+		const uint8_t f = p.f ? uint8_t(m.f & ~d.f) : 0;
+		regs.f = uint8_t((regs.f & ~f) | (next_random(*b.rng) & f));
 	}
 	tlcs900_access<20>::store(c, regs);
 	return bus.charged();
@@ -149,9 +198,15 @@ namespace cf2rt {
 
 bool Runtime::set_overrides(std::vector<Override> list, std::string *err)
 {
+	// A routine entry, or an instruction start inside a routine (a task step):
+	// the generator emits the override check at both when the address is in
+	// src/game/hooks.txt (cf2-recomp --hooks). An instruction start without the
+	// check would never run its override; cf2-gamecheck lists the calls made.
 	std::unordered_set<uint32_t> entries;
 	for (uint32_t i = 0; i < m_table.function_count; ++i)
 		entries.insert(m_table.functions[i].addr);
+	for (uint32_t i = 0; i < m_table.entry_count; ++i)
+		entries.insert(m_table.entries[i].addr);
 	for (const Override &o : list) {
 		if (!entries.count(o.addr)) {
 			if (err) {

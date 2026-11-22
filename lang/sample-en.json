@@ -1,0 +1,23 @@
+{
+ "format": "cf2-l10n/1",
+ "language": "en",
+ "name": "English layout sample (made-up text, not a translation)",
+ "font": "cf2mono8",
+ "strings": {
+  "text.3600": "{speaker:30}Sample line one: a quick brown fox{br}jumps over the lazy dog, twice.{br}(Made-up test text, not the game.)",
+  "text.3601": "{speaker:128}Hello there!{br}Lowercase test: abcdefghijklm{br}NOPQRSTUVWXYZ 0123456789 !?.,",
+  "text.3602": "{speaker:128}A page with one line.{br}{br}{br}This is the next page.",
+  "text.3603": "{speaker:36}Speaker label test.{br}The label above is sample text.",
+  "text.3604": "{speaker:128}First line of a sample page,{br}second line of the sample,{br}and the third line of it.",
+  "text.3036": "Sample",
+  "text.16": "Sample prompt: keep going?{br}{yesno}",
+  "code.206199": "{col:5}OK{col:12}No",
+  "text.3613": "{speaker:0}Sample: speaker zero talks.",
+  "text.3614": "{speaker:2}Insert test: hello, {name:player}!{br}That name came from RAM,{br}in the ROM font.",
+  "text.3002": "Sample B",
+  "card.1.name": "Sample Card",
+  "text.3620": "{speaker:128}Narration sample for {name:player}.",
+  "text.3621": "",
+  "text.3622": ""
+ }
+}

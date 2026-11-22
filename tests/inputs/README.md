@@ -34,6 +34,21 @@ OPTION menu instead of a fixed frame. The same scripts work with and without
 | `world_map` | the `deck_save` save | the town map (background 16): CF SCHOOL and its rooms, then a long walk | about 15,700 frames |
 | `story_duel2` | the `deck_save` save | walk to JOYFUL PARK, story scene, story duel 2 against Fuwa (lost), the rematch starts | about 41,200 frames |
 
+Bot-recorded scripts (`bot_*.txt`, no `.steps` source): pads chosen by the duel/story
+bot (`ngpc-run --bot story`, `src/bot/`, `docs/notes-duel.md`) and written by
+`ngpc-run --record`. **They replay only under the machine timing they were recorded
+with** (the interpreter in `work/build-bot`, 2026-11-22): any change to CPU or machine
+timing deals other cards, the duels go differently and the presses stop matching. The
+bot is the robust path; re-record with it after a timing change.
+
+| Script | Run with | Recorded by | Reaches |
+|---|---|---|---|
+| `bot_shop` | fresh cart (no save) | bot of 2026-11-22, seed 1 | duel 1 won (frame 9,957), story duel 2 vs Fuwa **won** (32,412), teacher lost (58,294), Kido **won** (91,353), card shop: three cards exchanged for ししおう (92,495); ends at 100,000 |
+
+Checked: replaying `bot_shop` with `ngpc-run --input` reports the same duel results and
+the exchange at the same frames (the bot in report-only mode,
+`--bot story:after=999999999`), and `cf2-verify` keeps lockstep for all 100,000 frames.
+
 Helper files: `story_prefix.steps` (shared start of the story and the first two
 turns of the duel), `story_prefix_capcom.steps` (the same choosing CAPCOM),
 `duel_cycle.steps` (one generic duel turn, about 2,190 frames), `duel_turn.steps`
@@ -41,7 +56,9 @@ turns of the duel), `story_prefix_capcom.steps` (the same choosing CAPCOM),
 9,300 frames), `deck_save_tail.steps` (everything after the main menu in
 `deck_save`), `mkscript.py` (generator; `repeat N` ... `end` blocks).
 
-Not reachable yet: the shop / card packs and the trade machine. At this point of the
+Update (2026-11-22): the card shop is reached and used by `bot_shop` (below). The trade
+machine is still not reached (the story first needs the rooftop trio beaten). Earlier
+note: not reachable yet: the shop / card packs and the trade machine. At this point of the
 story the town map has two places (CF SCHOOL, JOYFUL PARK; 8 random walks of 400
 moves found no other). After a loss in story duel 2 the story starts the rematch, so
 it most likely goes on only after a win, and the turn cycle loses that duel (0 of 16
@@ -149,7 +166,8 @@ cp work/deck_save.sav work/reload.sav
 ./build/ngpc-run --rom ROM --frames 3270 --input tests/inputs/reload.txt --save work/reload.sav
 ```
 
-`tools/game/run_cov.sh` runs all nine with `--coverage` (the scripts that need
+`tools/game/run_cov.sh` runs all nine and the `bot_*` scripts (`BOT=0` leaves those out;
+`OUT=DIR` picks the output directory) with `--coverage` (the scripts that need
 a save get a copy of the one `deck_save` writes; `free_battle_win` with
 `--pin-reads`). Then:
 

@@ -1,0 +1,21 @@
+{
+ "format": "cf2-l10n/1",
+ "language": "ko",
+ "name": "Korean layout sample (made-up text, not a translation)",
+ "font": "cf2mono8",
+ "strings": {
+  "text.3600": "{speaker:30}시험용 문장입니다. 한글 확인!{br}다람쥐 헌 쳇바퀴에 타고파.{br}(게임 원문이 아닌 예시)",
+  "text.3601": "{speaker:128}안녕하세요!{br}영문 섞기: Card Fighters 2{br}숫자 0123456789 기호 !?.,",
+  "text.3602": "{speaker:128}한 줄짜리 페이지입니다.{br}{br}{br}다음 페이지입니다.",
+  "text.3603": "{speaker:36}화자 이름표 시험.{br}위의 이름표도 예시입니다.",
+  "text.3604": "{speaker:128}예시 페이지의 첫째 줄,{br}예시 페이지의 둘째 줄,{br}그리고 셋째 줄입니다.",
+  "text.3036": "예시",
+  "text.16": "예시 질문: 계속할까요?{br}{yesno}",
+  "code.206199": "{col:5}O{col:12}X",
+  "text.3613": "{speaker:0}예시: 0번 화자가 말합니다.",
+  "text.3614": "{speaker:2}삽입 시험: {name:player}님 안녕!{br}이 이름은 RAM에서 왔고,{br}ROM 글꼴로 그려집니다.",
+  "text.3002": "예시 B",
+  "card.1.name": "예시 카드",
+  "text.3620": "{speaker:128}{name:player}에게 보내는 해설 예시."
+ }
+}

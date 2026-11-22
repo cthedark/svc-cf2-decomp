@@ -47,6 +47,29 @@ inline void set_byte1(uint32_t &r, uint8_t v) { r = (r & 0xffff00ffu) | (uint32_
 inline void set_byte2(uint32_t &r, uint8_t v) { r = (r & 0xff00ffffu) | (uint32_t(v) << 16); }
 inline void set_byte3(uint32_t &r, uint8_t v) { r = (r & 0x00ffffffu) | (uint32_t(v) << 24); }
 
+// F after `cp a,b` (8 or 16 bits), as the CPU core computes it (MAME sub<T>):
+// S, Z, H, V, C from a - b, N set; bits 3 and 5 kept. Readable code that hands
+// its registers on to ROM code it does not own (a task scheduler) needs these.
+template <typename T>
+inline uint8_t flags_cp(uint8_t f, T a, T b)
+{
+	constexpr int bits = 8 * int(sizeof(T));
+	const T r = T(a - b);
+	f = uint8_t(f & ~(FLAG_S | FLAG_Z | FLAG_H | FLAG_V | FLAG_C));
+	f = uint8_t(f | ((r >> (bits - 8)) & FLAG_S) | (r ? 0 : FLAG_Z) | ((a ^ b ^ r) & FLAG_H));
+	if (((r ^ a) & (a ^ b)) >> (bits - 1) & 1)
+		f |= FLAG_V;
+	if (r > a)
+		f |= FLAG_C;
+	return uint8_t(f | FLAG_N);
+}
+// F after `bit n,x`: Z = the bit is clear, H set, N clear; S, V, C kept.
+inline uint8_t flags_bit(uint8_t f, bool set)
+{
+	f = uint8_t((f & ~(FLAG_Z | FLAG_N)) | FLAG_H);
+	return set ? f : uint8_t(f | FLAG_Z);
+}
+
 // Which register bits a routine may leave different from the ROM routine
 // because no caller reads them (checked by cf2-fntest, randomised by
 // cf2-gamecheck --poison to show the game does not depend on them).

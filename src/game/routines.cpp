@@ -209,7 +209,7 @@ void run_card_rarity(Regs &r, Bus &bus)
 	set_byte1(r.xbc, rarity <= 4 ? rarity : 4);
 }
 
-const std::vector<Routine> kRoutines = {
+const std::vector<Routine> kTextRoutines = {
 	{ 0x2067FF, "text.string_address", "text", run_string_address, { .f = kAllFlags },
 	  "WA = text id -> XDE = string address (table 0x2E0000)" },
 	{ 0x2459CC, "text.draw_glyph", "text", run_draw_glyph, {},
@@ -245,13 +245,36 @@ const std::vector<Routine> kRoutines = {
 	  "WA = card number -> B = rarity (at most 4), XWA = record" },
 };
 
+std::vector<Routine> all_routines()
+{
+	std::vector<Routine> v = kTextRoutines;
+	for (const auto *list : { &dialogue_routines(), &screen_routines() })
+		v.insert(v.end(), list->begin(), list->end());
+	return v;
+}
+
 } // namespace
 
-const std::vector<Routine> &routines() { return kRoutines; }
+// (built on first use: the parts live in other files, whose statics may not be
+// initialised yet during static initialisation)
+const std::vector<Routine> &routines()
+{
+	static const std::vector<Routine> v = all_routines();
+	return v;
+}
+
+void call_routine(uint32_t addr, Regs &r, Bus &bus)
+{
+	const Routine *rt = find_routine(addr);
+	if (rt)
+		rt->run(r, bus);
+	else
+		bus.call_rom(addr, r);  // no readable version: the ROM routine
+}
 
 const Routine *find_routine(uint32_t addr)
 {
-	for (const Routine &r : kRoutines)
+	for (const Routine &r : routines())
 		if (r.addr == addr)
 			return &r;
 	return nullptr;
@@ -272,7 +295,7 @@ bool select_routines(const std::string &list, std::vector<const Routine *> &out,
 		if (item.empty())
 			continue;
 		bool found = false;
-		for (const Routine &r : kRoutines) {
+		for (const Routine &r : routines()) {
 			if (item == "all" || item == r.group || item == r.name) {
 				add(&r);
 				found = true;

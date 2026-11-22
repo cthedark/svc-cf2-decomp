@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+// cf2-game-tests: ROM-free unit tests of readable game code (src/game/) whose
+// behaviour can be pinned without the cartridge: the display queue's map
+// addresses, the number formatter, CPU flag helpers, the dialogue queue API and
+// task record release. Expected values are worked out by hand from the
+// disassembly (docs/notes-game.md, 2026-11-22).
+#include "game/dialogue.h"
+#include "game/display.h"
+#include "game/regs.h"
+#include "game/screens.h"
+#include "game/task.h"
+
+#include <cstdio>
+#include <vector>
+
+using namespace cf2::game;
+
+namespace {
+
+int g_failed = 0, g_run = 0;
+#define CHECK(c)                                                                \
+	do {                                                                        \
+		++g_run;                                                                \
+		if (!(c)) {                                                             \
+			++g_failed;                                                         \
+			std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c);            \
+		}                                                                       \
+	} while (0)
+
+class MemBus final : public Bus {
+public:
+	MemBus() : m(0x10000, 0) {}
+	uint8_t read8(uint32_t a) override { return m[a & 0xFFFF]; }
+	void write8(uint32_t a, uint8_t v) override { m[a & 0xFFFF] = v; }
+	std::vector<uint8_t> m;
+};
+
+void test_map_address()
+{
+	using namespace display;
+	CHECK(map_address(0, 0, 0) == 0x9000);
+	CHECK(map_address(31, 0, 0) == 0x903E);
+	CHECK(map_address(32, 0, 0) == 0x9000);  // the column is taken modulo 32
+	CHECK(map_address(0, 1, 0) == 0x9040);
+	CHECK(map_address(5, 3, PLANE2) == 0x98CA);
+	MemBus b;
+	b.write16(kScrollPlane1, 0x0008);  // x scroll 8: one cell
+	CHECK(scrolled(b, 0x9000, SCROLLED) == 0x9002);
+	CHECK(scrolled(b, 0x903E, SCROLLED) == 0x9000);  // wraps within the row
+	b.write16(kScrollPlane1, 0x1000);  // y scroll 16: two rows
+	CHECK(scrolled(b, 0x97C0, SCROLLED) == 0x9040);  // wraps within the 2 KiB map
+}
+
+void test_fill_queue()
+{
+	using namespace display;
+	MemBus b;
+	b.write16(kWritePtr, kQueue);
+	CHECK(fill(b, 2, 3, 4, 1, 0x0209, SCROLLED));
+	CHECK(b.read16(kWritePtr) == kQueue + 8);
+	CHECK(b.read8(kCount) == 1);
+	CHECK(b.read8(kQueue) == FILL);
+	CHECK(b.read8(kQueue + 1) == 0x90);
+	CHECK(b.read16(kQueue + 2) == 0x90C4);
+	CHECK(b.read8(kQueue + 4) == 4 && b.read8(kQueue + 5) == 1);
+	CHECK(b.read16(kQueue + 6) == 0x0209);
+	CHECK((b.read8(kLock) & 0x80) == 0);
+	b.write16(kWritePtr, kQueueLast);  // the last place a command may start
+	CHECK(fill(b, 0, 0, 1, 1, 1, 0));
+	CHECK(b.read8(kCount) == 2);
+	b.write8(kCount, 1);
+	b.write16(kWritePtr, kQueueLast + 1);  // full: nothing drawn
+	CHECK(!fill(b, 0, 0, 1, 1, 1, 0));
+	CHECK(b.read8(kCount) == 1);
+	b.write16(kWritePtr, kQueue + 8);  // (the queue check comes first even when drawing at once)
+	fill_run(b, 0, 0, 3, 1, 0x0010, NOW);  // drawn at once: 0x10, 0x11, 0x12
+	CHECK(b.read16(0x9000) == 0x10 && b.read16(0x9002) == 0x11 && b.read16(0x9004) == 0x12);
+}
+
+void test_number_text()
+{
+	MemBus b;
+	CHECK(screens::number_text(b, 0x6000, 42, 2, true) == 0x6002);
+	CHECK(b.read8(0x6000) == 0x34 && b.read8(0x6001) == 0x32 && b.read8(0x6002) == 0);
+	screens::number_text(b, 0x6000, 7, 2, true);
+	CHECK(b.read8(0x6000) == 0x40 && b.read8(0x6001) == 0x37);  // leading blank 0x40
+	screens::number_text(b, 0x6000, 5, 3, false);
+	CHECK(b.read8(0x6000) == 0x20 && b.read8(0x6001) == 0x20 && b.read8(0x6002) == 0x15);  // small digits
+	screens::number_text(b, 0x6000, 65535, 5, true);
+	CHECK(b.read8(0x6000) == 0x36 && b.read8(0x6004) == 0x35 && b.read8(0x6005) == 0);
+	screens::number_text(b, 0x6000, 1000, 2, true);  // only the last 2 characters
+	CHECK(b.read8(0x6000) == 0x30 && b.read8(0x6001) == 0x30);
+}
+
+void test_flags()
+{
+	CHECK(flags_cp<uint8_t>(0, 0, 1) == (FLAG_S | FLAG_H | FLAG_N | FLAG_C));
+	CHECK(flags_cp<uint8_t>(0, 5, 5) == (FLAG_Z | FLAG_N));
+	CHECK(flags_cp<uint8_t>(0, 0x80, 1) == (FLAG_H | FLAG_V | FLAG_N));
+	CHECK(flags_cp<uint16_t>(0x28, 0x0010, 0x0020) == (0x28 | FLAG_S | FLAG_N | FLAG_C));
+	CHECK(flags_bit(FLAG_C, false) == (FLAG_C | FLAG_Z | FLAG_H));
+	CHECK(flags_bit(FLAG_N, true) == FLAG_H);
+}
+
+void test_say()
+{
+	MemBus b;
+	dialogue::Vars v(b);
+	v.default_mode = 0x15;  // open 1, close 4, reveal 0x10
+	for (int i = 0; i < 8; ++i)
+		CHECK(dialogue::say(b, uint16_t(100 + i)));
+	CHECK(!dialogue::say(b, 200));  // 8 queued: refused
+	CHECK(b.read16(0x4140) == 100 && b.read16(0x414E) == 107);
+	CHECK(b.read8(0x411C) == 8 && b.read16(0x411A) == 0);
+	b.write8(0x411C, 0);
+	CHECK(dialogue::say(b, 300, 0xC2));  // open field given; close, reveal from the default
+	CHECK(v.mode == (0xC2 | 0x04 | 0x10));
+	v.flags = dialogue::PROMPT_UP;
+	CHECK(!dialogue::answer_is(b, 1).ready);
+	v.flags = 0;
+	v.answer = 2;
+	CHECK(dialogue::answer_is(b, 2).ready && dialogue::answer_is(b, 2).equal && !dialogue::answer_is(b, 1).equal);
+}
+
+void test_free_record()
+{
+	MemBus b;
+	// head 0x4000 <-> 0x4380 (big pool) <-> tail 0x4040
+	b.write16(0x4006, 0x4380);
+	b.write16(0x4384, 0x4000);
+	b.write16(0x4386, 0x4040);
+	b.write16(0x4044, 0x4380);
+	b.write8(0x438A, task::TaskRecord::BIG);
+	b.write16(0x4FC0, 0x1E);  // give-back index at the ring's last slot
+	b.write8(0x4FC9, 3);
+	Regs r;
+	r.xiz = 0x4380;
+	task::free_record(b, r);
+	CHECK(b.read16(0x4006) == 0x4040 && b.read16(0x4044) == 0x4000);  // unlinked
+	CHECK(b.read16(0x4F80 + 0x1E) == 0x4380);                          // back in the ring
+	CHECK(b.read16(0x4FC0) == 0);                                      // index wrapped
+	CHECK(b.read8(0x4FC9) == 2);
+	CHECK(r.xhl == 0x4F9E && r.xde == 0x4040);
+	CHECK((r.f & (FLAG_Z | FLAG_C)) == FLAG_Z);  // cp 0x20,0x20
+}
+
+} // namespace
+
+int main()
+{
+	test_map_address();
+	test_fill_queue();
+	test_number_text();
+	test_flags();
+	test_say();
+	test_free_record();
+	std::printf("cf2-game-tests: %d checks, %d failed\n", g_run, g_failed);
+	return g_failed ? 1 : 0;
+}
