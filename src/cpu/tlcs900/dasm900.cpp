@@ -10,6 +10,7 @@ Toshiba TLCS-900/H disassembly
 
 #include "dasm900.h"
 
+#include <algorithm>
 #include <cstring>
 #include <sstream>
 

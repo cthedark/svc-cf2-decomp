@@ -192,3 +192,156 @@ command sequence directly. Saves: `--save PATH` stores only changed blocks.
   drops writes to unmapped space. Method: hand-decoding the ROM bytes and the
   instruction trace. Confidence: confirmed (bytes); hardware effect of the stray write:
   likely none.
+
+## 2026-11-21 (timing: timer 2, micro-DMA, RAS.H)
+
+Sources read: MAME `k1ge.cpp`/`ngp.cpp`/`tmp95c061.cpp` (BSD-3, `work/mame/`), ares
+`ares/ngp/` and `ares/component/processor/tlcs900h/` (ISC, sparse clone of
+ares-emulator/ares at `ff6bc4cd31f4` in `work/ares/src`), Mednafen 1.32.1 `src/ngp/`
+(GPL, read only). Neither ares nor MAME can run without a BIOS image: ares reads the
+reset vector from `bios.rom` (`ngp/system/system.cpp`, `ngp/cpu/cpu.cpp` power()), and
+MAME's `ngpc` set needs `ngpcbios.rom`. So neither was used as an oracle; Mednafen
+(HLE BIOS) stays the only one. Scratch tools: `work/timing/` (`oracle.sh` runs a pair,
+`summ.py`/`resid.py` summarise by game tick, `probe.cpp` per-frame counters,
+`pix.py` per-line pixel diffs).
+
+### Timer 2: no interrupts are lost; the prescaler lost the micro-DMA states
+
+- Every timer-2 match is taken. Method: temporary counters in `tmp95c061.cpp`
+  (matches, matches while the request was already pending, accepted vectors,
+  requests cleared by INTE writes) over `deck_save` frames 10-45, pinned. Result: no
+  merged or cleared timer-2 request, one handler entry per match. Confidence:
+  confirmed.
+- But timer 2 matched 132.75 times per frame, against 102,485 / 768 = 133.44, and
+  Mednafen's sample pointer 0x6E8C advanced 133.44 per frame (frames 16-59). So our
+  timer ran 0.5% slow against the line counter. Method: `work/timing/ptr.py` on
+  both dumps. Confidence: confirmed.
+- Cause: `tlcs900_check_hdma()` runs after `tlcs900_handle_timers()` and
+  `tlcs900_handle_ad()` in each step and adds the transfer's states (8 for a byte or
+  word) to `m_cycles`; they are charged to the slice but the prescaler never sees
+  them. CF2's DMA channel on INTT0 (DMA2V = 0x10, every timer 0 match, 76 per frame)
+  costs about 600 states per frame, which is the missing 0.5%. Confidence: confirmed
+  (rate below, unit test `dma_clocks_prescaler` loses 80 prescaler states over 10
+  transfers on the old code).
+- Fix: in `tlcs900_check_hdma()` the states a transfer took also run
+  `tlcs900_handle_ad()` and `tlcs900_handle_timers()`. The recompiler runtime calls
+  the same function at the end of each step, so it gets the fix too, and
+  `recomp_quiet()` already answers false while a transfer is pending. After the fix:
+  timer 2 at 133.434 per frame against Mednafen's 133.446 (frames 16-98).
+  Confidence: confirmed.
+- Ruled out on the way, from the counters and reading: prescaler phase (the
+  prescaler is free-running; TRUN bit 7 stays set), T3 <- T2 chaining (T23MOD = 05,
+  timer 3 on T1), TRUN start/stop (one start at 0x256507 in frame 13, one stop at
+  0x256600 in frame 100), coinciding requests (no merges), our per-frame
+  scheduling (slice debts carry over). Confidence: confirmed for this span.
+- Left: 0x6E8C-0x6E91 differ by 1-2 samples (a fixed phase, not a drift) from
+  tick 13 on. The jingle starts and stops at CPU-time-dependent points, and
+  Mednafen fires timer 2's first match on the first instruction after TRUN starts it,
+  because its `timer_clock[2]` keeps counting while the timer is stopped
+  (`interrupt.cpp` `updateTimers`). MAME and ares wait for six prescaler ticks.
+  Method: reading. Confidence: likely. Not copied into our model.
+- Correction to "Mednafen keeps the exact rate ... some timer-2 interrupt requests
+  are lost in ours" (`docs/notes-coverage.md`): Mednafen's rate is exact, but none
+  of our requests were lost. Our timer ran slow (above).
+- Correction to "that the TMP95C061 registers are readable is likely (Mednafen keeps
+  them readable)": Mednafen's `timer_read8` returns 4 for 0x24 and 0x28 (only TRUN
+  and TRDC read back). ares reads T01MOD and T23MOD back in full (`ngp/cpu/io.cpp`).
+  The support is ares and the game's own read-modify-write, not Mednafen.
+  Confidence: confirmed (source).
+
+### T01MOD/T23MOD read-back moved into the core
+
+- `t01mod_r()`/`t23mod_r()` return `m_t8_mode[0/1]`, mapped at 0x24/0x28 in
+  `internal_read()`. The `Cpu` shadow in `src/ngpc/machine.*` is gone, and the boot
+  state writes them with `internal_write()`. Unit tests `timer_mode` (machine) and
+  `timer_mode_readback` (bare core). Confidence: confirmed.
+- `tools/vendor/adapt_tmp95c061.py` now produces the whole `tmp95c061.cpp`: the
+  read-back, the DMA fix and `recomp_quiet()` (byte-identical to the hand-added
+  function). `--check` reports whether the tree matches, `--out` writes elsewhere.
+  Method: regenerate from `work/mame/tmp95c061.cpp` and diff with the previous file.
+  Confidence: confirmed.
+
+### Dialogue gradient 2 lines early: micro-DMA on a latched request, not the HBlank phase
+
+- The TI0 (HBlank) phase is the same in three of the four models. Ours, Mednafen
+  (`hint()` then `draw()` then `raster_line++`) and ares (`kge.cpp`: TI0 falls at
+  clock 480 and rises at 515, the end of the line) clock timer 0 at the end of lines
+  0-150 and 198, after the line is output. MAME's `k1ge.cpp` raises the pin at hpos 0
+  of lines 0-150 and 198, which is after lines 198, 0-149 and 197, and draws line
+  y-1 right after. Vote 3:1 for the current phase; not changed. Confidence:
+  confirmed (source).
+- Cause: each gradient band is started by a timer-1 handler (0x207240-0x20734A) that
+  writes DMA0V = 0x10 (INTT0). At that moment a timer-0 request is already latched:
+  timer 0 has priority 0, so the CPU never takes it, and the match that clocks timer 1
+  sets it again. MAME (`tlcs900_process_hdma` checks the request flip-flop every
+  step) and ares (a DMA0V write calls `interrupts.poll()`, and `Interrupt::poll`
+  gives a pending source named by a start vector priority 6) start the first transfer
+  at once. Mednafen decides only at the moment of the request (`TestIntHDMA`) and
+  never comes back to a latched one, so its first transfer waits for the next timer-0
+  match, 2 lines later. Method: source reading, then an experiment. With DMAxV writes
+  made to drop the latched request (Mednafen's behaviour, a temporary switch, not
+  kept), the pictures of pinned `deck_save` were identical at 50,964 of 50,992 ticks
+  instead of 19,283. Confidence: confirmed (the whole gradient difference is this).
+- Decision: keep MAME/ares behaviour (vote 2:1). Hardware behaviour is unknown: no
+  datasheet text was at hand (SNK's MicroDMA.PDF link no longer serves the file) to
+  say whether a request latched before the start vector was written starts a
+  transfer. CF2 needs priority-0 sources to drive
+  micro-DMA at all (INTT0 is at level 0 here), which fits a request flip-flop that the
+  DMA logic watches. A hardware photo of a dialogue box would settle it. Unit test
+  `dma_latched_request` holds the chosen behaviour. Confidence: likely.
+
+### RAS.H (0x8008): the vote and the decision
+
+| Source | Direction | Resolution | Range in a line | VBlank lines |
+|---|---|---|---|---|
+| MAME `k1ge.cpp` (`screen().hpos() >> 2`) | up | exact (machine time, start of the reading instruction) | 0-128 | counts |
+| ares `kge/memory.cpp` (`io.hcounter.bit(2,9)`) | up | 3 clocks (one pixel) | 0-120, holds 120 from clock 480 to the line end | 0 all line (hcounter only moves while pixels are output) |
+| Mednafen `gfx.cpp` (`abs(515 - timer_hint) >> 2`) | down | per instruction (start of the reading instruction) | 128-1 | counts |
+| ours before | up | quarter line (0, 32, 64, 96) | 0-96 | counts |
+
+- Vote: counts up, 2:1 (MAME, ares). Finer than a quarter line, 3:0. No plateau in
+  HBlank, and counting on VBlank lines too, 2:1 (MAME, Mednafen). Sampled at the
+  start of the reading instruction, 2:0 (MAME and Mednafen; ares steps the CPU per
+  access).
+- Decision, implemented in `Machine::raster_hpos()`: (states since the start of the
+  line, as of the start of the instruction that reads 0x8008) / 4, 0-128 on every
+  line. The position is the current slice's end minus the core's remaining budget
+  (`m_icount` is only reduced after a step), so it is exact within a line and the
+  same for the recompiler. Unit test `raster_hpos`. Confidence of the behaviour:
+  likely (2 of 3 emulators; no hardware test).
+- Effect: the boot seed 0x4FFC becomes 0x25 (was 0x20). Mednafen has 0x28, so
+  unpinned runs still differ from the first seed read. The duels change, and the
+  scripts still reach their targets (below).
+
+### Oracle comparison after the fixes
+
+Pinned (input keyed to the game tick, the six seed reads pinned, `CVS_RTC=2`), by
+tick, ignoring 0x6B00-0x6BFF and 0x6C58 (`work/timing/summ.py`, `resid.py`):
+
+| Run | Common ticks | RAM identical | ... also ignoring 0x6E8C-0x6E91 | Picture identical | Lag frames ours/Mednafen | Saved flash |
+|---|---|---|---|---|---|---|
+| deck_save before | 50,966 | 11 | 50,899 | 24,328 | 8 / 76 | identical |
+| deck_save after | 50,992 | 10 | 50,950 | 19,283 (50,964 with Mednafen's DMA rule) | 9 / 50 | identical |
+| story_duel before | 47,336 | 11 | 47,276 | 21,618 | 6 / 66 | identical |
+| story_duel after | 47,362 | 10 | 47,327 | 16,573 | 7 / 40 | identical |
+
+- The picture count fell because the duels changed and draw the gradient on more
+  ticks. Each pair is self-consistent: RAM agrees at those ticks.
+- What is left, from tick 3 on, outside the sample-player bytes (deck_save after):
+  0x4FED at 40 ticks (Mednafen's slower VBlank handler still running at VBlank
+  start), and single ticks at 0x4189 (tick 3000), 0x6FD8/0x6FD9 (tick 4811, timer-1
+  vector mid-chain) and 0x5007/0x6C27 (ticks 49037 and 49340). All are timing
+  samples that do not persist, from Mednafen's TLCS-900 cycle counts.
+  Confidence: confirmed.
+- Unpinned (input by frame): RAM differs from frame 3 (the seed: ours 0x25,
+  Mednafen 0x28; before 0x20). At frame 3 0x4FFA also differs by one frame, in
+  pinned runs too, so this is how the two boots line up, not timing. The first
+  picture difference is still frame 304 for both scripts, before and after (the
+  NEW GAME press: Mednafen's slower CPU needs one more frame).
+- Lockstep: `cf2-verify` (build `work/build-timing-recomp`, `-DCF2_ROM`, extra
+  functions from `work/recomp/extra_functions.txt`) ran `story_duel` for all 47,400
+  frames in lockstep (99.981% native, 156,147 interrupts). Confidence: confirmed.
+- Scripts: `story_duel` reaches the main menu at frame 47,340. `deck_save` reaches
+  the main menu after saving at frame 51,000. `reload` from that save shows the
+  record on DATA SAVE at frame 780 (CPU 0 won, 1 lost, album 30/424) and the town map
+  at frame 3,208. Method: viewing PNG frames. Confidence: confirmed.

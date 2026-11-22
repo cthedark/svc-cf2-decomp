@@ -111,6 +111,8 @@ def main():
     ap.add_argument("--write-runtime")
     ap.add_argument("--unreached")
     ap.add_argument("--outside")
+    ap.add_argument("--keep", help="an existing runtime list whose entries are kept when these runs miss them")
+    ap.add_argument("--per-script", action="store_true", help="also print the known functions each COV file reaches")
     a = ap.parse_args()
 
     insns, targets = read_cov(a.cov)
@@ -134,6 +136,12 @@ def main():
         if e in reached:
             by_kind[k][0] += 1
     print("  by name prefix: " + ", ".join(f"{k} {r}/{n}" for k, (r, n) in sorted(by_kind.items())))
+    if a.per_script:
+        per = {p: {e for e in rom_fns if e in read_cov([p])[0]} for p in a.cov}
+        for p in a.cov:
+            others = set().union(*(per[q] for q in a.cov if q != p))
+            print(f"  {p.split('/')[-1]}: {len(per[p])} ({100.0 * len(per[p]) / len(rom_fns):.1f}%), "
+                  f"{len(per[p] - others)} reached by no other script")
     if instr:
         ghidra_bytes = sum(n for s, n in instr.items() if ROM_LO <= s < ROM_HI)
         hit = sum(rom[s][0] for s in rom if s in instr)
@@ -178,7 +186,21 @@ def main():
     print(f"runtime-only targets (not entries in {a.functions}): {len(new)}")
     for t, k, w, frm, src, ff in new[:60]:
         print(f"  {t:06X} {k:4s} {w:16s} from {frm:06X} ({src}, frame {ff})")
+    kept = {}
+    if a.keep:
+        # entries an earlier run found: still facts about the ROM even when these
+        # runs (other timing, other cards dealt) did not reach them
+        seen = {t for t, *_ in new}
+        for line in open(a.keep):
+            if line.startswith("#") or not line.strip():
+                continue
+            t = int(line.split()[0], 16)
+            if t not in seen and t not in fns:
+                kept[t] = line if line.endswith("\n") else line + "\n"
+        print(f"kept from {a.keep}: {len(kept)} entries these runs did not reach")
     if a.write_runtime:
+        lines = {t: f"{t:06x} {k} {w} {frm:06x} {src}\n" for t, k, w, frm, src, ff in new}
+        lines.update(kept)
         with open(a.write_runtime, "w") as fh:
             fh.write("# Code entry points observed at run time that are not function entries in\n"
                      "# config/functions.txt (Ghidra). Facts about the ROM, no ROM bytes.\n"
@@ -189,8 +211,10 @@ def main():
                      "#          none = outside every function body, undecoded = Ghidra decoded no\n"
                      "#          instruction starting here, ram = code in RAM\n"
                      "#   from: pc of the first instruction seen transferring there\n")
-            for t, k, w, frm, src, ff in new:
-                fh.write(f"{t:06x} {k} {w} {frm:06x} {src}\n")
+            if kept:
+                fh.write(f"# {len(kept)} entries kept from an earlier list (--keep): not reached by these runs.\n")
+            for t in sorted(lines):
+                fh.write(lines[t])
     if a.unreached:
         with open(a.unreached, "w") as fh:
             for e in sorted(set(rom_fns) - reached):

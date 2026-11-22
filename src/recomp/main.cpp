@@ -938,7 +938,7 @@ public:
 		if (f.body.count(t))
 			return "goto L_" + hex(t) + ";";
 		if (is_entry(t))
-			return "CF2_MUSTTAIL return G::f_" + hex(t) + "(c, " + lit(t) + ");";
+			return "CF2_TAIL(G::f_" + hex(t) + ", " + lit(t) + ");";  // rt.h: musttail or trampoline
 		return "goto redispatch;";
 	}
 
@@ -978,6 +978,11 @@ public:
 	{
 		const std::string A = hex(d.addr);
 		o += "L_" + A + ":  // " + d.text + "\n";
+		if (is_entry(d.addr)) {
+			// Phase 5: a hand-written routine may replace this one (rt.h ov_enter)
+			o += "\tif (CF2_UNLIKELY(R::ov_on(c))) { const int ov_ = R::ov_enter(c, " + lit(d.addr) +
+			     "); if (ov_ == 1) return; if (ov_ == 2) goto unwound; }\n";
+		}
 		auto bl = blocks.find(d.addr);
 		if (bl != blocks.end()) {
 			// fast block: the same instructions with one batched step (see R::block)
@@ -1138,8 +1143,8 @@ public:
 					flush();
 					continue;
 				}
-				if (!run.empty() && g.decode(run.back()).end != a)
-					flush();
+				if (!run.empty() && (g.decode(run.back()).end != a || is_entry(a)))
+					flush();  // a routine entry starts its own block (override check at its label)
 				run.push_back(a);
 			}
 			flush();
@@ -1154,7 +1159,7 @@ public:
 			o += "\tcase " + lit(a) + ": goto L_" + hex(a) + ";\n";
 		o += "\tdefault: break;\n\t}\n";
 		o += "\tif (prop) return;  // a callee left the emulated frame: let the caller re-dispatch\n";
-		o += "\tCF2_MUSTTAIL return R::run_at(c, entry);\n";
+		o += "\tCF2_TAIL(R::run_at, entry);\n";
 		o += "unwound:\n\tprop = true;\n\tentry = c.m_pc.d;\n\tgoto top;\n";
 		o += "redispatch:\n\tprop = false;\n\tentry = c.m_pc.d;\n\tgoto top;\n";
 		for (auto it = f.body.begin(); it != f.body.end(); ++it) {

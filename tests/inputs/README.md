@@ -8,7 +8,7 @@ comparisons. They are our own work and contain no ROM data.
 - `*.txt` are generated from them with `python3 tests/inputs/mkscript.py X.steps X.txt`.
   They use the plain `FRAME BUTTONS` format that both `ngpc-run --input` and the
   hooked Mednafen oracle (`work/oracle/run_cvs.sh`) read. Regenerate after editing a
-  `.steps` file; `work/cov/run_all.sh` does this for every script.
+  `.steps` file; `tools/game/run_cov.sh` does this for every script.
 - Frame numbers below are 0-based input frames as `mkscript.py` prints them (`mark`),
   checked by viewing `ngpc-run --png-every` frames on 2026-11-21.
 
@@ -27,11 +27,25 @@ OPTION menu instead of a fixed frame. The same scripts work with and without
 | `story_duel` | fresh cart (no save) | New game through the first duel and back to the main menu | see below; about 47,300 frames |
 | `deck_save` | `--save PATH` (file absent at start) | `story_duel`, then deck work, deck building, card album, save | about 51,000 frames; ends on the main menu after "saved" |
 | `reload` | `--save PATH` with the file `deck_save` wrote | CONTINUE from the save, inspect it, battle menu, glossary, town map | about 3,200 frames |
+| `tutorial` | the `deck_save` save | battle menu -> TUTORIAL, steps 2 to 7 | about 8,900 frames |
+| `capcom_duel` | fresh cart | `story_duel` with the CAPCOM starter deck | about 47,500 frames |
+| `free_battle_win` | the `deck_save` save **and** `--pin-reads 2006e3,2006e7,200712,200716,20293f,202945` | FREE BATTLE against Haruna, **won** (WINNER, CARD GET), back to the main menu | about 39,900 frames |
+| `glossary_options` | the `deck_save` save | every glossary entry (2 pages), town map OPTION MENU, CARD MENU (deck list, build options), CARD ALBUM, SAVE prompt | about 10,200 frames |
+| `world_map` | the `deck_save` save | the town map (background 16): CF SCHOOL and its rooms, then a long walk | about 15,700 frames |
+| `story_duel2` | the `deck_save` save | walk to JOYFUL PARK, story scene, story duel 2 against Fuwa (lost), the rematch starts | about 41,200 frames |
 
 Helper files: `story_prefix.steps` (shared start of the story and the first two
-turns of the duel), `duel_cycle.steps` (one generic duel turn, about 2,190 frames),
-`deck_save_tail.steps` (everything after the main menu in `deck_save`),
-`mkscript.py` (generator).
+turns of the duel), `story_prefix_capcom.steps` (the same choosing CAPCOM),
+`duel_cycle.steps` (one generic duel turn, about 2,190 frames), `duel_turn.steps`
+(one own turn and one opponent turn of the free battle / story duel 2 cycle, about
+9,300 frames), `deck_save_tail.steps` (everything after the main menu in
+`deck_save`), `mkscript.py` (generator; `repeat N` ... `end` blocks).
+
+Not reachable yet: the shop / card packs and the trade machine. At this point of the
+story the town map has two places (CF SCHOOL, JOYFUL PARK; 8 random walks of 400
+moves found no other). After a loss in story duel 2 the story starts the rematch, so
+it most likely goes on only after a win, and the turn cycle loses that duel (0 of 16
+pinned timing variants). See `docs/notes-coverage.md`.
 
 ### story_duel (fresh cart)
 
@@ -74,6 +88,58 @@ turns of the duel), `duel_cycle.steps` (one generic duel turn, about 2,190 frame
 | 2436 | STORY: town map; OPTION MENU; walk the map |
 | 3208 | end |
 
+### tutorial (save from deck_save)
+
+| Frames | Screen |
+|---|---|
+| 514 | main menu |
+| 692 | BATTLE menu |
+| 958 | TUTORIAL step menu, cursor on step 1 |
+| 1066 | step 2 (battle start); then steps 3 (hand), 4 (attack and counter), 5 (united attack), 6 (RE cards), 7 (deciding the winner), which ends at about frame 7,130; the rest of the presses run steps 1 and 2 again |
+
+Each step pages its text with A and plays its demo by itself; when it ends, the step
+menu comes back with the cursor on that step. The presses are pairs "down, A" with
+varying gaps: inside a step the down does nothing; at the menu it moves the cursor to
+the next step and the A starts it. If the menu came up between the down and its A,
+the same step would run again, at another phase of the presses, so it cannot repeat
+forever. Checked with `work/game/tutcursor.py` (the highlighted step at every menu).
+
+### capcom_duel (fresh cart)
+
+As `story_duel`; at the deck choice the 66th intro A picks SNK, the "SNK deck?"
+prompt is answered no (right, A), the cursor goes to CAPCOM (right) and A, A choose
+and confirm it (frames 3,070-3,230). The duel uses the CAPCOM starter (Capcom
+characters in the hand list at 5,760); the script ends on the main menu at 47,462.
+
+### free_battle_win (save from deck_save, pinned reads)
+
+| Frames | Screen |
+|---|---|
+| 857 | FREE BATTLE: opponent choice (only Haruna, 2000 HP each) |
+| 2,057 | first own turn: the hand list is sorted by card number once |
+| 2,557-38,100 | turns of `duel_turn.steps` |
+| about 38,100 | Haruna's HP reaches 0 (RAM 0x4DE2 in hundreds; player 0x4C42); WINNER at 38,340 |
+| 38,400-39,400 | CARD GET: three new cards (ロックマンX, ゆりか, とうぼう) |
+| 39,800 | main menu (the free battle screen shows WIN 1 on the way) |
+
+Why the pinned reads: the deal depends on the raster position at six reads, i.e. on
+CPU timing; with those reads returning 0 it depends only on the game ticks at which
+the presses arrive, so this script plays the same duel on any CPU timing as long as
+no lag frame moves a press to another tick. Blind turn cycles lost every unpinned
+duel tried (40, over five cycle designs); with the reads pinned this cycle wins with a
+101-frame title wait (and lost 23 of the 24 waits tried). `cf2-gamecheck` shows
+the same duel, tick for tick, on a machine whose CPU timing differs (readable routines
+installed).
+
+### glossary_options, world_map, story_duel2 (save from deck_save)
+
+Marks: glossary 992, glossary-done 7,408, map 7,908, option-menu 8,032, card-menu
+8,196, album 8,946, map-save 9,906 (`glossary_options`); map 718, school 2,842,
+office 3,010, rooftop 3,356, club-room 3,604, map-again 4,118 (`world_map`); park 1,714,
+first own turn 3,314, the duel lost at about 39,300 and the rematch from about 41,300
+(`story_duel2`). On the town map the player walks by held directions; the label in the
+top-left corner names the place stood on, and A enters it.
+
 ## Running
 
 ```
@@ -83,5 +149,12 @@ cp work/deck_save.sav work/reload.sav
 ./build/ngpc-run --rom ROM --frames 3270 --input tests/inputs/reload.txt --save work/reload.sav
 ```
 
-`work/cov/run_all.sh` runs all three with `--coverage` and calls
-`tools/coverage_diff.py`.
+`tools/game/run_cov.sh` runs all nine with `--coverage` (the scripts that need
+a save get a copy of the one `deck_save` writes; `free_battle_win` with
+`--pin-reads`). Then:
+
+```
+python3 tools/coverage_diff.py work/game/cov/*.cov --bodies work/cov/ghidra/bodies.txt \
+    --instr work/ghidra/out/instr_index.txt --keep config/runtime_functions.txt \
+    --write-runtime config/runtime_functions.txt --per-script
+```

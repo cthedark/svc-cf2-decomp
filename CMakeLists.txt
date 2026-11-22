@@ -45,8 +45,8 @@ endif()
 add_executable(ngpc-run src/apps/ngpc-run/main.cpp)
 target_link_libraries(ngpc-run PRIVATE ngpc)
 
+include(cmake/sdl3.cmake)  # installed SDL3, else fetched (NGPC_FETCH_SDL3)
 if(NGPC_BUILD_PLAY)
-  find_package(SDL3 CONFIG QUIET)
   if(SDL3_FOUND)
     add_executable(ngpc-play src/apps/ngpc-play/main.cpp)
     target_link_libraries(ngpc-play PRIVATE ngpc SDL3::SDL3)
@@ -56,7 +56,7 @@ if(NGPC_BUILD_PLAY)
 endif()
 
 enable_testing()
-add_executable(ngpc-tests tests/test_main.cpp tests/test_k2ge.cpp tests/test_flash.cpp tests/test_input.cpp tests/test_coverage.cpp tests/test_machine.cpp)
+add_executable(ngpc-tests tests/test_main.cpp tests/test_k2ge.cpp tests/test_flash.cpp tests/test_input.cpp tests/test_coverage.cpp tests/test_machine.cpp tests/test_timing.cpp)
 target_link_libraries(ngpc-tests PRIVATE ngpc)
 add_test(NAME k2ge COMMAND ngpc-tests k2ge)
 add_test(NAME flash COMMAND ngpc-tests flash)
@@ -64,6 +64,13 @@ add_test(NAME input COMMAND ngpc-tests input)
 add_test(NAME coverage COMMAND ngpc-tests coverage)
 add_test(NAME coverage_repeat COMMAND ngpc-tests coverage_repeat)
 add_test(NAME timer_mode COMMAND ngpc-tests timer_mode)
+add_test(NAME timer_mode_readback COMMAND ngpc-tests timer_mode_readback)
+add_test(NAME dma_clocks_prescaler COMMAND ngpc-tests dma_clocks_prescaler)
+add_test(NAME dma_latched_request COMMAND ngpc-tests dma_latched_request)
+add_test(NAME raster_hpos COMMAND ngpc-tests raster_hpos)
 
 # Phase 4: static recompiler, runtime and the cf2 / cf2-verify apps (-DCF2_ROM=...).
 include(src/recomp/recomp.cmake)
+
+# Compiler/platform settings for the targets above, and the fiber test.
+include(cmake/portability.cmake)

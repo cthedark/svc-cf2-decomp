@@ -24,6 +24,7 @@ TODO:
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <iterator>
 #include <type_traits>
 
 namespace tlcs900_compat {

@@ -42,12 +42,9 @@ public:
 	explicit Cpu(Machine *m) : m_machine(m) {}
 	bool hle_hook() override;
 	void write_byte(uint32_t addr, uint8_t data) override;
-	// T01MOD (0x24) and T23MOD (0x28) read back what was written. The MAME core
-	// treats them as write-only (reads return 0), but CF2 changes T23MOD with a
-	// read-modify-write and its music stops when the read returns 0 (see
-	// docs/notes-coverage.md). Kept here so src/cpu/ stays as vendored.
-	uint8_t read_byte(uint32_t addr) override;
-	void reset_shadow() { m_timer_mode[0] = m_timer_mode[1] = 0; }
+	// States left in the slice passed to run(), as of the start of the current
+	// step (the core subtracts a step's states only after it has run).
+	int icount() const { return m_icount; }
 	using tmp95c061_device::m_xwa;
 	using tmp95c061_device::m_xbc;
 	using tmp95c061_device::m_xde;
@@ -55,7 +52,6 @@ public:
 
 private:
 	Machine *m_machine;
-	uint8_t m_timer_mode[2] = { 0, 0 };  // last values written to 0x24, 0x28
 };
 
 struct Options {
@@ -147,6 +143,12 @@ private:
 	bool m_shutdown = false;
 	int m_cpu_debt = 0;      // CPU states run past the end of the previous slice
 	uint64_t m_cpu_time = 0; // total CPU states
+	// Raster position: while the CPU runs a slice that ends m_slice_end states
+	// after the start of the line, the step being run started at
+	// m_slice_end - icount() (see raster_hpos()).
+	int m_slice_end = 0;
+	bool m_in_cpu = false;
+	int raster_hpos() const;
 
 	// Z80 + sound
 	z80 m_z80{};

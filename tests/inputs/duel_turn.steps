@@ -1,0 +1,123 @@
+# One own turn and the opponent's turn of a duel (free_battle_win.steps), about
+# 9,300 frames. Own turn: place the first hand card in slot 1, 2 or 3, use the
+# next three cards (action cards cost SP; a character card supports a partner),
+# attack with slot 1, 2 and 3, end the turn. Opponent's turn: never counter
+# (down = "do not counter", A confirms or turns a page), so the characters stay
+# ready to attack in the next own turn. Presses that land in a state where they
+# do not apply are harmless: every action starts by backing out to the menu.
+# Battle menu facts (2026-11-21, frames): the cursor starts each own turn on
+# HAND; the grid wraps both ways; B puts the cursor on END TURN, or on HAND
+# when it is already on END TURN. So "B x4, right, B" ends on END TURN from any
+# depth of the menus: B x4 backs out to the menu (cursor HAND or END), right
+# gives INSPECT or HAND, and B then gives END TURN either way.
+# place a character (first card of the sorted hand) in slot 1, 2 or 3
+tap B x4 g26
+tap right g26
+tap B g30
+tap B g30             # END -> HAND
+tap A g50             # hand list
+tap A g50             # first card
+tap A g50             # USE
+tap A g60             # place at slot 1 (a used slot: "cannot support" or a support)
+tap A g50
+tap B x4 g26
+tap right g26
+tap B g30
+tap B g30             # HAND
+tap A g50
+tap A g50
+tap A g50
+tap right g40         # slot 2
+tap A g60
+tap A g50
+tap B x4 g26
+tap right g26
+tap B g30
+tap B g30             # HAND
+tap A g50
+tap A g50
+tap A g50
+tap left g40          # slot 3
+tap A g60
+tap A g50
+# use the other cards (actions cost SP; extra characters support)
+tap B x4 g26
+tap right g26
+tap B g30
+tap B g30
+tap A g50
+tap down x4 g24
+tap A g50
+tap A g50
+tap A g50
+tap A g50
+tap A g50
+tap A x4 g40
+tap B x4 g26
+tap right g26
+tap B g30
+tap B g30
+tap A g50
+tap down x3 g24
+tap A g50
+tap A g50
+tap A g50
+tap A g50
+tap A g50
+tap A x4 g40
+tap B x4 g26
+tap right g26
+tap B g30
+tap B g30
+tap A g50
+tap down x2 g24
+tap A g50
+tap A g50
+tap A g50
+tap A g50
+tap A g50
+tap A x4 g40
+# attack with slot 1, 2, 3
+tap B x4 g26
+tap right g26
+tap B g30
+tap left g26
+tap left g26          # END -> ATTACK
+tap A g60             # attacker selection
+tap A g60
+tap A g60
+tap A g60
+tap A x6 g40
+tap B x4 g26
+tap right g26
+tap B g30
+tap left g26
+tap left g26          # ATTACK
+tap A g60
+tap right g40
+tap A g60
+tap A g60
+tap A g60
+tap A x6 g40
+tap B x4 g26
+tap right g26
+tap B g30
+tap left g26
+tap left g26          # ATTACK
+tap A g60
+tap left g40
+tap A g60
+tap A g60
+tap A g60
+tap A x6 g40
+# end the turn
+tap B x4 g26
+tap right g26
+tap B g30
+tap A g60             # END TURN
+# the opponent's turn: never counter. If these presses run on into the next own
+# turn, down/A from HAND only open the attack menu (harmless).
+repeat 40
+tap down g20
+tap A g40
+end

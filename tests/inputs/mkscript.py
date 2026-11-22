@@ -11,6 +11,8 @@ Steps, one per line ('#' starts a comment):
   cut N                       drop every press from frame N on; continue from N
   include FILE                the steps of another .steps file (path relative to this one)
   mark NAME                   writes "# NAME: frame F" into the output
+  repeat N ... end            the steps in between, N times (blocks may nest; marks
+                              inside get ".k" appended)
 BUTTONS uses the input-script names joined with '+' (A, B, O, up, down, left, right).
 The output is the plain "FRAME BUTTONS" format that both ngpc-run --input and the
 hooked Mednafen oracle (work/oracle/run_cvs.sh) read.
@@ -33,7 +35,42 @@ def expand(path, depth=0):
                 yield raw
 
 
+def unroll(lines):
+    """Expands 'repeat N' ... 'end' blocks."""
+    lines = list(lines)
+    out = []
+    i = 0
+    while i < len(lines):
+        words = lines[i].split("#", 1)[0].split()
+        if words and words[0] == "repeat":
+            depth, j = 1, i + 1
+            while j < len(lines):
+                w = lines[j].split("#", 1)[0].split()
+                if w and w[0] == "repeat":
+                    depth += 1
+                elif w and w[0] == "end":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            if j >= len(lines):
+                raise SystemExit("repeat without end")
+            body = unroll(lines[i + 1:j])
+            for k in range(int(words[1])):
+                for b in body:
+                    w = b.split("#", 1)[0].split()
+                    out.append(f"mark {' '.join(w[1:])}.{k + 1}\n" if w and w[0] == "mark" else b)
+            i = j + 1
+        elif words and words[0] == "end":
+            raise SystemExit("end without repeat")
+        else:
+            out.append(lines[i])
+            i += 1
+    return out
+
+
 def build(lines):
+    lines = unroll(lines)
     out = ["0 -"]
     marks = []
     f = 0

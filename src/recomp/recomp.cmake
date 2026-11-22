@@ -33,9 +33,20 @@ target_link_libraries(cf2_decode PUBLIC tlcs900)
 add_executable(cf2-recomp src/recomp/main.cpp)
 target_link_libraries(cf2-recomp PRIVATE cf2_decode tlcs900)
 
-add_library(cf2_rt STATIC src/recomp_rt/runtime.cpp src/recomp_rt/fiber.cpp)
+# Phase 5: readable game code (src/game/), plain C++ with no CPU dependency.
+add_library(cf2_game STATIC src/game/text.cpp src/game/text_render.cpp src/game/cards.cpp src/game/routines.cpp)
+target_include_directories(cf2_game PUBLIC src)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_compile_options(cf2_game PRIVATE -Wall -Wextra)
+endif()
+# cf2-fntest: function-level differential test of src/game against the ROM
+# routines on the interpreter (needs no generated code).
+add_executable(cf2-fntest src/apps/cf2-fntest/main.cpp)
+target_link_libraries(cf2-fntest PRIVATE ngpc cf2_game)
+
+add_library(cf2_rt STATIC src/recomp_rt/runtime.cpp src/recomp_rt/fiber.cpp src/recomp_rt/override.cpp)
 target_include_directories(cf2_rt PUBLIC src/recomp_rt)
-target_link_libraries(cf2_rt PUBLIC cf2_decode tlcs900)
+target_link_libraries(cf2_rt PUBLIC cf2_decode tlcs900 cf2_game)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(cf2_rt PRIVATE -Wall -Wextra)
   target_compile_options(cf2-recomp PRIVATE -Wall -Wextra)
@@ -74,10 +85,17 @@ if(CF2_ROM)
     endif()
     list(APPEND _cf2_gen_srcs ${_cf2_gen_dir}/cf2_gen_${_u}.cpp)
   endforeach()
+  # Cross builds without an emulator (CMAKE_CROSSCOMPILING_EMULATOR) can run a host
+  # build of the tool instead; its output does not depend on the host platform.
+  set(CF2_RECOMP_EXECUTABLE "" CACHE FILEPATH "Host cf2-recomp to run at build time (cross-compiling); default: the one built here")
+  set(_cf2_recomp cf2-recomp)
+  if(CF2_RECOMP_EXECUTABLE)
+    set(_cf2_recomp ${CF2_RECOMP_EXECUTABLE})
+  endif()
   add_custom_command(
     OUTPUT ${_cf2_gen_srcs} ${_cf2_gen_dir}/cf2_gen.h
-    COMMAND cf2-recomp --rom ${_cf2_rom} ${_cf2_fn_args} --out ${_cf2_gen_dir} --units ${CF2_GEN_UNITS}
-    DEPENDS cf2-recomp ${_cf2_rom} ${_cf2_fn_deps}
+    COMMAND ${_cf2_recomp} --rom ${_cf2_rom} ${_cf2_fn_args} --out ${_cf2_gen_dir} --units ${CF2_GEN_UNITS}
+    DEPENDS ${_cf2_recomp} ${_cf2_rom} ${_cf2_fn_deps}
     COMMENT "cf2-recomp: generating C++ from ${_cf2_rom}"
     VERBATIM)
   add_library(cf2_gen STATIC ${_cf2_gen_srcs})
@@ -91,6 +109,9 @@ if(CF2_ROM)
 
   add_executable(cf2-verify src/apps/cf2-verify/main.cpp)
   target_link_libraries(cf2-verify PRIVATE ngpc cf2_gen cf2_rt)
+  # cf2-gamecheck: game-level check of src/game overrides (same screens and RAM per game tick)
+  add_executable(cf2-gamecheck src/apps/cf2-gamecheck/main.cpp)
+  target_link_libraries(cf2-gamecheck PRIVATE ngpc cf2_gen cf2_rt)
 
   find_package(SDL3 CONFIG QUIET)
   if(SDL3_FOUND)

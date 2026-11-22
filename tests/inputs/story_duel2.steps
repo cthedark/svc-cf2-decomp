@@ -1,0 +1,68 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# STORY -> town map -> walk to JOYFUL PARK (the walk of tests/inputs/world_map.steps'
+# kind: held directions, frame-timed) -> the story scene with Fuwa -> story duel 2
+# against Fuwa (2000 HP each), played by duel_turn.steps. The player loses this
+# duel (0 of 16 pinned timing variants won with this turn cycle); the story then
+# offers the rematch, which starts at about frame 41,300.
+wait 100
+tap A                 # title
+wait 100
+tap A g80             # CONTINUE
+wait 200
+tap A g100            # STORY
+wait 100
+wait 60
+hold left 16
+wait 16
+hold left 32
+wait 16
+hold right 48
+wait 16
+hold up 32
+wait 16
+hold right 48
+wait 16
+hold left 48
+wait 16
+hold right 32
+wait 16
+hold down 48
+wait 16
+hold up 48
+wait 16
+hold down 48
+wait 16
+hold up 16
+wait 16
+hold left 32
+wait 16
+hold down 32
+wait 16
+hold down 32
+wait 16
+hold right 48
+cut 1560
+wait 10
+tap A g80             # Joyful Park
+wait 60
+mark park
+tap A x40 g36         # dialogue with Fuwa, battle intro, set-up, first select
+mark t1
+tap B x4 g26
+tap right g26
+tap B g30
+tap B g30             # END -> HAND
+tap A g50             # hand list
+tap O g40             # sort by number: characters first
+tap B x4 g26
+tap right g26
+tap B g30
+mark cycles
+include duel_turn.steps
+mark turn2
+include duel_turn.steps
+mark turn3
+include duel_turn.steps
+mark turn4
+include duel_turn.steps
+mark end

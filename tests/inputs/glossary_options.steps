@@ -1,0 +1,79 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# BATTLE -> GLOSSARY: every entry of every page (A opens an entry, A closes it,
+# down moves on; left/right turn the page) -> main menu -> STORY -> town map:
+# OPTION MENU -> CARD MENU (deck list, album) -> back -> SAVE (no) -> main menu
+# -> SAVE screen (no).
+# A glossary entry is a single page that the next A closes, so a press lost to a
+# transition only shifts the open/close phase; down inside an entry does nothing.
+wait 100
+tap A                 # title
+wait 100
+tap A g80             # CONTINUE
+wait 200
+mark main-menu
+tap down g30          # BATTLE
+tap A g80
+wait 60
+mark battle-menu
+tap down x4 g30       # GLOSSARY
+tap A g100
+wait 60
+mark glossary
+repeat 4
+repeat 14
+tap A g36
+tap A g36
+tap down g26
+end
+tap right g60         # next page
+end
+mark glossary-done
+tap B g60
+tap B g60
+tap B g60             # battle menu -> main menu
+wait 60
+mark main-menu-again
+tap up g40            # STORY
+tap A g100
+wait 100
+mark map
+tap O g80             # OPTION MENU: CARD MENU, SAVE, BACK TO MAIN MENU
+wait 40
+mark option-menu
+tap A g100            # CARD MENU
+wait 60
+mark card-menu
+tap A g80             # deck list / BUILD DECK
+wait 60
+tap down x2 g30
+tap A g80
+wait 60
+tap B g60
+tap B g60
+tap down x3 g30       # CARD ALBUM
+tap A g100
+wait 60
+mark album
+tap right g40
+tap right g40
+tap down x4 g20
+tap A g80             # card detail
+tap A g60
+tap B g60
+tap B g60
+tap B g60
+tap B g60
+wait 60
+mark map-again
+tap O g80             # OPTION MENU
+wait 40
+tap right g40         # SAVE
+tap A g80
+wait 60
+mark map-save
+tap B g80             # "save?" no
+wait 60
+tap B g60
+tap B g60
+wait 60
+mark end

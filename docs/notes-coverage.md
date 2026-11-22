@@ -95,7 +95,7 @@ frames), `deck_save` (adds deck building, card album and the SAVE menu, about
 
 ### Coverage
 
-Method: `work/cov/run_all.sh` (the three scripts with `--coverage`, then
+Method: `tools/game/run_cov.sh` (the three scripts with `--coverage`, then
 `tools/coverage_diff.py` with Ghidra's function bodies, dumped read-only from a copy
 of the project by `work/cov/ghidra/DumpBodies.java`, and `work/ghidra/out/instr_index.txt`).
 Confidence: confirmed as measurements; they cover what these scripts reach only.
@@ -226,3 +226,99 @@ deliberate 16 Mbit flash code, `docs/notes-machine.md`).
   the CPU's position inside a slice; its direction (up as in MAME, down as in
   Mednafen) is unknown. Changing it changes every duel, so it was left for a
   decision.
+
+## 2026-11-21 (later): more scripts, coverage of nine scripts
+
+### New scripts
+
+Method for every "reaches" claim: viewing `ngpc-run --png-every` frames (contact
+sheets made by `work/game/shots.py`, `view.py`, `grid.py`) and, where noted, pixel or
+RAM checks by script. Confidence: confirmed for the screens listed in
+`tests/inputs/README.md`.
+
+| Script | Reaches |
+|---|---|
+| `tutorial` | tutorial steps 2-7 in order (step menu highlight read at every menu by `work/game/tutcursor.py`: steps 2, 3, 4, 5, 6, 7 start at about frames 1,066, 1,850, 3,242, 4,412, 5,616, 7,010) |
+| `capcom_duel` | new game with the CAPCOM starter; first duel, town map, main menu |
+| `free_battle_win` | free battle against Haruna, WON (WINNER at 38,340, CARD GET), main menu; needs `--pin-reads` |
+| `glossary_options` | all glossary entries (2 pages of 14), town map OPTION MENU, CARD MENU and its build menu (manual / auto / random), CARD ALBUM, map SAVE prompt |
+| `world_map` | town map (background 16), CF SCHOOL rooms (club room, chairman's office, rooftop), a 240-move walk |
+| `story_duel2` | JOYFUL PARK scene, story duel 2 against Fuwa (lost), the rematch |
+
+`mkscript.py` gained `repeat N` ... `end` blocks (the three old scripts generate the
+same `.txt` byte for byte; checked with `cmp`).
+
+### Game facts found on the way (2026-11-21)
+
+- Tutorial step menu: wraps both ways, the cursor starts on step 1 at every entry from
+  the BATTLE menu, a held direction auto-repeats (8 steps in 120 frames), and B
+  leaves the tutorial. B and down are ignored inside a step; demos run by themselves.
+  Method: frames every 4/10 frames, `tutcursor.py`. Confidence: confirmed.
+- Battle menu (てふだ しらべる かいせつ / こうげき のうりょく おわる): the cursor starts every
+  own turn on HAND (てふだ); the grid wraps both ways (right from END goes to ATTACK, left
+  from HAND to EXPLAIN); B moves the cursor to END TURN, or to HAND when it is already
+  on END TURN. So "B, right, B" ends on END TURN from anywhere in the menu. Method:
+  frames every 4 frames, `work/game/menucur.py`. Confidence: confirmed.
+- One character per turn goes into play; a character card used after that (or onto
+  an occupied slot) is a support attempt ("援護"), refused for a character that has
+  just come into play or that is not a support partner ("このキャラでは援護できません").
+  Playing a character adds its SP to the player's. A character just played cannot
+  attack that turn. The hand list sorts with OPTION (NO., BP, SP, ABILITY, RARITY, ...;
+  the order stays for the duel). When attacked, the prompt is 応戦する / REカード /
+  応戦しない / しらべる with the cursor on counter; B does nothing there. Method: frames
+  of `work/game/explore/free*.steps` runs. Confidence: confirmed for what was seen.
+- HP: RAM 0x4C42 (player) and 0x4DE2 (opponent), in hundreds (word). Method: RAM per
+  frame (`--oracle-dump`) matched against the shown HP at three frames
+  (`work/game/findhp.py`); a second candidate pair 0x5150/0x51B0 also matched.
+  Confidence: confirmed for 0x4C42/0x4DE2 (used to score 200+ duels).
+- Free battle: only Haruna is open, 2000 HP each; a won free battle gives three new
+  cards (CARD GET) and counts WIN 1 on the choice screen. Confidence: confirmed.
+- Winning: `work/game/duel_eval.py` plays a duel script in several timing variants
+  (frames added to a wait) and scores the HP words. Five turn-cycle designs (attack
+  with all, defend only, attack with one, use every hand card, never counter) lost all
+  40 unpinned free-battle duels (8 variants each); with the reads pinned the last
+  design lost 23 of 24 variants and won one, which is `free_battle_win` (HP 500
+  against 0). Story duel 2 against Fuwa: 0 of 16 pinned
+  variants won. The losing pattern seen in frames: the opponent attacks with several
+  characters while the player has at most one ready, and the player's attacks are
+  countered. Confidence: confirmed (counts); the reason is likely.
+- Town map: the player walks along roads by held directions; a label in the top-left
+  corner names a place when the player stands on it; A enters. Only CF SCHOOL (rooms:
+  club room with a practice-duel offer, chairman's office, rooftop) and JOYFUL PARK
+  (story scene, then story duel 2) are open after the first duel. Method: 8 random
+  walks of 400 moves with label detection (`work/game/walks.py`, `labels.py`).
+  Confidence: confirmed for these walks; other places may need story progress
+  (likely: losing story duel 2 leads to a rematch, not on).
+
+### Coverage of the nine scripts
+
+Method: `tools/game/run_cov.sh` (`work/build-game/ngpc-run --coverage`, the build
+with the other workers' timing changes as of this run), then `tools/coverage_diff.py
+... --keep (the committed list) --write-runtime config/runtime_functions.txt
+--per-script`. Confidence: confirmed as measurements.
+
+- **Known ROM functions reached: 1,537 of 3,589 (42.8%)**, up from 1,294 (36.1%):
+  FUN 875/1,575, cont 602/1,782, tbl 37/141, thunk 11/43, int 8/17, caseD 2/29.
+- Ghidra-decoded ROM instruction bytes executed: 109,885 of 286,688 (38.3%);
+  38,558 instruction starts in ROM; 2,532 starts Ghidra did not decode; 4,333
+  instructions outside every function body in 180 runs.
+- Per script (reached / reached by no other script): story_duel 1,088 / 0, deck_save
+  1,205 / 50, reload 451 / 0, tutorial 625 / 102, capcom_duel 1,147 / 18,
+  free_battle_win 949 / 66, glossary_options 511 / 7, world_map 410 / 0, story_duel2
+  967 / 19.
+- `config/runtime_functions.txt`: 475 entries (465 runtime-only targets of these runs,
+  130 of them new, plus 10 entries of the earlier runs that these did not reach,
+  kept by the new `--keep` option). story_duel now reaches 1,088 functions where it
+  reached 32.2% (about 1,156) before: its duel plays differently under the current
+  CPU timing, which is also why 10 old entries went unreached.
+- `cf2-verify` with the regenerated code: `story_duel` LOCKSTEP OK for 47,362 frames
+  (99.594% native; the ROM fallback is 3.3 M steps at 0x20284B-0x202869, a run of
+  `ld (XIX+),WA` that is probably entered by a computed jump into its middle; not
+  chased).
+
+### Not reached
+
+- Shop / card packs and the trade machine: not open on the town map at this point of
+  the story (above).
+- Card routines 0x211D6F / 0x211D83 (rarity) and 0x24CD53 are not called by any script;
+  they are checked by synthetic cases only (`docs/notes-game.md`).

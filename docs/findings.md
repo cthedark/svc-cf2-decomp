@@ -88,3 +88,28 @@ A dated evidence log. Every entry names the method used and a confidence level
   Mednafen drops 69 frames vs our 9. Open: ~0.64 lost timer-2 interrupts per frame, dialogue
   gradient 2 lines early. Method: patched local Mednafen build. Confidence: confirmed
   (details in `docs/notes-coverage.md`).
+- Timing (`docs/notes-machine.md`): timer 2 ran 0.5% slow because MAME's core does not clock
+  the timers during micro-DMA transfers (8 states each, ~76 per frame here); fixed. 0x8008 now
+  counts up per instruction, (states since line start)/4, by a 2:1/3:0 vote of MAME, ares and
+  Mednafen. The dialogue gradient difference comes from Mednafen starting micro-DMA only on a
+  new request; kept MAME/ares behaviour (2:1), pinned by a unit test. Method: counters,
+  pinned Mednafen comparison, source reading. Confidence: confirmed for the timer fix; the
+  gradient rule is unknown on hardware.
+- Platforms (`docs/notes-platforms.md`, `docs/building.md`): lockstep passes on macOS arm64
+  and x86-64 (Rosetta), Linux arm64 and x86-64 (Docker, x86-64 via Rosetta) with GCC 13/15
+  and clang 18, and Windows x86-64 (mingw-w64, run under Wine); all run the same instruction
+  counts and generate byte-identical C++. Compilers without musttail use a trampoline.
+  MSVC, real Windows and real x86-64 hardware are untested. Confidence: confirmed as stated.
+- First readable game code (`docs/notes-game.md`, `src/game/`): string lookup 0x2067FF, text
+  renderer 0x205FE2 with all control/insert codes, glyph drawer 0x2459CC, name and card-name
+  drawers, and the card record accessors, 16 routines in all, behind an override mechanism
+  (`CF2_GAME=all`). Every captured entry matches the ROM routine (`cf2-fntest`), plus
+  synthetic cases for every text id, card and glyph; with all overrides installed and unused
+  registers poisoned, all nine scripts play the same game tick by tick (`cf2-gamecheck`).
+  Re-checked by the parent on story_duel, reload and tutorial. Confidence: confirmed.
+  Formats corrections: code `19` is a 24-bit number in two arguments; the renderer entry is
+  0x205FE2, not 0x205FF1.
+- Coverage over nine scripts: 1,537 of 3,589 known functions (42.8%); 475 runtime entries in
+  `config/runtime_functions.txt`. A won duel needs pinned random reads
+  (`free_battle_win`). Shop and trade machine are not reachable this early in the story;
+  story duel 2 is lost by the generic turn cycle, which blocks further story progress.

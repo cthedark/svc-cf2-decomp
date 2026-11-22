@@ -1,0 +1,42 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# BATTLE -> TUTORIAL -> steps 2 to 7 one after another (step 1 is in story_duel).
+#
+# A step pages its text with A and plays demos by itself; when it ends, the step
+# menu comes back with the cursor on that step, and stays up until a press. So
+# the presses are a down followed at once by an A: inside a step the down does
+# nothing and the A turns the page; at the menu the down moves the cursor to the
+# next step and the A starts it. Only if the menu comes up between the down and
+# its A does the same step run again; the gaps between pairs vary so that a rerun
+# meets the presses at another phase and cannot repeat forever.
+wait 100
+tap A                 # title
+wait 100
+tap A g80             # CONTINUE
+wait 200
+mark main-menu
+tap down g30          # BATTLE
+tap A g80
+wait 60
+mark battle-menu
+tap down x3 g30       # TUTORIAL (step menu, cursor on step 1)
+tap A g100
+wait 60
+mark step-menu
+tap down g40          # STEP 2
+tap A g60
+mark step2
+repeat 40
+tap down 3 g1
+tap A 3 g21
+tap down 3 g1
+tap A 3 g26
+tap down 3 g1
+tap A 3 g23
+tap down 3 g1
+tap A 3 g28
+tap down 3 g1
+tap A 3 g25
+tap down 3 g1
+tap A 3 g30
+end
+mark end

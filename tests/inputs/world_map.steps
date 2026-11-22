@@ -1,0 +1,546 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# STORY -> the town map (background 16, the map called the world map in
+# docs/formats.md): walk to CF SCHOOL and visit its rooms (club room: decline
+# Haruna's practice duel; chairman's office; rooftop), leave, then a long walk over
+# every road the map lets the player use at this point of the story. Only CF
+# SCHOOL and JOYFUL PARK are open now (the label in the top-left corner names the
+# place the player stands on; 8 random walks of 400 moves found no other), so the
+# shop and the trade machine are not reachable yet. Walking is by held direction
+# for a number of frames, so it follows frames, not the random numbers.
+wait 100
+tap A                 # title
+wait 100
+tap A g80             # CONTINUE
+wait 200
+tap A g100            # STORY
+wait 100
+mark map
+tap A g80
+wait 60
+tap A x6 g40
+tap B x3 g40
+hold right 30         # along the road towards the school
+wait 60
+tap A g80
+wait 60
+tap A x6 g40
+tap B x3 g40
+hold right 30
+wait 60
+tap A g80
+wait 60
+tap A x6 g40
+tap B x3 g40
+hold up 30
+wait 60
+hold up 30
+wait 60
+tap A g80             # CF SCHOOL
+wait 60
+mark school            # menu: CLUB ROOM, CHAIRMAN'S OFFICE, ROOFTOP, GO OUT
+tap right g40         # CHAIRMAN'S OFFICE
+tap A g80
+wait 40
+mark office
+tap A g50
+tap A g80             # 2 pages, back to the menu (cursor on CLUB ROOM)
+wait 40
+tap down g40          # ROOFTOP
+tap A g80
+wait 40
+mark rooftop
+tap A g80             # 1 page, back to the menu
+wait 40
+tap A g80             # CLUB ROOM
+wait 40
+mark club-room
+tap A g50             # "the club room is calming"
+tap A g60             # "practice with Haruna?" (cursor on no): no
+tap A g80             # "then let's go somewhere else"
+wait 40
+tap down g40
+tap right g40         # GO OUT
+tap A g80
+wait 100
+mark map-again
+hold down 48
+wait 16
+hold up 32
+wait 16
+hold right 16
+wait 16
+hold left 32
+wait 16
+hold down 48
+wait 16
+hold left 32
+wait 16
+hold left 48
+wait 16
+hold down 16
+wait 16
+hold down 48
+wait 16
+hold down 16
+wait 16
+hold right 16
+wait 16
+hold left 16
+wait 16
+hold right 48
+wait 16
+hold left 48
+wait 16
+hold down 48
+wait 16
+hold left 32
+wait 16
+hold right 48
+wait 16
+hold right 48
+wait 16
+hold down 16
+wait 16
+hold up 16
+wait 16
+hold down 32
+wait 16
+hold up 16
+wait 16
+hold right 48
+wait 16
+hold left 32
+wait 16
+hold left 32
+wait 16
+hold down 16
+wait 16
+hold left 16
+wait 16
+hold down 48
+wait 16
+hold left 48
+wait 16
+hold left 16
+wait 16
+hold right 16
+wait 16
+hold up 16
+wait 16
+hold left 16
+wait 16
+hold left 48
+wait 16
+hold left 48
+wait 16
+hold down 48
+wait 16
+hold right 32
+wait 16
+hold left 32
+wait 16
+hold right 48
+wait 16
+hold left 48
+wait 16
+hold right 16
+wait 16
+hold left 16
+wait 16
+hold up 48
+wait 16
+hold right 48
+wait 16
+hold up 48
+wait 16
+hold left 16
+wait 16
+hold down 16
+wait 16
+hold right 48
+wait 16
+hold left 48
+wait 16
+hold up 48
+wait 16
+hold left 32
+wait 16
+hold left 48
+wait 16
+hold up 32
+wait 16
+hold right 32
+wait 16
+hold right 48
+wait 16
+hold left 32
+wait 16
+hold up 16
+wait 16
+hold down 16
+wait 16
+hold right 16
+wait 16
+hold down 32
+wait 16
+hold up 16
+wait 16
+hold up 48
+wait 16
+hold up 16
+wait 16
+hold left 16
+wait 16
+hold down 48
+wait 16
+hold down 32
+wait 16
+hold up 48
+wait 16
+hold right 48
+wait 16
+hold left 32
+wait 16
+hold right 16
+wait 16
+hold down 48
+wait 16
+hold up 48
+wait 16
+hold up 16
+wait 16
+hold up 16
+wait 16
+hold up 16
+wait 16
+hold left 16
+wait 16
+hold up 16
+wait 16
+hold left 48
+wait 16
+hold right 16
+wait 16
+hold left 16
+wait 16
+hold down 16
+wait 16
+hold down 32
+wait 16
+hold left 32
+wait 16
+hold up 16
+wait 16
+hold down 48
+wait 16
+hold up 16
+wait 16
+hold left 48
+wait 16
+hold up 48
+wait 16
+hold left 16
+wait 16
+hold down 32
+wait 16
+hold right 48
+wait 16
+hold down 48
+wait 16
+hold right 48
+wait 16
+hold up 48
+wait 16
+hold down 32
+wait 16
+hold left 16
+wait 16
+hold up 48
+wait 16
+hold right 16
+wait 16
+hold left 16
+wait 16
+hold right 16
+wait 16
+hold right 16
+wait 16
+hold down 32
+wait 16
+hold down 16
+wait 16
+hold right 48
+wait 16
+hold down 48
+wait 16
+hold up 48
+wait 16
+hold left 48
+wait 16
+hold left 48
+wait 16
+hold down 48
+wait 16
+hold up 48
+wait 16
+hold left 48
+wait 16
+hold up 16
+wait 16
+hold right 48
+wait 16
+hold right 16
+wait 16
+hold left 48
+wait 16
+hold down 32
+wait 16
+hold left 32
+wait 16
+hold left 48
+wait 16
+hold left 32
+wait 16
+hold right 32
+wait 16
+hold right 32
+wait 16
+hold down 16
+wait 16
+hold left 48
+wait 16
+hold left 48
+wait 16
+hold left 48
+wait 16
+hold down 32
+wait 16
+hold left 16
+wait 16
+hold right 16
+wait 16
+hold right 16
+wait 16
+hold left 16
+wait 16
+hold up 48
+wait 16
+hold down 48
+wait 16
+hold down 16
+wait 16
+hold left 32
+wait 16
+hold left 32
+wait 16
+hold left 32
+wait 16
+hold down 48
+wait 16
+hold right 32
+wait 16
+hold down 16
+wait 16
+hold left 32
+wait 16
+hold right 32
+wait 16
+hold right 16
+wait 16
+hold right 16
+wait 16
+hold left 16
+wait 16
+hold left 16
+wait 16
+hold left 32
+wait 16
+hold left 48
+wait 16
+hold left 32
+wait 16
+hold right 32
+wait 16
+hold left 16
+wait 16
+hold left 32
+wait 16
+hold right 16
+wait 16
+hold down 32
+wait 16
+hold left 16
+wait 16
+hold down 16
+wait 16
+hold up 32
+wait 16
+hold up 48
+wait 16
+hold right 48
+wait 16
+hold left 48
+wait 16
+hold up 16
+wait 16
+hold up 16
+wait 16
+hold right 32
+wait 16
+hold down 16
+wait 16
+hold up 16
+wait 16
+hold left 32
+wait 16
+hold down 16
+wait 16
+hold down 48
+wait 16
+hold up 32
+wait 16
+hold up 32
+wait 16
+hold down 16
+wait 16
+hold left 32
+wait 16
+hold up 32
+wait 16
+hold down 48
+wait 16
+hold down 32
+wait 16
+hold down 16
+wait 16
+hold up 32
+wait 16
+hold left 32
+wait 16
+hold left 16
+wait 16
+hold up 48
+wait 16
+hold left 16
+wait 16
+hold right 48
+wait 16
+hold up 48
+wait 16
+hold right 48
+wait 16
+hold left 32
+wait 16
+hold down 48
+wait 16
+hold down 16
+wait 16
+hold up 16
+wait 16
+hold left 48
+wait 16
+hold down 32
+wait 16
+hold right 48
+wait 16
+hold up 48
+wait 16
+hold left 32
+wait 16
+hold left 32
+wait 16
+hold right 16
+wait 16
+hold right 16
+wait 16
+hold up 16
+wait 16
+hold left 16
+wait 16
+hold up 16
+wait 16
+hold left 48
+wait 16
+hold down 48
+wait 16
+hold down 32
+wait 16
+hold right 48
+wait 16
+hold up 32
+wait 16
+hold up 16
+wait 16
+hold up 32
+wait 16
+hold right 48
+wait 16
+hold right 48
+wait 16
+hold right 16
+wait 16
+hold up 48
+wait 16
+hold left 32
+wait 16
+hold down 48
+wait 16
+hold down 16
+wait 16
+hold up 32
+wait 16
+hold right 48
+wait 16
+hold down 32
+wait 16
+hold right 16
+wait 16
+hold up 16
+wait 16
+hold up 48
+wait 16
+hold left 48
+wait 16
+hold up 32
+wait 16
+hold left 48
+wait 16
+hold right 48
+wait 16
+hold left 32
+wait 16
+hold right 32
+wait 16
+hold right 48
+wait 16
+hold right 32
+wait 16
+hold right 48
+wait 16
+hold right 48
+wait 16
+hold down 16
+wait 16
+hold left 48
+wait 16
+hold up 32
+wait 16
+hold up 16
+wait 16
+hold up 32
+wait 16
+hold down 32
+wait 16
+hold right 48
+wait 16
+hold left 16
+wait 16
+hold left 32
+wait 16
+hold up 16
+wait 16
+hold down 48
+wait 16
+hold right 48
+wait 16
+mark end

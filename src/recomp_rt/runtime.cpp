@@ -5,6 +5,7 @@
 
 #include "decode.h"
 #include "fiber.h"
+#include "override.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -125,7 +126,7 @@ struct tlcs900_access<4> {
 		for (;;) {
 			if (!c.m_halted) {
 				if (Fn f = r.lookup(c.m_pc.d)) {
-					f(c, c.m_pc.d);
+					R::invoke(c, f, c.m_pc.d);
 					c.m_prefetch_clear = true;
 					fresh = false;  // resuming after a return, not a new entry
 					if (--depth <= 0)
@@ -274,7 +275,11 @@ void R::run_at(Cpu &c, uint32_t pc)
 	Runtime &r = rt(c);
 	if (!c.m_halted) {
 		if (Fn f = r.lookup(pc)) {
+#if defined(CF2_TRAMPOLINE)
+			return invoke(c, f, pc);
+#else
 			CF2_MUSTTAIL return f(c, pc);
+#endif
 		}
 	}
 	I::run_frames(c, r, 1);
@@ -335,6 +340,9 @@ bool Runtime::attach(Cpu &cpu, std::string *err)
 		}
 		return false;
 	}
+	// Phase 5: readable game routines named by CF2_GAME (override.h); off by default
+	if (m_ov.empty() && !use_game_code_from_env(*this, err))
+		return false;
 	m_cpu = &cpu;
 	m_step_open = false;
 	m_depth = 0;
@@ -372,6 +380,7 @@ void Runtime::fiber_main(void *ctx)
 	for (;;) {
 		try {
 			r->m_depth = 0;
+			r->m_tail_fn = nullptr;
 			R::run_at(c, I::pc(c));
 		} catch (const Unwind &) {
 			// The C++ stack was only a cache of the emulated one; carry on from the PC.

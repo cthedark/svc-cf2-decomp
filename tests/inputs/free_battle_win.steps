@@ -1,0 +1,54 @@
+# Run with --save PATH holding the save made by deck_save AND with
+#   --pin-reads 2006e3,2006e7,200712,200716,20293f,202945
+# Title -> CONTINUE -> BATTLE -> FREE BATTLE -> Haruna -> a duel that the player
+# WINS (about frame 38,100: WINNER, then CARD GET with three new cards) -> main menu.
+#
+# Why pinned: the cards dealt come from the random state seeded by six raster/RTC
+# reads (docs/notes-coverage.md), i.e. from CPU timing. With those reads pinned the
+# deal depends only on the game ticks at which the inputs arrive, so the same
+# presses play the same duel on any CPU timing (as the Mednafen comparison showed).
+# No blind strategy tried won unpinned (0 of 40 duels over 5 strategies, see
+# docs/notes-coverage.md 2026-11-21); this one wins pinned with the title wait of
+# 101 frames (it loses with most other waits, so keep the timing as it is).
+wait 101
+tap A                 # title
+wait 100
+tap A g80             # CONTINUE
+wait 200
+tap down g30          # BATTLE
+tap A g80
+wait 60
+tap A g100            # FREE BATTLE
+wait 60
+mark free
+tap A g80             # Haruna
+wait 60
+tap A x24 g40         # intro, set-up, first select, opponent's first turn
+mark t1
+tap B x4 g26
+tap right g26
+tap B g30
+tap B g30             # END -> HAND
+tap A g50             # hand list
+tap O g40             # sort by number: characters first
+tap B x4 g26
+tap right g26
+tap B g30
+mark cycles
+include duel_turn.steps
+mark turn2
+include duel_turn.steps
+mark turn3
+include duel_turn.steps
+mark turn4
+include duel_turn.steps
+cut 39400             # (in CARD GET by now: the rest of the cycle is not needed)
+wait 20
+tap B g60             # CARD GET: B ends it
+tap B g60
+tap B g60
+tap B g60
+tap B g60             # free battle choice -> battle menu -> main menu
+wait 60
+mark main-menu
+wait 60

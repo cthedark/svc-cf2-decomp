@@ -25,7 +25,15 @@
 #include <utility>
 #include <vector>
 
-#if defined(__has_cpp_attribute)
+// Tail jumps between routines (generated code writes CF2_TAIL(fn, pc); inside a
+// tlcs900_access<1> member, `c` the CPU). With a guaranteed tail call (clang,
+// GCC 15+) it is `return fn(c, pc)` reusing the frame. Without one (MSVC, GCC
+// <= 14) a chain of jumps would grow the C++ stack, so it becomes a trampoline:
+// the jump is recorded in the Runtime and the function returns; whoever called
+// the routine (R::invoke) runs it next. Same order of execution, bounded stack.
+// -DCF2_FORCE_TRAMPOLINE=1 selects the trampoline on any compiler (CMake
+// CF2_TAIL_CALLS=TRAMPOLINE); CF2_TAIL_CALLS=MUSTTAIL makes its absence an error.
+#if defined(__has_cpp_attribute) && !defined(CF2_FORCE_TRAMPOLINE)
 #if __has_cpp_attribute(clang::musttail)
 #define CF2_MUSTTAIL [[clang::musttail]]
 #elif __has_cpp_attribute(gnu::musttail)
@@ -33,8 +41,15 @@
 #endif
 #endif
 #ifndef CF2_MUSTTAIL
+#if defined(CF2_REQUIRE_MUSTTAIL)
+#error "CF2_TAIL_CALLS=MUSTTAIL: this compiler has no [[clang::musttail]] / [[gnu::musttail]]"
+#endif
 #define CF2_MUSTTAIL
 #define CF2_NO_MUSTTAIL 1
+#define CF2_TRAMPOLINE 1
+#define CF2_TAIL(fn, pc) return R::tail(c, &fn, pc)
+#else
+#define CF2_TAIL(fn, pc) CF2_MUSTTAIL return fn(c, pc)
 #endif
 
 #if defined(__GNUC__)
@@ -79,6 +94,21 @@ struct Stats {
 	uint64_t fallback_entries = 0;// times the interpreter took over
 	uint64_t block_entries = 0;   // --readable: fast blocks run (batched steps)
 	uint64_t block_insns = 0;     // --readable: instructions run inside fast blocks
+	uint64_t override_calls = 0;  // hand-written routines run instead of generated code
+	uint64_t override_states = 0; // CPU states they charged
+};
+
+// Phase 5: a hand-written replacement for the ROM routine at `addr` (see
+// override.h). `run` does the routine's work on the CPU state, from its first
+// instruction up to (not including) its final RET, and returns the CPU states to
+// charge. The runtime does the entry step's interrupt check, `run`, the RET, and
+// then lets the charged time pass. Whenever control reaches `addr` (call, jump,
+// tail jump or dispatch), the override runs instead of the generated code.
+struct Override {
+	uint32_t addr;
+	const char *name;
+	int (*run)(Cpu &c, const void *data);
+	const void *data;
 };
 
 class Fiber;
@@ -120,12 +150,35 @@ public:
 	// stack is untouched; returns then re-dispatch by PC). Lowering it only costs
 	// speed, which cf2-verify --max-depth uses to exercise that path.
 	int max_depth = 4096;
+	// Trampoline builds (CF2_TRAMPOLINE): the tail jump a routine returned with,
+	// run next by R::invoke(). Always present so the layout is the same everywhere.
+	Fn m_tail_fn = nullptr;
+	uint32_t m_tail_pc = 0;
 	Stats m_stats;
 	std::unordered_map<uint32_t, uint64_t> m_fallback_pcs;
 	// ROM addresses where the interpreter took over (entry or call target): code the
 	// function list is missing. cf2-verify --write-entries saves them.
 	std::unordered_map<uint32_t, uint64_t> m_rom_fallback_entries;
 	std::unique_ptr<Fiber> m_fiber;
+
+	// Phase 5 overrides (override.cpp). Replaces the whole set; an empty set turns
+	// them off. Returns false (with a message) for an address that is not a
+	// routine entry of the generated code.
+	bool set_overrides(std::vector<Override> list, std::string *err);
+	const std::vector<Override> &overrides() const { return m_ov; }
+	const Override *find_override(uint32_t a) const
+	{
+		const uint32_t off = a - m_lo;
+		if (off < m_span && !m_ov_index.empty()) {
+			const int32_t i = m_ov_index[off];
+			if (i >= 0)
+				return &m_ov[size_t(i)];
+		}
+		return nullptr;
+	}
+	bool m_ov_on = false;  // any override installed (checked at every routine entry)
+	// Per override: entries and states charged (same order as overrides()).
+	std::vector<std::pair<uint64_t, uint64_t>> m_ov_counts;
 
 	static int run_hook(void *ctx, int cycles);
 	static void fiber_main(void *ctx);
@@ -135,6 +188,8 @@ private:
 	uint32_t m_lo = 0, m_span = 0;
 	std::vector<int32_t> m_index;
 	std::vector<Fn> m_fns;
+	std::vector<Override> m_ov;
+	std::vector<int32_t> m_ov_index;  // code offset -> index in m_ov, -1 = none
 };
 
 // Named CPU state for lockstep comparison: every register and every piece of
@@ -205,13 +260,42 @@ struct tlcs900_access<0> {
 			unwind(c);
 		++r.m_stats.calls;
 		if (c.m_pc.d == t)
-			f(c, t);
+			invoke(c, f, t);
 		else
 			run_at(c, c.m_pc.d);
 		--r.m_depth;
 	}
+
+	// Every non-tail call of a generated routine goes through here: with the
+	// trampoline it also runs the chain of tail jumps the routine returned with.
+	static inline void invoke(Cpu &c, Fn f, uint32_t pc)
+	{
+		f(c, pc);
+#if defined(CF2_TRAMPOLINE)
+		cf2rt::Runtime &r = rt(c);
+		while (Fn g = r.m_tail_fn) {
+			r.m_tail_fn = nullptr;
+			g(c, r.m_tail_pc);
+		}
+#endif
+	}
+	// CF2_TAIL without musttail: record the jump; the caller's invoke() runs it.
+	static inline void tail(Cpu &c, Fn f, uint32_t pc)
+	{
+		cf2rt::Runtime &r = rt(c);
+		r.m_tail_fn = f;
+		r.m_tail_pc = pc;
+	}
 	// Emulated call to wherever the PC now points.
 	static void call(Cpu &c);
+
+	// Phase 5 overrides (override.cpp). Generated code checks, at the label of
+	// every routine entry and before its begin(): if ov_on(), ov_enter() returns
+	// 0 = no override here (carry on), 1 = the override ran and returned (the
+	// routine's RET was done: `return`), 2 = an interrupt was taken at the entry
+	// step first (`goto unwound`, which re-dispatches and comes back here).
+	static inline bool ov_on(Cpu &c) { return rt(c).m_ov_on; }
+	static int ov_enter(Cpu &c, uint32_t a);
 
 	// Runs code from `pc` (== the PC) until it returns: generated code if there is
 	// any for `pc`, else the interpreter.

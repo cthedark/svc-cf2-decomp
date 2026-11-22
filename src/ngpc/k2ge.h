@@ -26,7 +26,7 @@ public:
 
 	// Machine-driven timing state.
 	int raster_line = 0;      // RAS.V
-	int raster_hpos = 0;      // RAS.H (already divided by 4)
+	int raster_hpos = 0;      // RAS.H (already divided by 4; the machine sets it on each CPU read)
 	void set_vblank(bool on); // status 0x010 bit 6
 
 	bool vblank_irq_enabled() const { return vram[0x000] & 0x80; }

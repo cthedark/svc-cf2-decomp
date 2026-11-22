@@ -40,20 +40,7 @@ void Cpu::write_byte(uint32_t addr, uint8_t data)
 		std::snprintf(buf, sizeof(buf), "reg: write %02X to %02X (insn at %06X)", data, addr, insn_pc());
 		m_machine->log_event(buf);
 	}
-	if (addr == 0x24)
-		m_timer_mode[0] = data;
-	else if (addr == 0x28)
-		m_timer_mode[1] = data;
 	tmp95c061_device::write_byte(addr, data);
-}
-
-uint8_t Cpu::read_byte(uint32_t addr)
-{
-	if (addr == 0x24)
-		return m_timer_mode[0];
-	if (addr == 0x28)
-		return m_timer_mode[1];
-	return tmp95c061_device::read_byte(addr);
 }
 
 Machine::Machine(const Options &opt) : m_opt(opt)
@@ -124,7 +111,6 @@ void Machine::reset()
 	tlcs900_compat::set_log_sink(cpu_log_sink, this);
 	m_cpu->device_start();
 	m_cpu->device_reset();
-	m_cpu->reset_shadow();
 	m_ram.fill(0);
 	m_io.fill(0);
 	m_k2ge.reset();
@@ -132,6 +118,8 @@ void Machine::reset()
 	m_shutdown = false;
 	m_cpu_debt = 0;
 	m_cpu_time = 0;
+	m_slice_end = 0;
+	m_in_cpu = false;
 	m_z80_running = false;
 	m_z80_budget = 0;
 	m_old_porta = 0;
@@ -170,8 +158,11 @@ uint8_t Machine::bus_read(uint32_t addr)
 		return io_read(uint8_t(addr - 0x80));
 	if (addr >= 0x4000 && addr < 0x8000)
 		return m_ram[addr - 0x4000];
-	if (addr >= 0x8000 && addr < 0xc000)
+	if (addr >= 0x8000 && addr < 0xc000) {
+		if (addr == 0x8008 && m_in_cpu)
+			m_k2ge.raster_hpos = raster_hpos();
 		return m_k2ge.read(uint16_t(addr - 0x8000));
+	}
 	if (addr >= 0x200000 && addr < 0x400000)
 		return m_flash[0].present() ? m_flash[0].read(addr - 0x200000) : 0xff;
 	if (addr >= 0x800000 && addr < 0xa00000)
@@ -409,6 +400,17 @@ void Machine::sound_sync()
 // ---------------------------------------------------------------------------
 // Timing
 
+int Machine::raster_hpos() const
+{
+	// RAS.H (0x8008): states since the start of the line, divided by 4, counting
+	// up from 0 to 128 on every line (VBlank lines included), as of the start of
+	// the instruction that reads it. Decided by MAME (k1ge.cpp: screen hpos >> 2)
+	// and ares (kge: hcounter >> 2, counting up) against Mednafen (counting down);
+	// see docs/notes-machine.md, 2026-11-21 timing.
+	const int pos = m_slice_end - m_cpu->icount();
+	return (pos < 0 ? 0 : (pos >= kCyclesPerLine ? kCyclesPerLine - 1 : pos)) >> 2;
+}
+
 void Machine::rtc_tick_second()
 {
 	// Plain BCD clock in 0x91-0x96 (year, month, day, hour, minute, second).
@@ -440,7 +442,9 @@ void Machine::run_cpu(int cycles)
 	int want = cycles - m_cpu_debt;
 	int ran = 0;
 	if (want > 0) {
+		m_in_cpu = true;
 		ran = m_cpu->run(want);
+		m_in_cpu = false;
 		m_cpu_debt = ran - want;
 	} else {
 		m_cpu_debt = -want;
@@ -470,7 +474,7 @@ void Machine::run_frame()
 		m_k2ge.raster_line = line;
 		// Four slices per line so the Z80 and the CPU stay within ~130 states.
 		for (int q = 0; q < 4; ++q) {
-			m_k2ge.raster_hpos = (q * kCyclesPerLine / 4) >> 2;
+			m_slice_end = q == 3 ? kCyclesPerLine : (q + 1) * (kCyclesPerLine / 4);
 			run_cpu(q == 3 ? kCyclesPerLine - 3 * (kCyclesPerLine / 4) : kCyclesPerLine / 4);
 		}
 		m_k2ge.raster_hpos = kCyclesPerLine >> 2;
