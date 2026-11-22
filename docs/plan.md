@@ -31,7 +31,8 @@ and menus.
 | 3 | Asset and data extraction | `tools/` scripts that write to `work/` (git-ignored): tiles, palettes, tilemaps, card art, fonts, text tables, card stats, music/sound data | Each format is documented and round-trips (extract, re-insert, game unchanged) |
 | 4 | Static recompiler | `src/recomp/` and generated C++ (built from the user's ROM, never committed), SDL3 frontend | Playable on all three OSes; lockstep checker passes on recorded play sessions |
 | 5 | Readable game code | Systems rewritten as structured C++ with typed RAM structs | Each system passes lockstep; generated version removed |
-| 6 | Localization | Text loaded from external files; font rendering for Latin and Hangul; layouts that fit longer strings | Korean and English builds playable end to end, including card text |
+| 6a | Translatability | Any language can be added by a language pack alone (text, font, text drawn as pictures, layout) with no code change; tools tell translators what fits | A test language pack with long strings and a non-Latin script plays end to end with nothing left in Japanese |
+| 6b | Translations (later) | Korean and English language packs | Korean and English builds playable end to end, including card text |
 | 7 | Upscaling | Native renderer that can swap tiles/sprites for high-res replacements keyed by a hash of the original pixels | Replacement packs load; packs are generated locally and not committed |
 
 ## Repository policy
@@ -43,6 +44,11 @@ and menus.
 - The build reads the user's own ROM to produce assets and generated code.
 
 ## Decisions (defaults; can be changed)
+
+- Translation source (2026-11-22, user decision): translations are made from the Japanese
+  text only. The fan English IPS is never used as a source of translation text, locally or
+  committed. Phase 6a makes the game translatable to any language; the translations
+  themselves come later.
 
 - Language: C++20 with CMake and SDL3. The best-licensed CPU and sound cores (MAME, ares)
   are C++.
