@@ -75,6 +75,26 @@ The clean reference is `docs/formats.md`. Scratch scripts used for exploration l
   - `12`/`13` = inserted names (「<12>」を使います). Likely.
   - `18` = number (HPを<18>得た). Likely.
   - `09`, `0A`, `0C`, `0D`, `14`, `15`, `19`: guess (see charmap comments).
+    - Update (2026-11-21, disassembly of the tile text renderer 0x205FF1 and its handlers):
+      `09` sets RAM 0x4168 = 2 and `0A` sets it to 3 with cursor layout tables at
+      0x206356/0x206362/0x20636E; the strings using them are followed by 2 or 3 choice lines
+      (0x0E83C3 "2択テスト1 <09> …" = "2-choice test", 0x0FC5AF <09>対戦する/ショップ,
+      0x0E83FE <0A>ラスベガス/「SCホテル」/レアリティD). So `09` = 2-choice and `0A` =
+      3-choice menu. Likely.
+    - `0C` and `0D` share one handler (0x206100/0x206104): 2 items (0x4168 = 2), initial
+      cursor 0x416A = 0 for `0C` and 1 for `0D`. All 16 `0C` strings end yes/no questions
+      (「…」でいいですか?, 対戦を始めますか?); all 9 `0D` strings are risky confirmations (data will
+      be erased, break up a deck, save over the data, quit name entry), so `0D` starts the
+      cursor on the second answer, probably "no". Likely.
+    - `10`-`1F` go through the 16-pointer table at 0x206062. `10`/`11` insert the 8-byte
+      strings at RAM 0x42C0/0x42C8. `12`/`13` index the card record table 0x280000 with the
+      next argument and insert the name (+0x00) / ability name (+0x10) (0x20647A, 0x20649A).
+      `14` inserts the string at a 16-bit RAM address argument (0x2064BD; used for a deck
+      name at 0x0F0B1F). `15` inserts main-table string `argument` (0x2064D2 calls 0x2067FF;
+      charmap tag `<pack>`). `16`/`17` insert string 3300 + arg / 3400 + arg (0x2064EA,
+      0x2064FE). `18` inserts a decimal number, `19` a number with a second argument
+      (0x2065C3/0x2065D1, BCD via 0x2005A8). `1A`-`1F` return at once. Arguments come from a
+      caller-supplied list (0x206882). Confirmed for the mechanism; meanings likely.
 
 ### Text pointer tables
 
@@ -96,6 +116,13 @@ The clean reference is `docs/formats.md`. Scratch scripts used for exploration l
   `00`. Item x/y values form a 3x2 grid, and the next 4 bytes are consistent with up/down/left/right
   item indices. 70 such records parse. The header's 3 bytes are not understood: 0x0FB2C4 has
   `0E 03 01 11 0B` but only 2 items. Confidence: likely.
+  - Update (2026-11-21, handler 0x2061E2): header byte 1 = item count (RAM 0x4168), byte 2 =
+    initial cursor item (RAM 0x416A, unless RAM 0x416D bit 7 keeps the old one), byte 3 →
+    RAM 0x416C (unknown; the choice codes 09/0A/0C/0D store 1 there), then the 0B is skipped.
+    Each item's 2nd byte is the text row (0-2; the code tracks a width per row in
+    0x4120/0x4121/0x4125) and the 4 movement bytes are skipped by the renderer. The 0x0FB2C4
+    case (count 3, 2 items) is not explained. Confidence: confirmed for what the code
+    stores; the meaning of byte 3 is open.
 - `work/text/unreferenced.txt` lists 0x00-terminated runs inside the text spans that no
   pointer reaches. In the main bank (73) they are prompts stored right after menu records
   (e.g. 0x0E7220 応戦を実行しますか?). In the card table they are the ability-name fields. The rest
@@ -125,11 +152,32 @@ The clean reference is `docs/formats.md`. Scratch scripts used for exploration l
   - +0x29: characters 0-6; action cards 0-15, matching "ACカードを使用するさいや…SP" in the rules. Likely.
   - +0x20 rarity 0-4 with counts 143/130/88/47/16. The story text names grades D, C and S
     (レアリティD / C以上 / S), so 0 = D … 4 = S is a guess.
+    - Update (2026-11-21, runtime): the card data screen shows the grade letter next to the
+      card number. Card 16 (rarity 0) and card 399 (rarity 0) show D; card 4 (rarity 1) and
+      card 350 (rarity 1) show C. Method: `work/input-data/data_view*.txt` (hand → データ),
+      frames 4100, 4450, 4650, 4480 viewed. So 0 = D and 1 = C are confirmed; 2 = B, 3 = A,
+      4 = S is likely (5 values, grades D, C and S named in the text) but not seen.
   - +0x2A/+0x2C/+0x2E support partners: Terry → Andy (2), Ryu (161); Mary → Terry (1). All
     values lie in 1-320. Likely.
   - +0x32: unknown (values 0-18, 109, 110).
+    - Update (2026-11-21): only character cards have non-zero values (225 cards have 0). The
+      groups follow the character's element or theme: 6 = リムルル/修, リムルル/羅, リムルル(S),
+      クーラ, ゆき, サスカッチ, レイン (ice); 7 = そうげつ, オルバス, ルビィ・ハート (water);
+      110 = いおり, ぼうそうイオリ, カイン; 109 = あまくさしろう, せつな, B.ハヤト, ビルシュタイン.
+      Probably an attack-effect or element id. No code reading it was found (no `+0x32` access
+      within 40 instructions of a 0x280000 card-table lookup in the linear listing). Method:
+      `work/scratch` grouping of the 424 records. Confidence: guess.
 - AC vs RE: no record field separates them. By effect wording, reaction effects ("攻撃中の
   キャラ…") cluster in 385-411, but that is a guess. The disassembly should find the split.
+  - Answer (2026-11-21): AC = 321-384 (64 cards), RE = 385-424 (40 cards), fixed by number.
+    Code: 0x20489B compares the card number with 0x00A0, 0x0140 and 0x0180 to pick the frame
+    palette (SNK, Capcom, AC, RE); 0x20A576 compares with 0x0141 and 0x0181 and counts AC and
+    RE separately (0x59AE / 0x59B0); there are about 30 more `cp ...,0x0141` /
+    `cp ...,0x0181` sites (`work/data-dasm/linear.txt`). Runtime: in the hand list card 350
+    (かくせい) has the red "a" icon and card 399 (バカンス) the blue "r" icon (frame 4000); the
+    data screen shows "No.A030" + ACTION for 350 (350 − 320) and "No.R015" + REACTION for 399
+    (399 − 384). Both cards have the same effect text, so the effect wording could not tell
+    them apart. Confidence: confirmed.
 
 ### Card pictures
 
@@ -147,9 +195,35 @@ The clean reference is `docs/formats.md`. Scratch scripts used for exploration l
   for all 424 cards. B is the framed card picture (SNK logo frames on SNK cards, grey frames
   from card 161 on). A is a second picture. Confidence: confirmed for the layout, guess for the
   role of A.
+  - Correction (2026-11-21, runtime): A and B are not two pictures. They are the front and
+    back layers of one 72 x 64 picture (9 x 8 tiles), drawn on scroll planes 1 and 2. Each
+    row is (front c, front c+1, back c, back c+1) for c = 0, 2, 4, 6, then (front 8, back 8);
+    entry 17 belongs to the back layer, so "A" was 10 tiles wide by mistake. Method: K2GE map
+    dump at frame 4200 (card 4 on the field, plane cells x 0-8, y 2-9) and frame 4000 (card
+    16 in the hand, x 11-19, y 1-8) of `work/input-data/skip.txt`, checked by
+    `work/scratch/verify_cardmap.py` (0 mismatches over 144 entries and their VRAM tiles), and
+    the drawing routine 0x2021B9 (trace frame 3922: 4 bytes to plane 1, 4 bytes to plane 2 per
+    column pair, then one entry each for the odd column). Confidence: confirmed.
 - Tile numbers in the maps are 1-based into the blob (tile 0 = empty). Palettes 0-5 are used
   per picture. The palette source per card was not found. No fixed-stride block of 6 or 12
   palettes per card exists in 0x070000-0x07FFFF. Open.
+  - Correction (2026-11-21, runtime): there is such a block. Card n's 12 palettes are the 96
+    bytes at 0x073200 + 0x60·n: 6 for the front layer, then 6 for the back layer. The game
+    finds them through the u16 table at 0x07F02C (value 0x640 + 12n for every card) and the
+    rule "palette number p is at 0x070000 + 8p". Method: K2GE palette RAM at frames 4000 and
+    4200 (planes 1 and 2, slots 4-9) matched ROM 0x073800-0x07385F (card 16) and
+    0x073380-0x0733DF (card 4) by `work/scratch/palfind.py`; the trace of frame 3922 shows
+    0x2046BA read `(0x27F004)` = 0x27F02C, index it by the card number and store
+    0x700-0x70B into the palette-number lists 0x6472/0x6492, and 0x203464/0x2034AE turn each
+    number p into 0x270000 + 8p. The earlier search probably missed it because colour 0 of
+    these palettes is not 0 (0x0BB0 or 0x0000, never copied by the game). Confidence:
+    confirmed.
+  - Colour sheets (2026-11-21): `tools/extract/tiles.py --cards` writes
+    `work/gfx/cards_color.png` (both layers over black, as in the game),
+    `work/gfx/cards_a_color.png` (front layer) and `work/gfx/cards_b_color.png` (back layer;
+    magenta = transparent). Viewed: cards 1-40, 161-200 and 321-424 look correct, and the
+    output for cards 4 and 16 equals the emulator frames pixel for pixel (4,608 of 4,608).
+    Confidence: confirmed.
 
 ### Palettes and other graphics
 
@@ -161,6 +235,12 @@ The clean reference is `docs/formats.md`. Scratch scripts used for exploration l
 - UI graphics: `work/gfx/gfx_a_*.png` (0x0A0000-0x0DFFFF) show title logos, "ALL-CAPCOM",
   "NEW GAME", "BATTLE", menu frames and icons as raw tiles. How they are mapped to screens is
   not known yet. Confidence: likely.
+  - Update (2026-11-21): most of 0x0A0000-0x0DFFFF is packed tile blobs at odd addresses, like
+    the card tiles: the 23 portraits and 22 faces of the 0x090000 directory point there
+    (e.g. obj 49 tiles at 0x0AA0C1, obj 48 at 0x0C0E38), and so does the title logo
+    (0x0A60C3-0x0A7032, 247 tiles loaded at frame 100). Aligned UI tiles exist too. Method:
+    two-layer map trailers (`tools/extract/screens.py --pictures`) and VRAM provenance
+    (`screens.py --provenance`). Confidence: confirmed for the blobs named.
 - 0x0DA875-0x0DA904 is the only graphics data the English IPS changes (two small title/label
   tiles). Confidence: confirmed (`tools/ips_peek.py 0x0DA870 0xA0` shows 2bpp-style bytes).
 
@@ -181,5 +261,85 @@ The clean reference is `docs/formats.md`. Scratch scripts used for exploration l
 - The AC/RE boundary among cards 321-424, and the meaning of record byte +0x32.
 - The meaning of control codes 09, 0A, 0C, 0D, 14, 15, 19 and the 3 header bytes of menu records.
 - The meaning of the tilemap header `DC C0 09 08` (09 = column pairs, 08 = rows is likely).
+  - Update (2026-11-21): byte 3 = width in tiles (9 columns, each with a front and a back
+    entry), byte 4 = height in rows. 0x2021B9 loads the header into XBC, uses QC = 9 as the
+    width (32 − 9 = row skip, 9 >> 1 = 4 column pairs plus one odd column) and QB = 8 as the
+    row count, and overwrites C and B (the DC C0 bytes) without using them. Other maps of
+    the same format have E0 80 08 10 (8 x 16 portraits), E8 D0 06 06 (6 x 6 faces) and
+    DC A0 09 0C (card back). Bytes 1-2 remain unknown. Confidence: confirmed for bytes 3-4.
 - Rarity letter grades.
 - What the 0x090000 (93 pointers) and 0x104000 (19 pointers) tables index.
+- Status (2026-11-21, after the runtime survey below): card palettes, picture A/B, the AC/RE
+  split, the 0x090000 and 0x104000 tables, the tilemap header's width/height bytes, control
+  codes 09/0A/0C/0D/14/15/19 and menu header bytes 1-2 are answered (see the entries above
+  and "Runtime survey"). Still open: rarity grades 2-4 (B/A/S likely, unseen), record byte
+  +0x32 (guess only), the first two tilemap header bytes, menu header byte 3, the kinds of
+  0x090000 entries 0-29 and 31-47, the world map's extra tiles, the 0x07F01C/0x07F45A/0x07F45C
+  tables.
+
+## 2026-11-21: Runtime survey
+
+Emulator `work/build-data/ngpc-run` (built from this tree), input scripts in
+`work/input-data/` made by `work/scratch/mkinput.py`. `skip.txt` = wait 100 frames, A every 20
+frames ×119 (title, NEW GAME, name entry defaulted, story intro), B ×3 at the tutorial menu
+(~frame 2540) to leave it, then A every 20 frames: the first duel starts at about frame 2800,
+the hand list is on screen at 4000 and card 4 is on the field at 4200. `data_view*.txt` add
+D/A/B presses at the hand list to open the card data screen. RAM dumps (`--dump-ram`) for
+frames 1-4300 were taken once to `work/data-runs/ramall/` and frame PNGs to
+`work/data-runs/r*/`.
+
+### Palette numbers
+
+- The game names palettes by a u16 number p; the colours are at ROM 0x070000 + 8p. RAM
+  0x6452/0x6472/0x6492 hold the number for each sprite / plane 1 / plane 2 palette; the copy
+  routine 0x203464 skips colour 0 and calls 0x2034AE (`ld DE,WA; sll 3,XDE; add XDE,0x270000`).
+  Method: trace of frame 3922 (`--trace 3922:3922`). Confidence: confirmed.
+- The 7 pointers at 0x07F000 point at index tables: 0x07F02C cards (425), 0x07F37E graphics
+  objects (93, one per 0x090000 entry), 0x07F438 backgrounds (17, one per 0x104000 entry);
+  the other four are not palette numbers or not understood. Method: table sizes equal the
+  directory sizes; the palette lists in RAM on story, duel and title frames always start at a
+  table value (`work/scratch/palnums.py`). Confidence: confirmed for the three named.
+
+### 0x104000 backgrounds
+
+- 17 pointers (not 19: the scan also counted the first two u32 of record 0 at 0x104044) to
+  16-byte records {map, tiles, width, height, tile count, colour}. On frame 1000 the plane 2
+  map equals the ROM map of background 2 (0x1045B4) plus 0x118, the VRAM tiles 0x118-0x1AE
+  come from 0x107624 onward (record 2's tile pointer), and colours 1-3 of palette RAM
+  0x8300-0x831F equal palettes 0x540-0x543 (table 0x07F438 entry 2). 0x83E0 (K2GE background colour) is 0x0569 at frame
+  1000, 0x0679 at 600 and 0x0DBB at 800, the low 12 bits of the last word of records 2, 1 and
+  0. `screens.py --backgrounds` output for background 2 equals frame 1000 in the 60 columns
+  no portrait covers (6,240 of 6,240 pixels). Confidence: confirmed.
+- Background 16 (40 x 32 tiles) renders cleanly only when its map is read as two 20-column
+  strips (left strip all rows, then the right strip). 146 entries point past its 281 tiles
+  and stay black. Method: trying row-major, 32+8 and quadrant orders
+  (`work/scratch/bg16.py`) and viewing them. Confidence: likely; the world map was not reached
+  in the emulator.
+- Viewed: `work/gfx/screens/bg_00.png`-`bg_16.png` (school, card club room, chairman's office,
+  rooftop, park, shops, ship, church, lab, hideout, duel room, world map).
+
+### 0x090000 graphics objects
+
+- Entries start with a kind word; kind 8 = one record (same 8-byte shape as the card picture
+  records) pointing at a two-layer map. Kind-8 entries: 30 (card back, 9 x 12) and 48-92.
+  48-70 are 64 x 128 standing portraits (8 + 8 palettes), 71-92 are 48 x 48 faces (6 + 6
+  palettes). The display command handler 0x201322 adds 0x30 (portraits) or 0x47 (faces) to
+  its index before reading the 0x290000 table, and uses 0x314000 for card pictures. Method:
+  disassembly of 0x201322-0x2013D0 and the kind table at 0x202B94; `work/scratch/gdir.py`.
+  Confidence: confirmed.
+- Exports equal the emulator: obj 49 (ハルナ) at frame 600 drawn by sprites (front, palettes
+  0x2A8-0x2AF) and plane 1 (back, 0x2B0-0x2B7), 1,879 of 1,879 non-black pixels; obj 71
+  (リクト face) at frame 3900, 1,557 of 1,557. Method: template match of
+  `work/gfx/screens/obj_NN.png` against the frame PNG. Confidence: confirmed.
+- Other kinds (2, 5, 6, 7, 16, 18, 22) have record lists whose records are not the 8-byte
+  picture shape; they are probably sprite animations (title logo obj 27/28, text box obj
+  12/13, VS mark obj 17). Not decoded. Confidence: guess.
+
+### Picture A / B usage
+
+- The card picture appears in the duel on the field (frame 4200), in the hand list (4000)
+  and on the card data screen (4100); each time both layers are drawn together at 72 x 64.
+  The white/grey frame and the name/BP/SP panel around it are separate UI tiles with the
+  frame palette chosen by card type. Card list / collection and deck edit screens were not
+  reached. Confidence: confirmed for the three screens.
+

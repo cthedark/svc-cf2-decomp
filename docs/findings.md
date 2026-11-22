@@ -60,3 +60,11 @@ A dated evidence log. Every entry names the method used and a confidence level
 - The game reads the joypad from RAM 0x6F82 (filled by the BIOS each VBlank), not port 0xB0,
   and it needs 0x6C58 = 3 (16 Mbit flash); with 1 its save code erases its own code at
   0x220000/0x230000. Method: ROM references + runs with each value. Confidence: confirmed.
+- Card palettes found: card n uses the 12 four-colour palettes at ROM `0x073200 + 0x60*n`
+  (6 front layer, 6 back layer); palette p is 8 bytes at `0x070000 + 8p`. Each card picture is
+  ONE 72x64 picture drawn as two overlaid layers (planes 1 and 2), not two pictures. Action
+  cards are 321-384 (A001-A064), reaction cards 385-424 (R001-R040), fixed by card number
+  (code at 0x20489B, 0x20A576). 0x090000 is a directory of 93 graphics objects; 0x104000 is
+  17 story backgrounds. Method: RAM dumps and traces from `ngpc-run` during a duel,
+  `tools/extract/{tiles,screens}.py`, exports compared pixel for pixel with emulator frames.
+  Confidence: confirmed (details and remaining guesses in `docs/notes-data.md`).

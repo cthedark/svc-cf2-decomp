@@ -16,31 +16,31 @@
 08=<08:%02X>
 # 08: one parameter byte; starts a dialogue line, parameter = speaker id (likely)
 0E=<0E:%02X>
-# 0E: one parameter byte; meaning unknown (guess: arity 1)
+# 0E: starts a menu record 0E count cursor c 0B (handler 0x2061E2; docs/formats.md Menu records)
 09=<09>
-# 09: menu/choice list follows (guess)
+# 09: 2-choice menu, the next 2 lines are the choices (likely; renderer 0x2062A4)
 0A=<0A>
-# 0A: unknown, seen at the start of a shop/menu string (guess)
+# 0A: 3-choice menu, the next 3 lines are the choices (likely; renderer 0x2062C6)
 0C=<0C>
-# 0C: yes/no prompt after a question (guess)
+# 0C: yes/no prompt, cursor on the first answer (likely; 0x206100)
 0D=<0D>
-# 0D: yes/no prompt, other default (guess)
+# 0D: yes/no prompt, cursor on the second answer (likely; 0x206104)
 10=<player>
-# 10: player name variable (likely: 「<10>さんのしょうりです」)
+# 10: player name variable, 8 bytes at RAM 0x42C0 (likely: 「<10>さんのしょうりです」)
 11=<opponent>
-# 11: opponent name variable (likely)
+# 11: opponent name variable, 8 bytes at RAM 0x42C8 (likely)
 12=<name1>
-# 12: inserted card/ability name (likely: 「<12>」を使います)
+# 12: name of the card given as argument (confirmed: reads card record +0x00)
 13=<name2>
-# 13: second inserted name (likely)
+# 13: ability name of the card given as argument (confirmed: card record +0x10)
 14=<14>
-# 14: inserted deck name (guess)
+# 14: string at a 16-bit RAM address argument, e.g. a deck name (likely)
 15=<pack>
-# 15: inserted pack name (guess: 「<15>」パックです)
+# 15: main-table string whose id is the argument, e.g. a pack name (likely)
 18=<num>
-# 18: inserted number (likely: HPを<18>得た)
+# 18: argument as a decimal number (likely: HPを<18>得た)
 19=<19>
-# 19: unknown variable (guess)
+# 19: decimal number with a second argument (width/padding guess); 16/17 = string 3300+/3400+arg
 
 20=<sp0>
 21=!
