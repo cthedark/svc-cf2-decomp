@@ -121,12 +121,31 @@ def build():
     return b.returncode == 0
 
 
+def bot_save(script):
+    """The save a bot script starts from (its "# save: PATH" header), or None."""
+    for line in open(os.path.join(ROOT, "tests", "inputs", script + ".txt")):
+        if line.startswith("# save:"):
+            return os.path.join(ROOT, line.split()[2])
+        if not line.startswith("#"):
+            break
+    return None
+
+
 def run(rom, script, routines):
+    # (wave 7) "SCRIPT@N": only the first N frames (the long bot scripts)
+    script, _, frames = script.partition("@")
     args = [os.path.join(BUILD, "cf2-fntest"), "--rom", rom, "--input", os.path.join(ROOT, "tests", "inputs", script + ".txt"),
             "--routines", routines, "--quiet", "--max-report", "0"]
-    # as tools/game/verify_all.sh: the later scripts start from deck_save's save
+    if frames:
+        args += ["--frames", frames]
+    # as tools/game/verify_all.sh: the later scripts start from deck_save's save,
+    # a bot script from the save its header names, or a fresh cart without one
     sav = os.path.join(SAVES, "deck_save.sav")
-    if script not in ("story_duel", "deck_save", "capcom_duel", "name_entry_rom"):  # (name_entry_rom: names worker)
+    if script.startswith("bot_"):
+        b = bot_save(script)
+        if b:
+            args += ["--save", b]  # cf2-fntest only reads the save
+    elif script not in ("story_duel", "deck_save", "capcom_duel", "name_entry_rom"):  # (name_entry_rom: names worker)
         args += ["--save", sav]
     if script == "free_battle_win":
         args += ["--pin-reads", "2006e3,2006e7,200712,200716,20293f,202945"]

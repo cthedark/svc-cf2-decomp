@@ -45,6 +45,8 @@ target_sources(cf2_game PRIVATE src/game/menu.cpp)
 target_sources(cf2_game PRIVATE src/game/names.cpp src/game/routines_names.cpp)
 # cards worker (wave 6): card screens and their layout fields
 target_sources(cf2_game PRIVATE src/game/card_screens.cpp src/game/card_sort.cpp src/game/layout_cards.cpp)
+# layouts worker (wave 7): the grid cursor's set-up
+target_sources(cf2_game PRIVATE src/game/cursor.cpp src/game/routines_cursor.cpp)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(cf2_game PRIVATE -Wall -Wextra)
 endif()

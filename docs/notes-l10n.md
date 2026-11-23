@@ -527,3 +527,84 @@ walker presses again (up to 3 times): seen once per menu at most. Confirmed.
    window rows, is only known at draw time); 2-column menus with very long labels are cut.
 4. The glossary / text 41 / 44 cursor columns are fixed in ROM code (0x250343's record
    0x247FA8, the screens' cursors): not layout fields yet.
+
+## 2026-11-23 (wave 7: the phase 6a done test, donetest worker)
+
+Method and results: `docs/done-test.md`. Build dir `work/build-done-recomp` (CF2_ROM =
+work/cf2.ngc), rebuilt at 12:58 with the layouts worker's tree of that time. Logs and runs
+under `work/done/`.
+
+### Yes/no label room (cf2-l10n-probe, 0x206178)
+
+- The ROM's yes/no prompt code (0x206100-0x206196, inside draw_text) draws its label in a
+  loop at **0x206178**: `ld C,(XIZ+)`, stop at 00, `call 0x2459CC` (one glyph), `inc H`,
+  `inc L`, loop while `L < QH`. On the first pass XIZ = 0x206199 (first layout) or 0x2061A7
+  (when RAM 0x412A != 0), XIX = 0xA000 + 16 * (10 + one or two window rows: 0x415C, doubled
+  unless 0x4158 = 2). Method: `ngpc-run --dasm 206100:80`. Confirmed (listing).
+- The probe now records `yes_no_label` at 0x206178 on the first pass only (XIZ = a label
+  start): src = the label, tile from XIX, capacity = QH - L (the tiles left for the label),
+  row = the window width; the caller is 0x206178 itself (the stack top there is the XIZ
+  pushed at 0x206137, not a return address). `tools/l10n/export.py` needs no change: the
+  record is a "start" draw of key `code.206199`.
+- Measured (16 scripts: the nine of probe_all.sh, name_entry_deck, name_entry_rom,
+  cards_screens, bot_shop, bot_vanguard, bot_place8, bot_zett; `work/done/probe/`): label
+  0x206199 drawn from tile 28 (layout 2) and tile 46 (layout 3), **capacity 18, L = 0**, so
+  its room is the whole window row (18 tiles); the ROM label uses 13 of them. Label
+  0x2061A7 was **never drawn** in any of the 16 scripts (0x412A stayed 0), so its room is
+  still the kind default (a guess). Confirmed (probe output).
+  `tools/l10n/export.py --probe 'work/done/probe/*.json' --out work/done/l10n` gives
+  code.206199 `{"source": "probe", "tiles": 18}`; the shared `work/l10n/ja.json` was not
+  rewritten (the parent or the text owner should rerun probe_all.sh, which now includes
+  the hook, and export.py). `fixed: 13` stays: check.py still holds a translation to the
+  ROM label's 13 tiles, which is the safe choice since the cursor columns come from the
+  item records (likely; the 5 extra tiles are free room only if the layout moves "no").
+
+### The bot under a language pack (src/bot)
+
+- The bot names texts by ROM address: `TextIndex::id_at(RAM 0x4110)` (the renderer's
+  string pointer) and `id_at(RAM 0x4174)` (the menu record), "last ROM string starting
+  before the pointer, within 0x400". With a pack both pointers are overlay addresses
+  (0x800000+) for translated strings, so `text_id` and `menu_id` would be -1 and the
+  policy's text switches (error texts, targets, prompts, save prompt) would not fire.
+  Method: reading src/bot/game_view.cpp, rom_data.cpp, policy.cpp. Likely (not run without
+  the fix).
+- `cf2-l10n-leftover --bot` shows the bot the ROM address of the string an overlay pointer
+  is in (`BotView`: overlay span -> ROM string from `Language::remap` over the 6,250 text
+  table entries; a menu record pointer keeps its exact offset from the 0E code, other
+  pointers are scaled into the ROM string, the start maps to the start). With it the story
+  bot plays under the stress pack: bot-fresh (fresh cart, seed 7) duelled, and bot-zett
+  (place-14 save, seed 61) placed cards in the ゼット duel. Confirmed (bot logs in
+  `work/done/*/bot-*`). Needed change (src/bot, bot worker): do this mapping in
+  `TextIndex` itself (it needs the pack's remap table, or a reverse table the frontend
+  passes in).
+- Under the stress pack bot-zett stalls in the duel card viewer: from frame 6,291 it
+  presses B every 55 frames ("card viewer in the duel: B", policy.cpp) and the viewer
+  stays (frame 7,000 viewed: card C094's viewer, card text with a ▼ "more" mark). In the
+  same run with the sync pack and with no pack the viewer is not stuck (3 such presses
+  each by frame 10,500). Likely cause: the stress card text needs a second page, and the
+  viewer takes A (page) before B closes it; not traced. Bot issue, not a game defect
+  (guess on the cause).
+
+### Done test runs (summary; full table in docs/done-test.md)
+
+- Detector `cf2-l10n-leftover` (tools/l10n/leftover/): per frame, character tiles as drawn
+  through the render hook (after the override pack), hashed against 5,652 kana/kanji glyph
+  keys (475 glyphs x colour forms) and 1,696 picture keys; visible cells found by rendering
+  the frame again with the matching slots blanked. Checked on the Japanese game (story_duel
+  0-3,000: dialogue, speaker labels, name grid, yes/no, title logo, place labels all
+  reported). Confirmed.
+- **The pack's name entry grid breaks frame-keyed scripts**: with `"name_entry"` the same
+  presses type other characters and story_duel left the Japanese timing there (frame 3,850:
+  a TUTORIAL screen instead of the card club; viewed). Without it (done_pack.py --no-names)
+  story_duel shows the Japanese run's screens at 3,850, 7,216 and 46,178 (viewed). Confirmed.
+  So sync runs of fresh-cart scripts use the ROM grid and type kana; name entry with a pack
+  is covered by name_entry_latin (recorded on that grid) and the bots.
+- Result: no string of the pack's text stayed Japanese in any run (24 tests/inputs scripts
+  under the sync pack, 15 under the stress pack, two story-bot runs under the stress pack).
+  The Japanese glyphs left are typed names in saves, the ROM name grid when the pack has
+  none, and the deck list's ー "no BP" dash (glyph 0x2D, drawn by the list code). Confirmed
+  (reports `work/done/final-*.txt`, PNGs viewed as listed in docs/done-test.md).
+- The stress text drifts the duel scripts from the first duel turn (pixel difference 46-99%
+  at duel checkpoints against the sync run); glossary_options, tutorial, cards_screens,
+  reload and the three short name entry scripts match at every checkpoint (at most 7%).
+  Likely (pixel difference; story_duel 46,178 viewed).

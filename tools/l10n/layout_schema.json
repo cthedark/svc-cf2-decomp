@@ -28,7 +28,15 @@
   {"key": "card_view.text.x", "rom": 1, "min": 0, "max": 19, "what": "card viewer: ability text area, first column"},
   {"key": "card_view.text.y", "rom": 15, "min": 0, "max": 18, "what": "card viewer: ability text area, first row"},
   {"key": "card_view.text.cols", "rom": 18, "min": 1, "max": 20, "what": "card viewer: ability text area, tiles per row"},
-  {"key": "card_view.text.rows", "rom": 3, "min": 1, "max": 19, "what": "card viewer: ability text area, rows (cols x rows at most 54)"}
+  {"key": "card_view.text.rows", "rom": 3, "min": 1, "max": 19, "what": "card viewer: ability text area, rows (cols x rows at most 54)"},
+  {"key": "card_shop.kind.x", "rom": 2, "min": 0, "max": 19, "what": "card shop / trade machine list: column of the ability kind icon"},
+  {"key": "card_shop.name.x", "rom": 3, "min": 0, "max": 19, "what": "card shop / trade machine list: column of the card name"},
+  {"key": "card_shop.name.tiles", "rom": 8, "min": 1, "max": 12, "what": "card shop / trade machine list: tiles for the card name"},
+  {"key": "card_shop.count.x", "rom": 13, "min": 0, "max": 15, "what": "card shop / trade machine list: column of \"chosen/owned\" (5 tiles)"},
+  {"key": "card_shop.copies.x", "rom": 16, "min": 0, "max": 18, "what": "trade machine lists: column of the copies owned (2 tiles)"},
+  {"key": "deck_bar.cursor.x", "rom": 2, "min": 0, "max": 19, "what": "deck building button bar (text 51): cursor column of the first item"},
+  {"key": "deck_bar.cursor.y", "rom": 1, "min": 0, "max": 18, "what": "deck building button bar: cursor row"},
+  {"key": "deck_bar.cursor.step", "rom": 6, "min": 1, "max": 9, "what": "deck building button bar: columns from one item's cursor to the next (3 items)"}
  ],
  "constraints": [
   {"kind": "less", "spans": [{"x": "prompt.yes_no.yes_x"}, {"x": "prompt.yes_no.no_x"}], "message": "prompt.yes_no.yes_x must be left of prompt.yes_no.no_x (the cursor moves left/right)"},
@@ -36,7 +44,10 @@
   {"kind": "within", "max": 20, "spans": [{"x": "card_list.name.x", "w": "card_list.name.tiles"}], "message": "card_list.name.x + card_list.name.tiles runs off the screen (20 columns)"},
   {"kind": "disjoint", "spans": [{"x": "card_list.name.x", "w": "card_list.name.tiles"}, {"x": "card_list.count.x", "tiles": 5}], "message": "card_list: the name and the count overlap (both on scroll plane 2)"},
   {"kind": "within", "max": 20, "spans": [{"x": "card_album.name.x", "w": "card_album.name.tiles"}], "message": "card_album.name.x + card_album.name.tiles runs off the screen (20 columns)"},
-  {"kind": "disjoint", "spans": [{"x": "card_album.number.x", "tiles": 4}, {"x": "card_album.name.x", "w": "card_album.name.tiles"}, {"x": "card_album.count.x", "tiles": 2}], "message": "card_album: the number, the name and the count must not overlap (all on scroll plane 2)"}
+  {"kind": "disjoint", "spans": [{"x": "card_album.number.x", "tiles": 4}, {"x": "card_album.name.x", "w": "card_album.name.tiles"}, {"x": "card_album.count.x", "tiles": 2}], "message": "card_album: the number, the name and the count must not overlap (all on scroll plane 2)"},
+  {"kind": "within", "max": 20, "spans": [{"x": "card_shop.name.x", "w": "card_shop.name.tiles"}], "message": "card_shop.name.x + card_shop.name.tiles runs off the screen (20 columns)"},
+  {"kind": "disjoint", "spans": [{"x": "card_shop.name.x", "w": "card_shop.name.tiles"}, {"x": "card_shop.count.x", "tiles": 5}], "message": "card_shop: the name and the count overlap (both on scroll plane 2)"},
+  {"kind": "disjoint", "spans": [{"x": "card_shop.name.x", "w": "card_shop.name.tiles"}, {"x": "card_shop.copies.x", "tiles": 2}], "message": "card_shop: the name and the trade machine's copies count overlap (both on scroll plane 2)"}
  ],
  "menu": {"key": "menu.<text id>", "id_max": 6249, "window_cols": 18, "rows": 3, "members": ["auto", "links", "items"], "links": ["auto", "record"],
   "item": {"x": [0, 17], "y": [0, 2], "width": [0, 18], "up": [0, 255], "down": [0, 255], "left": [0, 255], "right": [0, 255]}},

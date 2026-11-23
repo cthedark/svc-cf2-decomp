@@ -36,6 +36,7 @@ const Routine *find_routine(uint32_t addr);
 const std::vector<Routine> &dialogue_routines();  // routines_dialogue.cpp
 const std::vector<Routine> &screen_routines();    // routines_screens.cpp
 const std::vector<Routine> &name_routines();      // routines_names.cpp
+const std::vector<Routine> &cursor_routines();    // routines_cursor.cpp (layouts worker, wave 7)
 
 // Selects routines by a comma-separated list of "all", group names, routine
 // names or hex addresses (with or without 0x). Returns false with a message

@@ -83,6 +83,20 @@ void put_panel(Bus &bus, Regs &r, uint8_t flags, uint8_t x, uint8_t y, uint8_t c
 // layout's tiles (card_list.name.tiles), as list_page draws them.
 void count_step(Bus &bus, Regs &r);
 
+// 0x252C64 (wave 7): a page of the card shop / trade machine list: 5 rows of the
+// tab's owned cards, in display order, from the page's first (set-up 0x2529B1
+// with E = 5). Cells as the deck list's (names 0x160 + n * row, counts 0x1A0 +
+// 5 * row, kinds 0x1E0 + row); the count cell is "chosen/owned" (0x2529E7) or,
+// in the trade machine's modes 7 and 8 (+0x41), copies owned (0x252C2B, 2
+// tiles at 0x1A0 + 2 * row). Layout: card_shop.* (layout_cards.h). ROM
+// registers with the ROM's layout.
+void shop_page(Bus &bus, Regs &r);
+// 0x252DE3 / 0x252DE9: the shared tail of the shop list's two count steps
+// (0x252D66, 0x252E81): the cursor's row blinks (drawn while +0x0F = 0, blank
+// while 1; redrawn when the timer +0x0E is 0, or always from 0x252DE9), then the
+// timer counts to 0x10 and flips +0x0F. The row's name uses card_shop.name.tiles.
+void shop_blink(Bus &bus, Regs &r, bool redraw);
+
 // 0x2522C9 with the count tiles at `tiles` + 5 * row (row = C): "in deck/owned"
 // of the row's card (DE = index in the tab) as " n/ m" in the big digits. BC and
 // DE (16 bits) kept; the rest as the text renderer leaves it.

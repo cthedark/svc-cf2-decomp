@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // cf2-verify: lockstep check of recompiled code against the interpreter.
 //
-//   cf2-verify --rom PATH [--frames N] [--input SCRIPT] [--lang ja|en]
+//   cf2-verify --rom PATH [--frames N] [--input SCRIPT] [--save PATH] [--lang ja|en]
 //              [--top K] [--bench] [--write-entries PATH] [--max-depth N] [--quiet]
 //
 // Runs two machines from the same reset: one interprets, one runs the generated
@@ -9,6 +9,7 @@
 // the cycle budget, work RAM, Z80 RAM, custom I/O, K2GE registers and VRAM, the
 // finished frame and the flash chips, and stops at the first difference with the
 // frame, both PCs and the differing bytes.
+// --save PATH starts both machines from that cart flash save (read only; never written).
 // --bench runs the recompiled machine alone (no comparison) to time it.
 // --write-entries PATH lists the ROM addresses where the interpreter had to take
 //   over (code missing from the function list), in the config/functions.txt format,
@@ -126,14 +127,14 @@ Mismatch compare(ngpc::Machine &a, ngpc::Machine &b, bool skip_transient)
 
 void usage()
 {
-	std::fprintf(stderr, "usage: cf2-verify --rom PATH [--frames N] [--input SCRIPT] [--lang ja|en] [--top K] [--bench] [--write-entries PATH] [--max-depth N] [--quiet]\n");
+	std::fprintf(stderr, "usage: cf2-verify --rom PATH [--frames N] [--input SCRIPT] [--save PATH] [--lang ja|en] [--top K] [--bench] [--write-entries PATH] [--max-depth N] [--quiet]\n");
 }
 
 } // namespace
 
 int main(int argc, char **argv)
 {
-	std::string rom_path, input_path, entries_path;
+	std::string rom_path, input_path, entries_path, save_path;
 	long frames = 1200, top = 12, max_depth = 0;
 	bool bench = false, quiet = false;
 	ngpc::Options opt;
@@ -149,6 +150,7 @@ int main(int argc, char **argv)
 		if (a == "--rom") rom_path = next();
 		else if (a == "--frames") frames = std::atol(next().c_str());
 		else if (a == "--input") input_path = next();
+		else if (a == "--save") save_path = next();
 		else if (a == "--top") top = std::atol(next().c_str());
 		else if (a == "--bench") bench = true;
 		else if (a == "--write-entries") entries_path = next();
@@ -180,6 +182,10 @@ int main(int argc, char **argv)
 	ngpc::Machine interp(opt), native(opt);
 	if (!interp.load_rom(rom, &err) || !native.load_rom(rom, &err)) {
 		std::fprintf(stderr, "%s\n", err.c_str());
+		return 1;
+	}
+	if (!save_path.empty() && (!interp.flash(0).load_dirty(save_path) || !native.flash(0).load_dirty(save_path))) {
+		std::fprintf(stderr, "cannot read save %s\n", save_path.c_str());
 		return 1;
 	}
 	interp.reset();

@@ -25,6 +25,17 @@ enum CardId : uint8_t {
 	VIEW_TEXT_Y,          //   first row
 	VIEW_TEXT_COLS,       //   tiles per row
 	VIEW_TEXT_ROWS,       //   rows
+	// Card shop and trade machine list (page 0x252C64, wave 7): 5 rows from map row 3.
+	SHOP_KIND_X,          // ability kind icon column (1 tile, plane 1)
+	SHOP_NAME_X,          // card name column (plane 2)
+	SHOP_NAME_TILES,      // card name tiles per row
+	SHOP_COUNT_X,         // "chosen/owned" column (5 tiles, plane 2)
+	SHOP_COPIES_X,        // copies owned column of the trade machine's lists (2 tiles, plane 2)
+	// Deck building button bar (text 51, けってい / やめる / くずす): its cursor
+	// (descriptor 0x249CFF, cursor.h), 3 items from (x, y), `step` tiles apart.
+	DECK_BAR_CURSOR_X,
+	DECK_BAR_CURSOR_Y,
+	DECK_BAR_CURSOR_STEP,
 	CARD_FIELDS_END
 };
 

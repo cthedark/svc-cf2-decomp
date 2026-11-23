@@ -10,7 +10,7 @@ cd "$(dirname "$0")/../.." || exit 1
 ROM=${ROM:-$(ls rom/*.ngc | head -1)}
 B=${BUILD:-work/build-l10n}/cf2-l10n-probe
 I=tests/inputs
-O=work/l10n/probe
+O=${OUT:-work/l10n/probe}   # OUT=DIR writes the probe files elsewhere
 SAVE=work/game/cov/deck_save.sav
 mkdir -p $O
 for s in story_duel deck_save capcom_duel; do

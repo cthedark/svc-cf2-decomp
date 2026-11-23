@@ -1,0 +1,15 @@
+# Mutations of the card shop / trade machine list (layouts worker, wave 7) for tools/game/mutate.py:
+#   tools/game/mutate.py --muts tools/game/mutations_lay7.txt [--only NAME ...]
+# One per line: path|old|new|name|script|routines; SCRIPT@N runs the first N frames only
+# (no "|" or line breaks inside a pattern: the line is split at every "|").
+src/game/screens.cpp|set_byte0(r.xde, kShopRows);|set_byte0(r.xde, kRows);|shop: rows per page for set-up|bot_trade@12000|list.shop_page
+src/game/screens.cpp|if (lo16(r.xbc) >= kShopRows)|if (lo16(r.xbc) > kShopRows)|shop: 5 rows|bot_trade@12000|list.shop_page
+src/game/screens.cpp|h(r, kCountWidth * kShopRows);|h(r, kCountWidth * kRows);|shop: count tiles cleared|bot_trade@12000|list.shop_page
+src/game/screens.cpp|kShopRows, 0x2000|kShopRows, 0x0000|shop: kind map entry|bot_trade@12000|list.shop_page
+src/game/screens.cpp|call_routine(SHOP_COUNT_CELL, r, bus);|call_routine(SHOP_COPIES_CELL, r, bus);|shop: blink count cell|bot_trade@12000|list.shop_blink,list.shop_blink_redraw
+src/game/screens.cpp|bc(r, uint16_t(byte0(row_bc) * kCountWidth + kCountTiles));|bc(r, uint16_t(byte0(row_bc) * 4 + kCountTiles));|shop: blink blank count stride|bot_trade@17000|list.shop_blink,list.shop_blink_redraw
+src/game/screens.cpp|bus.charge(20);|bus.charge(20); if (blink_off == 0) blink_off = 1;|shop: blink phase|bot_trade@12000|list.shop_blink,list.shop_blink_redraw
+src/game/routines_screens.cpp|shop_blink(bus, r, true);|shop_blink(bus, r, false);|shop: forced redraw ignored|bot_trade@12000|list.shop_blink_redraw
+src/game/cursor.cpp|d.step_x = uint8_t(layout::get(layout::DECK_BAR_CURSOR_STEP));|d.step_x = uint8_t(layout::get(layout::DECK_BAR_CURSOR_STEP) + 1);|cursor: deck bar step|cards_screens|cursor
+src/game/cursor.cpp|bus.write8(r.xiy + 0x55, d.step_y);|bus.write8(r.xiy + 0x55, d.step_x);|cursor: step y|glossary_options|cursor
+src/game/cursor.cpp|r.xix += 8;|r.xix += 7;|cursor: XIX past the descriptor|glossary_options|cursor

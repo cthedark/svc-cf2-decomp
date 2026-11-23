@@ -119,6 +119,9 @@ std::unique_ptr<Bot> make_bot(const std::string &spec, std::FILE *log, std::stri
 			else if (k == "freeup") po.free_up = std::stoi(v);
 			else if (k == "freemin") po.free_min = std::stoi(v);
 			else if (k == "album") po.album = std::stoi(v) != 0;
+			else if (k == "buildnow") po.build_now = std::stoi(v) != 0;
+			else if (k == "trades") po.trades = std::stoi(v);
+			else if (k == "shopany") po.shop_any = std::stoi(v) != 0;
 			else if (k == "dumpfrom") po.dump_from = std::stoull(v);
 			else if (k == "dumpto") po.dump_to = std::stoull(v);
 			else if (k == "dumppath") po.dump_path = v;

@@ -13,3 +13,5 @@
 205C34 dialogue.wait_close
 205E1D dialogue.answer_delay
 205E38 dialogue.after_answer
+252DE3 list.shop_blink
+252DE9 list.shop_blink_redraw

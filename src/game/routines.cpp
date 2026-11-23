@@ -248,7 +248,7 @@ const std::vector<Routine> kTextRoutines = {
 std::vector<Routine> all_routines()
 {
 	std::vector<Routine> v = kTextRoutines;
-	for (const auto *list : { &dialogue_routines(), &screen_routines(), &name_routines() })
+	for (const auto *list : { &dialogue_routines(), &screen_routines(), &name_routines(), &cursor_routines() })
 		v.insert(v.end(), list->begin(), list->end());
 	return v;
 }

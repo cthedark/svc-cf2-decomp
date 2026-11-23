@@ -401,3 +401,48 @@ names the screen and its record +0x38 holds the cursor. Evidence: `docs/notes-du
 | 0x510E + card | u8 | copies in the deck being edited (deck make), or chosen to give (shop) | confirmed |
 | 0x64F6 + card | u8 | copies owned, bit 7 set, while a card list is up | confirmed |
 | 0x4DE0 | u16 | opponent record +0x00 (written by the duel set-up from 0x42C7): seen 4 on the rooftop, 10 against シン at CLUB VANGUARD, 9 at the place opened after; an opponent number | likely |
+
+### Collection, card pools, shop stock, trade machine (wave 7)
+
+Evidence and method: `docs/notes-duel.md` (2026-11-23). Code addresses are CPU addresses;
+"flag n" is bit n & 7 of byte 0x5A64 + n / 8 (test 0x209727 returns carry = flag, set
+0x209741, clear 0x20975C).
+
+| Address | Size | Field | Confidence |
+|---|---|---|---|
+| 0x550E + card | u8 | copies owned (bits 0-6, at most 99; 0x209777 adds C copies) | confirmed by code |
+| 0x5ABC + 8 x page | 4 x u16 | Kido's stock, page 0 D, 1 C, 2 B, 3 A cards (sorted, 0 = none); the want list shows only the first (task +0x35) pages of (task +0x34) rows: 2 x 2 at zett1.sav | confirmed |
+| 0x5ADC | 4 x u16 | bargain-day stock (shown instead while flag 165 is set) | confirmed |
+| 0x5AE4-0x5AE7 | 4 x u8 | per-page counters; at 5 the page is drawn again (0x209B27) | likely |
+| 0x42F0 + n | u8 | wins against free-battle opponent n (0x208C84) | likely |
+| 0x64D6 | 64 x u16 | card pool D: 16 groups of 4 (filled by 0x211E52 / 0x211EC3) | likely |
+| 0x6556 | 64 x u16 | card pool C: 16 groups of 4 | likely |
+| 0x65D6 | 32 x u16 | card pool B: 8 groups of 4 | likely |
+| 0x6616 | 16 x u16 | card pool A: 4 groups of 4 (then S at 0x6636) | likely |
+
+Random cards (shop pages, CARD GET, trade machine output) are drawn in two steps: a
+rarity bucket by u16 weights against a 16-bit random number (0x211D9A / 0x211DBB),
+then a group of 4 in that bucket's pool (mask 0x0F/0x0F/0x07/0x03, table 0x211E0D) and
+one card of the group (0x211E12). The pools are filled from the ROM's master lists per
+category (SNK characters 0x212590..., Capcom characters 0x212704..., AC 0x21281E...,
+RE 0x2128C4...; counts per rarity at 0x212688, 0x2127FC, 0x2128A8, 0x212916); the A
+lists have a longer second half used later in the story.
+
+| Weights (of 65,536) | D | C | B | A | S | Used by |
+|---|---|---|---|---|---|---|
+| 0x211919 | 35,389 | 21,626 | 5,242 | 3,279 | - | trade machine output, (0x424A) & 1 = 0 |
+| 0x211923 | 60,293 | 0 | 2,621 | 2,622 | - | trade machine output, (0x424A) & 1 = 1 |
+| 0x211937 | 35,389 | 21,626 | 5,242 | 1,966 | 1,313 | 0x2114D0 (one card; called by 0x23EA1F) |
+
+Trade machine recipes (0x210684, checked before the random output; each works once,
+then its flag stays set; inputs are the 4 or 8 cards put in, 0x210630 lists them at task
++0x46):
+
+| Inputs (4 or 8 cards) | Output | Flag | Hint text 5094 calls it | Confidence |
+|---|---|---|---|---|
+| さくら (188) x2 + かりん (191) x2, rarity C (4 cards) | リセットボタン (379, AC, A) | 168 | 「つくし」 | confirmed by code |
+| M.ビッグ (28) + クリザリッド (149) + バイソン (169) + バルログ (170), rarity C | せかいせいふく (384, AC, A) | 170 | 「ギース&ベガ」 | confirmed by code |
+| オプション (255) x8, rarity D (8 cards) | てんちそうぞう (424, RE, A) | 171 | 「グランドマスター」 | confirmed by code |
+
+The names in text 5094 are the output cards' profile tags (texts 2879, 2884, 2924). All
+three outputs are 10-SP novelty action/reaction cards, not strong characters.

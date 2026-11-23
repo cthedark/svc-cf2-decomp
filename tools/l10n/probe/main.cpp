@@ -26,7 +26,13 @@
 
 namespace {
 
-enum Kind { DRAW_TEXT, DRAW_PLAIN, DRAW_NAME, CARD_NAME, CARD_ABILITY, LOOKUP };
+enum Kind { DRAW_TEXT, DRAW_PLAIN, DRAW_NAME, CARD_NAME, CARD_ABILITY, LOOKUP, YES_NO_LABEL };
+
+// The yes/no prompt's label loop (inside draw_text's prompt code, 0x206100-0x206196):
+// XIZ = the label (0x206199 or 0x2061A7) on the first pass, XIX = the tile it is drawn
+// from, L = tiles of the area used so far, QH = the area's capacity; the loop draws
+// one glyph per pass (call 0x2459CC) while L < QH. Recorded on the first pass only.
+constexpr uint32_t kYesNoLabels[2] = { 0x206199, 0x2061A7 };
 
 struct Entry {
 	uint32_t addr;
@@ -38,6 +44,7 @@ const Entry kEntries[] = {
 	{ 0x205FE2, "draw_text", DRAW_TEXT },     { 0x206425, "draw_plain", DRAW_PLAIN },
 	{ 0x206589, "draw_name", DRAW_NAME },     { 0x206651, "draw_card_name", CARD_NAME },
 	{ 0x206686, "draw_card_ability", CARD_ABILITY }, { 0x2067FF, "string_address", LOOKUP },
+	{ 0x206178, "yes_no_label", YES_NO_LABEL },
 };
 
 // What one draw looked like. Same key = same caller, source and area.
@@ -96,6 +103,16 @@ struct Probe {
 			note(draws[{ pc, caller, xwa & 0xFFFF, uint16_t(xbc & 0x1FF), uint8_t(xhl >> 8), 0, win_width,
 			             layout }]);
 			return;
+		case YES_NO_LABEL: {  // capacity = the tiles left for the label (QH - L), row = the window row
+			const uint32_t label = c.xiz() & 0xFFFFFF;
+			if (label != kYesNoLabels[0] && label != kYesNoLabels[1])
+				return;  // a later pass of the loop
+			const uint8_t cap = uint8_t(xhl >> 24), used = uint8_t(xhl);
+			// the stack top is the pushed XIZ (0x206137), not a return address: the caller is the loop
+			note(draws[{ pc, pc, label, uint16_t(((c.xix() & 0xFFFF) - 0xA000) / 16),
+			             uint8_t(cap > used ? cap - used : 0), win_width, win_width, layout }]);
+			return;
+		}
 		}
 	}
 };

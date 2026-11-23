@@ -43,6 +43,11 @@ struct TurnMemory {
 
 // Action cards the bot knows how to use without choosing a target, and when.
 bool action_card_useful(int card, const GameView &v, const CardTable &cards);
+// Field clearers (セラフィックW, メガクラッシュ, めっさつ, ヒメのわがまま): BP plus KO
+// bonus taken from the opponent's field minus that taken from ours; 0 for others.
+int field_effect_gain(int card, const GameView &v);
+// Reaction cards with no target (Cハンティング): worth playing against this attack.
+bool reaction_no_target_useful(int card, const GameView &v);
 
 OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnMemory &mem);
 

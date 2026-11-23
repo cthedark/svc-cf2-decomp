@@ -62,6 +62,8 @@ bot is the robust path; re-record with it after a timing change.
 | `bot_trade` | a copy of `work/bot/place8b_1.sav` | same, seed 55 | card shop, the trade machine (a card out, 16,051), opponents 14, 7, 13, 15 won, places 10-12 and 14 (MUランド) open, opponent 21 lost (572,133), free battles; ends at 681,300. Writes `work/bot/place14_1.sav` |
 | `bot_fresh_grind` | fresh cart (no save) | wave 6 bot, `deck=1,save=1,grind=3,freeup=1`, seed 7 (`work/build-bot6`) | duel 1 won (10,747; a replay reports 10,733), deck built and saved from the town map, Fuwa lost (55,528; replay 55,524), OPTION -> BACK TO MAIN MENU, three FREE BATTLEs won (CARD GET after each), DECK WORK deck build (162,662), STORY, saved (162,934); ends at 163,000. `cf2-verify`: LOCKSTEP OK for all 163,000 frames (2026-11-22) |
 | `bot_zett` | a copy of `work/bot/place14_1.sav` | wave 5 bot, `grind=8,save=1,deck=1`, seed 61 (2026-11-22, `work/build-bot6`) | CF SCHOOL 理事長室: ゼット (opponent 21, 3000 HP each) **won** (35,552), story scenes, deck rebuilt (44,385), saved (44,528), place 9 opens; ends at 44,700. Writes `work/bot/zett1.sav` |
+| `bot_trade7` | a copy of `work/bot/zett1.sav` | wave 7 bot, `deck=1,save=1,grind=6,freeup=1,trades=20,shopany=1`, seed 72 (2026-11-23, `work/build-bot7`) | Kido's card shop exchange (5,278), deck rebuilt (13,643), saved (13,752); the trade machine seven times in a row, 8 D cards each (cards out at 15,028 ... 20,528; the 7th is ギース, A, 1500 BP, with its card viewer), deck rebuilt with ギース (24,350), saved (24,459); ends at 24,600. Writes `work/bot/trade7_1.sav`. `cf2-verify --save`: LOCKSTEP OK for all 24,600 frames |
+| `bot_opp12` | a copy of `work/bot/zett1.sav` | wave 7 bot, `deck=1,save=1,grind=8,trades=20,shopany=1`, seed 81 (2026-11-23, `work/build-bot7`) | Kido's shop, seven trades (the 7th gives ぜろごうき, A, 1500 BP), opponent 12 (place 9, 3000 HP each) lost 4 times with FREE BATTLEs against Haruna and deck rebuilds between, then **won** (632,486; 12 turns, HP 3000 to 0), deck rebuilt (638,623), saved (638,766); the next story duel, opponent 16 at place 14 (MUランド, from 653,900), lost (723,699); ends at 724,000. Writes `work/bot/opp12_1.sav` (its last in-game save is the one at 638,766). `cf2-verify --save`: LOCKSTEP OK for all 724,000 frames |
 
 The `bot_*` scripts after `bot_story` chain: each starts from the save the one before it
 writes. Their header has a line `# save: work/bot/NAME.sav`, which
@@ -70,6 +72,10 @@ save. The saves are not committed (`work/` is git-ignored); make them by running
 chain in order with `--save` (each replay writes a save byte-identical to the one the
 recording run wrote; checked with `cmp` on 2026-11-22). `tools/bot/cut_rec.py` cuts a
 bot recording at a frame and writes these headers.
+
+`cf2-verify --save PATH` starts both machines from a copy of a save (read only), so the
+chained scripts can be checked too: `bot_zett` (from place14_1.sav), `bot_trade7` and
+`bot_opp12` (from zett1.sav) kept lockstep for all their frames (2026-11-23).
 
 Checked: replaying `bot_shop` with `ngpc-run --input` reports the same duel results and
 the exchange at the same frames (the bot in report-only mode,

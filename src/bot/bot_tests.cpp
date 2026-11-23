@@ -135,6 +135,16 @@ TEST_SUITE(duel_plan)
 	CHECK_EQ(r.hp_damage, 600);
 	r = resolve(500, false, -1);
 	CHECK_EQ(r.hp_damage, 500);
+	// Three 700s against one 1500 blocker: alone or in pairs they only die; all three
+	// united (10 SP) KO it and 600 gets through. With 9 SP that option is not there.
+	v = field({ slot(1, 700, SLOT_READY), slot(2, 700, SLOT_READY), slot(3, 700, SLOT_READY) },
+	          { slot(4, 1500, SLOT_READY), E, E }, 2000, 3000);
+	v.me.sp = 10;
+	c = choose_attack(v);
+	CHECK(c.united);
+	CHECK_EQ(c.attackers.size(), size_t(3));
+	v.me.sp = 9;
+	CHECK(choose_attack(v).attackers.size() < 3 || !choose_attack(v).united);
 }
 
 TEST_SUITE(counter)
@@ -215,6 +225,20 @@ TEST_SUITE(reaction)
 	// 300 damage cannot bring 1000 below 600: keep it too.
 	v.me.slots[0].bp = 600;
 	CHECK_EQ(plan_reaction(v, cards, {}).card, 0);
+	// Cハンティング (393) KOs every attacker of 800 BP or more: first choice against
+	// the 1000-BP attacker, not against a 700-BP one.
+	v.me.hand = { 387, 393 };
+	CHECK_EQ(plan_reaction(v, cards, {}).card, 393);
+	v.opp.slots[0].bp = 700;
+	CHECK(!reaction_no_target_useful(393, v));
+	// Field clearers: セラフィックW (338, KO all of 500+ BP) against 1500 + 1000 with
+	// our single 600 on the field gains 2500 - 600 plus two KOs net of one.
+	GameView f = field({ slot(1, 600, SLOT_READY), E, E },
+	                   { slot(4, 1500, SLOT_READY), slot(5, 1000, SLOT_READY), slot(6, 300, SLOT_READY) }, 2000, 2000);
+	CHECK_EQ(field_effect_gain(338, f), 2500 + 2 * 250 - (600 + 250));
+	// メガクラッシュ (333, 500 damage to all) KOs our 600? No: 600 > 500.
+	CHECK_EQ(field_effect_gain(333, f), (500 + 500 + 300 + 250) - 500);
+	CHECK_EQ(field_effect_gain(332, f), 0);
 }
 
 TEST_SUITE(town_walker)

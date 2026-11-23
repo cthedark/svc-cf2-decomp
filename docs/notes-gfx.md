@@ -242,3 +242,94 @@ backgrounds (some largest crops are white: samples taken during a fade). The REC
 the rarity prompt (frame 15,250) did not come out as its own new range (likely part of a range
 the earlier survey already had). Picture text on the place-8 background (ヴァンガード sign,
 0x108C3A, bot_zett 1,100) is the inventory's `bg.8`.
+
+### Seen by bot (bot worker, wave 7, 2026-11-23)
+
+Method: `cf2-gfx-scan --scan` (the wave-6 binary `work/bot6/gfx_bin/cf2-gfx-scan`) over
+`bot_trade7` from a copy of `work/bot/zett1.sav` (600 samples, `work/bot7/gfxscan/`),
+`tools/gfx/survey.py --scan work/bot7/gfxscan --out work/bot7/survey` (171 ranges), then
+`tools/bot/new_pictures.py` against the wave-6 survey `work/bot6/survey4/ranges.json` (sheet
+`work/bot7/new7.png`, viewed) and `tools/bot/rom_only_seen.py`. Frames are 0-based input
+frames of `bot_trade7`.
+
+ROM-only items: 1 of 40 seen (`rom.changer`, as in wave 6); no new one.
+
+Picture text not in `tools/gfx/text_graphics.json` (both confirmed by viewing the crops):
+
+| ROM | Tiles | First / largest sample | Box | Layer | Lettering |
+|---|---|---|---|---|---|
+| 0x0BE0F0 | 16 | 3,980 | 8, 8, 72, 24 | spr | town map place label MUランド (katakana, as `town.place_school` / `town.place_park`) |
+| 0x0BEE7C | 22 | 5,025 | 56, 16, 144, 32 | p1 | RARITY C heading of Kido's want list (C page; the inventory has `head.rarity`, RARITY D, at 0x0C5C95) |
+
+| 0x0BE3EA | 16 | bot_opp12 173,920 | 8, 8, 72, 24 | spr | town map place label ヴァンガード (CLUB VANGUARD, katakana) |
+
+The other town place labels are most likely in the same block as these (0x0BDBFA-0x0BE8E2);
+only the places the bot stood on were sampled.
+
+`bot_opp12` (same method, 1,478 samples, survey `work/bot7/survey2`, sheet
+`work/bot7/new7b.png`, viewed): besides the three above, 0x09F16E, 0x0B0114, 0x0C663E and
+0x0C73C4 (8-9 tiles, sprites at 97-146, 16-40, frames 199,760-625,070) are crops of a duel
+player plate (HP 2500 / 2700, SP) under a sparkle effect with a few katakana-like strokes; the
+plate text itself is the font, so these are likely an effect, not picture text (guess).
+0x0C7C7D is a portrait and 0x10B15D-0x10B5CD (frame 27,610) are white crops of a fade.
+
+## 2026-11-23 (wave 7: synthetic picture pack and the done test, donetest worker)
+
+Method and results: `docs/done-test.md`. Exports re-made into `work/done/export`
+(`export_text_graphics.py --out`, 151 items, the same samples as before).
+
+### Synthetic pack coverage (tools/gfx/pseudo_pack.py)
+
+- All 55 `ja`/`mixed` items packed by pack.py with no error: 3,762 cells, 2,537 painted
+  (274 shared), 79 one-colour, 1,146 not the item's own, 0 whose palette cannot show a
+  change; 2,133 tiles replaced. Per item: `work/done/pseudo-pack-report.json`. Confirmed
+  (run; plates viewed: `work/done/pack_preview.png`, btn.story, bubble.0, tut.step1, bg.1,
+  duel.first_attack, town.place_park, rom.win_lose).
+- Seen in game with the pack (viewed): the main menu with every button, the background
+  and the help bubble in markers (`work/done/stress/bot-fresh/j_013818.png`), the town map
+  status bar and place label (`work/done/stress/bot-zett/j_001080.png`, a frame where the
+  label was still loading, see below).
+- **Activation lag** (confirmed, runs + viewed): with `min_tiles` = all keys, an item a
+  screen loads over several frames shows the original until its last tile is in character
+  RAM: the town map place labels (`town.place_school` 8-16 frames per visit, viewed
+  bot_zett 1,080: the Japanese label on the left half), `bg.10`/`bg.12` 8-9 frames. The
+  done-test pack uses `--min-frac 0.5`: 16 -> 5, 9 -> 0, 8 -> 2 frames on the same bot run
+  (first 12,000 frames).
+- **rom.win_lose** (ROM-only, "two kanji, win/lose, guess"): its 14-tile run is 勝利 and 大敗
+  (or similar; viewed at 6x, `work/done/winlose.png`) followed by 4 tiles of plain
+  horizontal line. On every duel introduction 4 cells at x 0, 8, 144, 152, y 64 (plane 2)
+  match the run's tiles: they are the line tiles at the ends of the dark band, not the
+  kanji (viewed `work/done/crop2.png`, story_duel 7,353: nothing but black there). The item
+  is never active (its kanji tiles never load on these screens), so the line tiles keep
+  their original form. Not lettering: the inventory range should end before the line
+  tiles. Likely.
+- **btn.story_lit**: on the main menu with the cursor on Story, the detector matches 10
+  plane-1 cells of the Battle button row (x 72-159, y 40-55) against `btn.story_lit` keys.
+  The cells show the button's synthetic markers or plain body, no kana (viewed 5x,
+  `work/done/lit_zoom.png`), and no painted tile of the pack equals a `btn.story_lit` key
+  (checked). The item's keys come from a rectangle of a run-time screen (not a ROM range),
+  so they include button-body tiles the Battle button also uses. Not lettering; how the
+  same bytes reach the Battle row was not traced. Likely (no Japanese visible: confirmed).
+- The highlighted forms of the other 9 buttons are still not in the inventory (open
+  issue 2 above); the detector cannot report them either, since it only knows inventory
+  tiles and ROM font glyphs. Seen on screen: the highlighted Story button is replaced
+  (viewed); highlighted Battle etc. were not reached with the cursor on them in a viewed
+  frame.
+- **Town map signs not in the inventory** (confirmed, viewed): the town map's own art
+  (background 16) carries Japanese lettering, for example yellow katakana on a building at
+  the lower left (x 35-60, y 128-136 of story_duel frame 46,178, partly behind the status
+  bar; `work/done/sign.png`, the same in the Japanese run `work/done/ja_ref.png`). The
+  inventory has only the town map's place-label sprites and its status bar; survey.py worked
+  from screen samples of the visible part of a scrolling map, and the map was not read from
+  its ROM map as the story backgrounds were. Needed: a `bg`-style export of background 16's
+  whole map, viewed for signs, and inventory items for them (gfx owner). The detector cannot
+  report these until they are items.
+- Detector false positives seen (docs/done-test.md, causes 3, 4, 6): inventory items whose
+  key set includes non-lettering tiles (`rom.win_lose`'s line tiles, `btn.story_lit`'s
+  button body) and ROM glyph tiles drawn in one colour. Suggested follow-ups: trim
+  `rom.win_lose` to its 10 kanji tiles; key `btn.story_lit` by the cells that differ from
+  `btn.story`; in cf2-l10n-leftover, skip a cell whose 64 pixels are one colour in the frame.
+  Correction (same day): the "one colour" case is not a false positive. cf2-l10n-leftover
+  now skips cells that are one colour in the drawn frame, and the ー hits remain: they are
+  glyph 0x2D drawn by the deck list as the "no BP" dash of action cards (viewed,
+  `work/done/dash2.png`). The first view was of a frame where that cell was plain.

@@ -17,6 +17,9 @@ constexpr int kHandRows = 5;
 constexpr int kMaxAbilityTiles = 11;
 // The ability text area draws into the 54 tiles 0x60-0x95.
 constexpr int kTextTiles = 54;
+// The shop list's 5 name cells sit at 0x160 + n * row, below its count cells at
+// 0x1A0: 5 x 12 = 60 of the 64 tiles between (screens.h, shop_page).
+constexpr int kMaxShopNameTiles = 12;
 
 } // namespace
 
@@ -34,6 +37,16 @@ const std::vector<Field> &card_fields()
 		{ Id(VIEW_TEXT_Y), "card_view.text.y", 15, 0, kScreenRows - 1, "card viewer: ability text area, first row" },
 		{ Id(VIEW_TEXT_COLS), "card_view.text.cols", 18, 1, kScreenCols, "card viewer: ability text area, tiles per row" },
 		{ Id(VIEW_TEXT_ROWS), "card_view.text.rows", 3, 1, kScreenRows, "card viewer: ability text area, rows (cols x rows at most 54)" },
+		// (wave 7) the card shop / trade machine list 0x252C64: records 0x252D2E-0x252D65
+		{ Id(SHOP_KIND_X), "card_shop.kind.x", 2, 0, kScreenCols - 1, "card shop / trade machine list: column of the ability kind icon" },
+		{ Id(SHOP_NAME_X), "card_shop.name.x", 3, 0, kScreenCols - 1, "card shop / trade machine list: column of the card name" },
+		{ Id(SHOP_NAME_TILES), "card_shop.name.tiles", 8, 1, kMaxShopNameTiles, "card shop / trade machine list: tiles for the card name" },
+		{ Id(SHOP_COUNT_X), "card_shop.count.x", 13, 0, kScreenCols - 5, "card shop / trade machine list: column of \"chosen/owned\" (5 tiles)" },
+		{ Id(SHOP_COPIES_X), "card_shop.copies.x", 16, 0, kScreenCols - 2, "trade machine lists: column of the copies owned (2 tiles)" },
+		// (wave 7) the deck building button bar's cursor: descriptor 0x249CFF (cursor.h)
+		{ Id(DECK_BAR_CURSOR_X), "deck_bar.cursor.x", 2, 0, kScreenCols - 1, "deck building button bar (text 51): cursor column of the first item" },
+		{ Id(DECK_BAR_CURSOR_Y), "deck_bar.cursor.y", 1, 0, kScreenRows - 1, "deck building button bar: cursor row" },
+		{ Id(DECK_BAR_CURSOR_STEP), "deck_bar.cursor.step", 6, 1, 9, "deck building button bar: columns from one item's cursor to the next (3 items)" },
 	};
 	return f;
 }
@@ -58,6 +71,8 @@ bool check_card_fields(const Table &t, std::string *err)
 		return fail("card_view.text.x + card_view.text.cols runs off the screen (20 columns)");
 	if (v(VIEW_TEXT_Y) + v(VIEW_TEXT_ROWS) > kScreenRows)
 		return fail("card_view.text.y + card_view.text.rows runs off the screen (19 rows)");
+	if (v(DECK_BAR_CURSOR_X) + 2 * v(DECK_BAR_CURSOR_STEP) > kScreenCols - 1)
+		return fail("deck_bar.cursor.x + 2 x deck_bar.cursor.step runs off the screen (the third item's cursor)");
 	return true;
 }
 

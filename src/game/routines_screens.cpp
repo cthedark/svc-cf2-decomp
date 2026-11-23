@@ -111,6 +111,10 @@ void run_rows_add(Regs &r, Bus &bus)
 void run_list_page(Regs &r, Bus &bus) { list_page(bus, r); }
 void run_album_page(Regs &r, Bus &bus) { album_page(bus, r); }
 void run_count_step(Regs &r, Bus &bus) { count_step(bus, r); }
+// (wave 7) the card shop / trade machine list and its count steps' shared tail.
+void run_shop_page(Regs &r, Bus &bus) { shop_page(bus, r); }
+void run_shop_blink(Regs &r, Bus &bus) { shop_blink(bus, r, false); }
+void run_shop_blink_redraw(Regs &r, Bus &bus) { shop_blink(bus, r, true); }
 
 // card_screens.h: every register as the ROM routine leaves it.
 void run_hand_list(Regs &r, Bus &bus) { card_screens::hand_list(bus, r); }
@@ -158,6 +162,9 @@ const std::vector<Routine> &screen_routines()
 		{ 0x253445, "list.tab_first", "list", run_tab_first, { .f = kAllFlags }, "card list: first card number of the tab" },
 		{ 0x2533FD, "list.page_number", "list", run_page_number, { .f = kAllFlags }, "card list: the page number at the top right" },
 		{ 0x251F44, "list.count_step", "list", run_count_step, { .f = kAllFlags }, "deck list count mode: LEFT/RIGHT/A, the cursor row blinks (layout card_list.*)" },
+		{ 0x252C64, "list.shop_page", "list", run_shop_page, { .f = kAllFlags }, "card shop / trade machine list: draw a page of 5 rows (layout card_shop.*)" },
+		{ 0x252DE3, "list.shop_blink", "list", run_shop_blink, { .f = kAllFlags }, "shop list count steps' tail: the cursor row blinks (layout card_shop.*)" },
+		{ 0x252DE9, "list.shop_blink_redraw", "list", run_shop_blink_redraw, { .f = kAllFlags }, "shop list count steps' tail, row redrawn now" },
 		{ 0x2195C9, "cards.hand_list", "cards", run_hand_list, { .f = kAllFlags }, "duel hand list: 5 card names (layout hand.*)" },
 		{ 0x24DE7D, "cards.view_ability", "cards", run_view_ability, { .f = kAllFlags }, "card viewer page 1: kind, ability name, ability text (layout card_view.*)" },
 		{ 0x24DFEB, "cards.view_profile", "cards", run_view_profile, { .f = kAllFlags }, "card viewer page 2: heading and profile text (layout card_view.*)" },

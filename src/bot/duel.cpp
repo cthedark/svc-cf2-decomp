@@ -25,7 +25,16 @@ enum : int {
 	RE_ROBOT_PUNCH = 387,   // 300 damage to one character (target)
 	RE_SEIEN = 394,         // gain 500 HP
 	RE_VACANCE = 399,       // one character +300 BP (target)
+	AC_MEGACRUSH = 333,     // 500 damage to every character
+	AC_SERAPHIC = 338,      // KO every character of 500 BP or more
+	AC_MESSATSU = 340,      // KO every character
+	AC_HIME = 375,          // every character's BP becomes 200
+	RE_GPHANTOM = 392,      // KO one character of a united attack (target)
+	RE_CHUNTING = 393,      // KO every attacker of 800 BP or more
 };
+// A field clearer is played when it takes at least this much more (BP + KO bonus)
+// from the opponent's field than from ours.
+constexpr int kClearGain = 700;
 
 // ■ ability effects (card record +0x22 with kind 1; texts 2000 + card): the ones
 // choose_ability plays. All target one opponent character.
@@ -37,6 +46,7 @@ enum : int {
 
 // SP a united attack needs (help text 3109): 5 for two, 10 for three.
 constexpr int kUnitedSp2 = 5;
+constexpr int kUnitedSp3 = 10;
 // Scoring: a KO is worth this much on top of the BP lost; the opponent's possible
 // damage next turn counts this percentage of its value.
 constexpr int kKoValue = 250;
@@ -86,13 +96,14 @@ bool action_card_useful(int card, const GameView &v, const CardTable &cards)
 		return false;
 	switch (card) {
 	case AC_KIAI:
-		return true;
+		// SP piles up unused against strong opponents (12-28 SP, waves 6-7).
+		return v.me.sp < 8;
 	case AC_SHURYUDAN:
 	case AC_KUNIUMI:
 	case AC_ENGOKOUGEKI:
 		return v.opp.hp > 0;
 	case AC_INORI:
-		return v.me.hp <= 1500;
+		return v.me.hp <= 1500 || (v.me.sp >= 12 && v.me.hp <= 2500);
 	case AC_MANEKINEKO:
 		return v.me.hand.size() <= 4 && v.me.deck.size() > 6;
 	case AC_SHOWTIME:
@@ -102,6 +113,66 @@ bool action_card_useful(int card, const GameView &v, const CardTable &cards)
 	case AC_DENKOU:
 		// Attackers stay unfrozen: worth it when we attack with two or more.
 		return choose_attack(v).attackers.size() >= 2;
+	case AC_SERAPHIC:
+	case AC_MEGACRUSH:
+	case AC_MESSATSU:
+	case AC_HIME:
+		// Field clearers: worth it when they take clearly more from the opponent.
+		return field_effect_gain(card, v) >= kClearGain;
+	default:
+		return false;
+	}
+}
+
+int field_effect_gain(int card, const GameView &v)
+{
+	// BP (plus a KO bonus) the effect takes from one side's field.
+	auto loss = [card](const Side &s) {
+		int sum = 0;
+		for (const Slot &sl : s.slots) {
+			if (sl.empty() || sl.bp <= 0)
+				continue;
+			switch (card) {
+			case AC_SERAPHIC:  // KO every character of 500 BP or more
+				if (sl.bp >= 500)
+					sum += sl.bp + kKoValue;
+				break;
+			case AC_MEGACRUSH:  // 500 damage to every character
+				sum += std::min(sl.bp, 500) + (sl.bp <= 500 ? kKoValue : 0);
+				break;
+			case AC_MESSATSU:  // KO every character
+				sum += sl.bp + kKoValue;
+				break;
+			case AC_HIME:  // every character's BP becomes 200
+				sum += sl.bp - 200;
+				break;
+			default:
+				break;
+			}
+		}
+		return sum;
+	};
+	switch (card) {
+	case AC_SERAPHIC:
+	case AC_MEGACRUSH:
+	case AC_MESSATSU:
+	case AC_HIME:
+		return loss(v.opp) - loss(v.me);
+	default:
+		return 0;
+	}
+}
+
+bool reaction_no_target_useful(int card, const GameView &v)
+{
+	switch (card) {
+	case RE_CHUNTING: {
+		// KO every attacker of 800 BP or more.
+		for (const Slot &s : v.opp.slots)
+			if (!s.empty() && s.attacking() && s.bp >= 800)
+				return true;
+		return false;
+	}
 	default:
 		return false;
 	}
@@ -468,6 +539,24 @@ AttackChoice choose_attack(const GameView &v)
 				options.push_back(o);
 			}
 	}
+	// All three united (10 SP; menu 1203 3がったい). The game asks for the leader and the
+	// second member (text 1022); the third is the one left. SP piles up unused against
+	// strong opponents, and three 600-700 BP characters together beat any blocker.
+	if (n == 3 && me.sp >= kUnitedSp3) {
+		for (int i = 0; i < 3; ++i)
+			for (int j = 0; j < 3; ++j) {
+				if (i == j)
+					continue;
+				const int k = 3 - i - j;
+				Option o;
+				o.united = true;
+				int bp = 0;
+				for (int s : { i, j, k })
+					bp += me.slots[size_t(ready[size_t(s)])].bp;
+				o.groups.push_back({ { ready[size_t(i)], ready[size_t(j)], ready[size_t(k)] }, bp, true });
+				options.push_back(o);
+			}
+	}
 
 	for (const Option &o : options) {
 		std::vector<int> assign;
@@ -530,6 +619,27 @@ ReactionPlan plan_reaction(const GameView &v, const CardTable &cards, const std:
 	}
 	if (strongest < 0)
 		return rp;
+	// KO every attacker of 800 BP or more (Cハンティング): the answer to opponent 12's
+	// 1000-1500 BP characters, which none of ours can counter.
+	if (have(RE_CHUNTING) && reaction_no_target_useful(RE_CHUNTING, v)) {
+		rp.card = RE_CHUNTING;
+		return rp;
+	}
+	// KO the strongest member of a united attack (Gファントム).
+	if (have(RE_GPHANTOM)) {
+		int best = -1;
+		for (int i = 0; i < 3; ++i) {
+			const Slot &s = v.opp.slots[size_t(i)];
+			if (!s.empty() && s.attacking() && s.state != SLOT_ATTACKING &&
+			    (best < 0 || s.bp > v.opp.slots[size_t(best)].bp))
+				best = i;
+		}
+		if (best >= 0 && v.opp.slots[size_t(best)].bp >= 500) {
+			rp.card = RE_GPHANTOM;
+			rp.target = 3 + best;
+			return rp;
+		}
+	}
 	const int abp = v.opp.slots[size_t(strongest)].bp;
 	// 300 damage to the attacker (ロボットパンチ) when that KOs it, or when it lets a
 	// counter beat an attacker none of ours beats now (SP piled up unused against
@@ -572,7 +682,7 @@ ReactionPlan plan_reaction(const GameView &v, const CardTable &cards, const std:
 		return rp;
 	}
 	// 500 HP (せいえん) when low.
-	if (have(RE_SEIEN) && me.hp <= 1000) {
+	if (have(RE_SEIEN) && (me.hp <= 1000 || (me.sp >= 12 && me.hp <= 2500))) {
 		rp.card = RE_SEIEN;
 		return rp;
 	}

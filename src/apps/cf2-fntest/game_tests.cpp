@@ -221,6 +221,21 @@ void test_card_layout()
 	// wide card names: 12 tiles fit between the kind icon and the count
 	CHECK(t.set("card_list.name.tiles", 12, nullptr) && t.set("card_list.count.x", 15, nullptr) && t.check(nullptr));
 	CHECK(t.set("card_list.count.x", 14, nullptr) && !t.check(nullptr));
+	// (wave 7) the card shop / trade machine list: ROM values from records 0x252D2E-0x252D65
+	CHECK(get(SHOP_KIND_X) == 2 && get(SHOP_NAME_X) == 3 && get(SHOP_NAME_TILES) == 8 && get(SHOP_COUNT_X) == 13 &&
+	      get(SHOP_COPIES_X) == 16);
+	t.reset();
+	CHECK(t.set("card_shop.name.tiles", 12, nullptr) && !t.check(nullptr));  // 3 + 12 runs into the count at 13
+	CHECK(t.set("card_shop.count.x", 15, nullptr) && t.check(nullptr));      // names 3-14, count 15-19
+	CHECK(t.set("card_shop.copies.x", 14, nullptr) && !t.check(nullptr));    // the copies at 14 overlap the name
+	CHECK(t.set("card_shop.copies.x", 17, nullptr) && t.check(nullptr));
+	CHECK(!t.set("card_shop.name.tiles", 13, nullptr));  // 5 rows x 13 reach the count tiles 0x1A0
+	CHECK(t.set("card_shop.name.x", 4, nullptr) && !t.check(nullptr));      // 4-15 overlaps the count at 15
+	// the deck building button bar's cursor (descriptor 0x249CFF: (16, 8) pixels, step 6)
+	CHECK(get(DECK_BAR_CURSOR_X) == 2 && get(DECK_BAR_CURSOR_Y) == 1 && get(DECK_BAR_CURSOR_STEP) == 6);
+	t.reset();
+	CHECK(t.set("deck_bar.cursor.step", 9, nullptr) && !t.check(nullptr));  // third cursor at 20
+	CHECK(t.set("deck_bar.cursor.x", 1, nullptr) && t.check(nullptr));      // at 19
 }
 
 } // namespace

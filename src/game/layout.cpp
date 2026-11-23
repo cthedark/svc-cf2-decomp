@@ -225,6 +225,13 @@ const std::vector<Constraint> &constraints()
 		    { "card_album.name.x", "card_album.name.tiles", 0 },
 		    { "card_album.count.x", nullptr, kAlbumCountTiles } },
 		  0, "card_album: the number, the name and the count must not overlap (all on scroll plane 2)" },
+		// (wave 7) the card shop / trade machine list: one of the two counts shows
+		{ Constraint::Within, { { "card_shop.name.x", "card_shop.name.tiles", 0 } }, kScreenCols,
+		  "card_shop.name.x + card_shop.name.tiles runs off the screen (20 columns)" },
+		{ Constraint::Disjoint, { { "card_shop.name.x", "card_shop.name.tiles", 0 }, { "card_shop.count.x", nullptr, kCountTiles } }, 0,
+		  "card_shop: the name and the count overlap (both on scroll plane 2)" },
+		{ Constraint::Disjoint, { { "card_shop.name.x", "card_shop.name.tiles", 0 }, { "card_shop.copies.x", nullptr, kAlbumCountTiles } }, 0,
+		  "card_shop: the name and the trade machine's copies count overlap (both on scroll plane 2)" },
 	};
 	return c;
 }

@@ -5,6 +5,7 @@
 
 #include "display.h"
 #include "layout.h"
+#include "layout_cards.h"
 #include "routines.h"
 
 #include <initializer_list>
@@ -370,6 +371,139 @@ void album_page(Bus &bus, Regs &r)
 	          kAlbumCountWidth * kRows, uint16_t(0x0200 | counts), 0x25260A);
 	put_cells(bus, r, 0, uint8_t(layout::get(layout::ALBUM_KIND_X)), top, 1, kRows, 0x2000 | kKindTiles, 0x2525EE);
 	call_routine(FIX_CURSOR, r, bus);
+}
+
+namespace {
+
+// The card shop / trade machine list (0x252C64-0x252D65, wave 7).
+enum : uint32_t {
+	SHOP_SETUP = 0x2529B1,        // E = rows per page: +0x48 = pages - 1, the page kept in range
+	SHOP_COUNT_CELL = 0x2529E7,   // "chosen/owned": 0x510E + card / 0x64F6 + card, 5 tiles at 0x1A0 + 5 * row
+	SHOP_COPIES_CELL = 0x252C2B,  // copies owned (0x64F6 + card), 2 tiles at 0x1A0 + 2 * row
+	CURSOR_CARD = 0x249053,       // WA = the card under the cursor
+};
+// The page's map records (14 bytes each): names, counts, the trade machine's
+// copies count, kinds.
+constexpr uint32_t kShopNameRecord = 0x252D2E, kShopCountRecord = 0x252D3C, kShopCopiesRecord = 0x252D4A,
+                   kShopKindRecord = 0x252D58;
+constexpr uint8_t kShopRows = 5;
+
+// +0x41 = 7 or 8: a trade machine list, which shows copies owned instead of "chosen/owned".
+bool shows_copies(Bus &bus, const Regs &r)
+{
+	const uint8_t mode = bus.read8(r.xiz + 0x41);
+	return mode == 7 || mode == 8;
+}
+
+} // namespace
+
+void shop_page(Bus &bus, Regs &r)
+{
+	bus.charge(300);
+	call_routine(LIST_SETUP_1, r, bus);
+	call_routine(LIST_SETUP_2, r, bus);
+	set_byte0(r.xde, kShopRows);
+	for (uint32_t a : { uint32_t(SHOP_SETUP), uint32_t(LIST_SETUP_4), uint32_t(LIST_SETUP_5) })
+		call_routine(a, r, bus);
+	const uint8_t name_tiles = uint8_t(layout::get(layout::SHOP_NAME_TILES));
+	// blank the cells: names, counts (opaque blank), kind icons (transparent)
+	bc(r, kNameTiles);
+	h(r, uint8_t(name_tiles * kShopRows));
+	fill_tiles(bus, r, 0x40);
+	bc(r, kCountTiles);
+	h(r, kCountWidth * kShopRows);
+	fill_tiles(bus, r, 0x40);
+	wa(r, 0x20);
+	bc(r, kKindTiles);
+	h(r, kShopRows);
+	fill_tiles(bus, r, 0x20);
+	call_routine(ROWS_RESET, r, bus);
+	call_routine(CLEAR_ITEMS, r, bus);
+	r.xix = kOwned;
+	set_byte0(r.xbc, kShopRows);
+	call_routine(SKIP_PAGES, r, bus);  // WA = the first index of the page
+
+	// one row for each owned card, in display order, until 5 rows or the tab ends
+	ListScreen s(bus, r.xiz);
+	bc(r, 0);
+	for (;;) {
+		bus.charge(kIndexCost);
+		r.xix = kDisplayOrder;
+		set_lo16(r.xde, bus.read8(r.xix + int16_t(lo16(r.xwa))));  // DE = the card's offset in the tab
+		set_lo16(r.xix, uint16_t(kOwned + s.first_card + lo16(r.xde)));
+		if (bus.read8(r.xix) != 0) {
+			bus.charge(140);
+			const uint16_t index = lo16(r.xwa);
+			name_cell(bus, r, name_tiles);
+			r.xix = shows_copies(bus, r) ? SHOP_COPIES_CELL : SHOP_COUNT_CELL;
+			call_routine(r.xix, r, bus);
+			for (uint32_t a : { KIND_CELL, ROW_ITEM, ROWS_ADD })
+				call_routine(a, r, bus);
+			wa(r, index);
+			bc(r, uint16_t(lo16(r.xbc) + 1));
+			if (lo16(r.xbc) >= kShopRows)
+				break;
+		}
+		wa(r, uint16_t(lo16(r.xwa) + 1));
+		r.xix = kTabSizes;
+		set_lo16(r.xhl, uint16_t(s.tab * 2));
+		if (lo16(r.xwa) >= bus.read16(r.xix + int16_t(lo16(r.xhl))))
+			break;
+	}
+
+	// the cells on the map, from row 3: names and the count on plane 2, kinds on plane 1
+	constexpr uint8_t top = 3;
+	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::SHOP_NAME_X)), top, name_tiles,
+	          uint8_t(name_tiles * kShopRows), 0x0200 | kNameTiles, kShopNameRecord);
+	if (shows_copies(bus, r))
+		put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::SHOP_COPIES_X)), top, kAlbumCountWidth,
+		          kAlbumCountWidth * kShopRows, 0x0200 | kCountTiles, kShopCopiesRecord);
+	else
+		put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::SHOP_COUNT_X)), top, kCountWidth,
+		          kCountWidth * kShopRows, 0x0200 | kCountTiles, kShopCountRecord);
+	put_cells(bus, r, 0, uint8_t(layout::get(layout::SHOP_KIND_X)), top, 1, kShopRows, 0x2000 | kKindTiles,
+	          kShopKindRecord);
+	call_routine(FIX_CURSOR, r, bus);
+}
+
+void shop_blink(Bus &bus, Regs &r, bool redraw)
+{
+	Ref<uint8_t> blink_timer(bus, r.xiz + 0x0E), blink_off(bus, r.xiz + 0x0F);
+	bus.charge(20);
+	if (redraw || blink_timer == 0) {
+		const uint8_t name_tiles = uint8_t(layout::get(layout::SHOP_NAME_TILES));
+		call_routine(CURSOR_CARD, r, bus);
+		set_lo16(r.xde, uint16_t(lo16(r.xwa) - ListScreen(bus, r.xiz).first_card));
+		bc(r, bus.read8(r.xiz + 0x38));
+		const uint16_t row_bc = lo16(r.xbc), de = lo16(r.xde);
+		if (blink_off == 0) {
+			// (the ROM draws "chosen/owned" here in every mode, also over the
+			// trade machine's copies cells)
+			call_routine(SHOP_COUNT_CELL, r, bus);
+			name_cell(bus, r, name_tiles);
+			call_routine(KIND_CELL, r, bus);
+		} else {
+			bc(r, uint16_t(byte0(row_bc) * kCountWidth + kCountTiles));
+			h(r, kCountWidth);
+			fill_tiles(bus, r, 0x40);
+			set_lo16(r.xde, de);
+			bc(r, uint16_t(byte0(row_bc) * name_tiles + kNameTiles));
+			h(r, name_tiles);
+			fill_tiles(bus, r, 0x40);
+			set_lo16(r.xde, de);
+			bc(r, uint16_t(byte0(row_bc) + kKindTiles));
+			wa(r, 0x20);
+			h(r, 1);
+			fill_tiles(bus, r, 0x20);
+			set_lo16(r.xde, de);
+			bc(r, row_bc);
+		}
+	}
+	blink_timer = uint8_t(blink_timer + 1);
+	if (blink_timer <= 0x10)
+		return;
+	blink_timer = 0;
+	blink_off = uint8_t(blink_off ^ 1);
 }
 
 uint32_t number_text(Bus &bus, uint32_t buf, uint16_t value, uint8_t width, bool big)

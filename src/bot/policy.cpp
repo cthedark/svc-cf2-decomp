@@ -108,7 +108,10 @@ const char *ctx_name(Ctx c)
 class PolicyBot final : public Bot {
 public:
 	// With album=1 the first map visit already builds the deck and tours the album.
-	PolicyBot(const PolicyOptions &o, std::FILE *log) : m_opt(o), m_log(log) { m_deck_pending = o.build_deck && o.album; }
+	PolicyBot(const PolicyOptions &o, std::FILE *log) : m_opt(o), m_log(log)
+	{
+		m_deck_pending = o.build_deck && (o.album || o.build_now);
+	}
 
 	uint8_t next(const Memory &mem, uint64_t frame, uint8_t scripted) override;
 	bool done() const override { return m_done; }
@@ -205,6 +208,10 @@ private:
 	int m_shop_exchanges = 0, m_shop_rights = 0, m_shop_last_item = -1;
 	uint8_t m_trade_last = 0;
 	int m_trades = 0, m_milestone_text = -1;
+	bool m_trade_card_logged = false;
+	int m_trade_result_a = 0;  // A presses on the current trade result
+	int m_tabrow_a = 0;        // A presses on the CHANGER's tab row since the list was last up
+	bool trade_done() const { return m_trades < 0 || m_trades >= std::max(1, m_opt.trades); }
 	uint64_t m_shop_seen_frame = 0, m_trade_seen_frame = 0;
 	void note_milestones(const GameView &v);
 	std::set<int> m_shop_tried;
@@ -893,6 +900,9 @@ void PolicyBot::note_milestones(const GameView &v)
 			milestone_jobs();
 		} else {
 			++m_trades;
+			m_shop_tried.clear();
+			m_trade_card_logged = false;
+			m_trade_result_a = 0;
 			note("trade machine gave a card");
 			milestone_jobs();
 		}
@@ -923,8 +933,18 @@ bool PolicyBot::decide_want_list(const Memory &mem, const GameView &v)
 			for (int r = 0; r < rows; ++r) {
 				const int c = card_at(p, r);
 				all += " " + std::to_string(c);
-				if (c <= 0 || c >= kCardSlots || m_cards[c].kind != CardKind::Character || m_cards[c].rarity > 1)
+				if (c <= 0 || c >= kCardSlots || m_cards[c].kind != CardKind::Character)
 					continue;
+				if (m_cards[c].rarity > 1) {
+					// B/A: three spare copies (owned, not in the planned deck) of that
+					// rarity or higher pay for it.
+					int spare = 0;
+					for (int n = 1; n < kCardSlots; ++n)
+						if (m_cards[n].rarity >= m_cards[c].rarity)
+							spare += std::max(0, m_owned[size_t(n)] - m_want[size_t(n)]);
+					if (!m_opt.shop_any || spare < 3)
+						continue;
+				}
 				if (m_cards[c].bp > best_bp) {
 					best_bp = m_cards[c].bp;
 					m_want_pick = p * 4 + r;
@@ -959,11 +979,16 @@ bool PolicyBot::decide_shop(const GameView &v)
 	const int need = v.trade ? 8 : 3;
 	// The trade machine's result ("カードが出てきました", text 576) is shown with the
 	// CHANGER task still in the chain: A goes on.
-	if (v.trade && v.text_id >= stxt::kTradeCardOut - 1) {
+	// A few presses only: the text pointer can stay on 576 after the CHANGER list
+	// comes back (g71/g73: A every 37 frames for 150,000 frames after the 7th trade).
+	if (v.trade && v.text_id >= stxt::kTradeCardOut - 1 && m_trade_result_a < 4) {
+		++m_trade_result_a;
 		press(BTN_A);
 		return true;
 	}
-	if ((v.trade ? m_trades : m_shop_exchanges) > 0) {
+	if (v.trade)
+		m_tabrow_a = 0;
+	if (v.trade ? trade_done() : m_shop_exchanges > 0) {
 		press(BTN_B);
 		return true;
 	}
@@ -985,6 +1010,14 @@ bool PolicyBot::decide_shop(const GameView &v)
 		// Rows are keyed by the card under the cursor (+0x42): DOWN wraps inside a
 		// page of 8, RIGHT turns the page (as in deck make).
 		const int key = v.shop_card;
+		// Never a card the deck plan uses (the planned deck is rebuilt after a trade).
+		const bool keep = key > 0 && key < kCardSlots && m_want[size_t(key)] > 0;
+		if (!m_shop_tried.count(key) && keep) {
+			m_shop_tried.insert(key);
+			m_trade_last = DOWN;
+			press(DOWN);
+			return true;
+		}
 		if (!m_shop_tried.count(key)) {
 			m_shop_tried.insert(key);
 			m_shop_rights = 0;
@@ -1001,6 +1034,14 @@ bool PolicyBot::decide_shop(const GameView &v)
 		}
 		m_trade_last = m_trade_last == DOWN ? RIGHT : DOWN;
 		press(m_trade_last);
+		return true;
+	}
+	const bool keep = m_opt.shop_any && v.shop_card > 0 && v.shop_card < kCardSlots && m_want[size_t(v.shop_card)] > 0;
+	if (!m_shop_tried.count(v.shop_item) && keep) {
+		m_shop_tried.insert(v.shop_item);
+		logf("shop: keep item %d (card %d, in the deck plan)", v.shop_item, v.shop_card);
+		m_shop_last_item = v.shop_item;
+		press(DOWN);
 		return true;
 	}
 	if (!m_shop_tried.count(v.shop_item)) {
@@ -1167,6 +1208,11 @@ bool PolicyBot::decide_card_menus(const Memory &mem, const GameView &v)
 			if (owned[size_t(n)] && m_cards[n].kind == CardKind::Character && m_cards[n].ability_kind == 1)
 				act += " " + std::to_string(n) + "(" + std::to_string(m_cards[n].bp) + ")";
 		logf("owned with an activated ability:%s", act.c_str());
+		std::string all;
+		for (int n = 1; n < kCardSlots; ++n)
+			if (owned[size_t(n)])
+				all += " " + std::to_string(n) + "x" + std::to_string(owned[size_t(n)]);
+		logf("owned:%s", all.c_str());
 		m_deck_planned = true;
 		m_deck_phase = (out || in) ? 0 : 2;
 		m_deck_tab = 0;
@@ -1398,7 +1444,20 @@ bool PolicyBot::decide_story(const Memory &mem, const GameView &v)
 	// (or given up), B again leaves the trade machine (0x24BAB0); A would go back into
 	// the list. Found by scripted presses after bot_place8 (work/bot5/w/exb).
 	// The same at the rarity prompt that follows (RECYCLE: D x8 / C x4, task at 0x21017E).
-	if ((v.task_at(0x24BA16) || v.task_at(0x21017E)) && m_trades != 0) {
+	// With no D cards left the tab row's A does nothing (h83: A every 50 frames for
+	// 50,000 frames after the 7th trade): after a few, give up trading for this run.
+	if (v.task_at(0x24BA16) && !trade_done()) {
+		if (m_stable < 30)
+			return true;
+		if (m_tabrow_a < 3) {
+			++m_tabrow_a;
+			press(BTN_A);
+			return true;
+		}
+		logf("trade: the CHANGER list stays shut; leaving");
+		m_trades = -1000;
+	}
+	if ((v.task_at(0x24BA16) || v.task_at(0x21017E)) && trade_done()) {
 		if (m_stable >= 10)
 			press(BTN_B);
 		return true;
@@ -1550,7 +1609,7 @@ bool PolicyBot::decide_story(const Memory &mem, const GameView &v)
 	// and the trade machine.
 	if (v.menu_up && (v.text_id == stxt::kKidoShopChoice || v.text_id == stxt::kTradeShopChoice)) {
 		// ショップ / トレードマシン once; after that, B leaves the place.
-		const bool done = v.text_id == stxt::kKidoShopChoice ? m_shop_exchanges != 0 : m_trades != 0;
+		const bool done = v.text_id == stxt::kKidoShopChoice ? m_shop_exchanges != 0 : trade_done();
 		if (done) {
 			if (m_stable >= 10)
 				press(BTN_B);

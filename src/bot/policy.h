@@ -41,6 +41,14 @@ struct PolicyOptions {
 	int free_min = 0;  // with free_up: skip list positions (cursor values) below this
 	// After each deck build, view every owned card in the card album (both pages).
 	bool album = false;
+	// Build the deck at the first town map, before any milestone (needs deck=1).
+	bool build_now = false;
+	// Trade machine: put cards in this many times per run (8 D cards each, never a
+	// card the deck plan uses).
+	int trades = 1;
+	// Kido's want list: also take B/A cards when enough spare cards of that rarity or
+	// higher are owned to pay for them (three each).
+	bool shop_any = false;
 	// Debugging: append work RAM 0x4000-0x6FFF (0x3000 bytes) per frame from
 	// frame dump_from to dump_to into dump_path (the ram.bin layout of --oracle-dump).
 	uint64_t dump_from = 0, dump_to = 0;

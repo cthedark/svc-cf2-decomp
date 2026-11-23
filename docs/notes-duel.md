@@ -520,3 +520,179 @@ scene number 0x4FE6), `dumpfrom/dumpto/dumppath`. Build dirs `work/build-bot6`,
 - The two prompt labels need a probe hook at 0x206178 (tools/l10n owner).
 - A free battle lost is replayed at once; the bot cannot leave it (freemin avoids the
   strongest list positions).
+
+## 2026-11-23 (wave 7): card sources, opponent 12, flag 100
+
+Tools (`work/bot7/`, git-ignored): `cards.py` (card records with names, rarity, BP, SP,
+ability kind), `pools.py` (the card pool master lists), `run.sh` (one bot run from a copy
+of a save), RAM dumps through the bot's `dumpfrom/dumpto/dumppath`, the linear
+disassembly `work/data-dasm/linear.txt`. Build dirs `work/build-bot7`,
+`work/build-bot7-recomp`. Clean tables: `docs/formats.md`, "Collection, card pools, shop
+stock, trade machine (wave 7)".
+
+### Trade machine recipes (text 5094)
+
+- The trade task checks three fixed recipes at 0x210684 after the "put these in?" yes
+  (0x210331), before the random output (0x21149E): two each of さくら (188) and かりん (191)
+  give リセットボタン (379); one each of M.ビッグ (28), クリザリッド (149), バイソン (169),
+  バルログ (170) give せかいせいふく (384); eight オプション (255) give てんちそうぞう (424).
+  The first two read only the first 4 cards put in (rarity C trade, task +0x32 != 0), the
+  third all 8 (rarity D). Each sets its flag (168, 170, 171) and is skipped once the flag
+  is set. Then the cards put in are removed (0x209811 per card) and the output added
+  (0x209777, task +0x3A). Method: disassembly 0x210331-0x21036D, 0x210684-0x210740.
+  Confirmed by code; no recipe was run.
+- Text 5094's names (「つくし」, 「ギース&ベガ」, 「グランドマスター」) are the output cards'
+  profile tags (texts 2879, 2884, 2924: 〈つくし〉 etc.). All three are 10-SP novelty
+  cards (KO your own characters for an extra turn; turn your hand into copies of one AC;
+  take every RE card from the discard pile). They do not help against opponent 12, so the
+  bot does not chase them. Confirmed (card texts 2379, 2384, 2424).
+- Without a recipe the output is random (0x21149E): a rarity bucket from the u16 weights
+  at 0x211919 (D 54%, C 33%, B 8%, A 5%), or 0x211923 when (0x424A) & 1 = 1, then a card
+  of that bucket's pool. The rarity chosen at the prompt only sets how many cards go in
+  (D x8, C x4). Likely (code reading; the A share is the remainder after three
+  compares).
+- Correction to wave 6 ("the duel end sets the flag in the duel task +0x3A, code
+  0x210364"): 0x210364 is this trade code, and 0x209777 adds a card to the collection
+  (0x550E + card, at most 99), not a story flag.
+
+### Card pools, Kido's stock, drops
+
+- Random cards come from per-save pools in RAM (D 0x64D6, C 0x6556, B 0x65D6, A 0x6616,
+  then S), each filled from the ROM's master lists (0x212590... per category and
+  rarity). The strong characters are in B (テリー 1000, サガット 1000, ヒューゴー 1000,
+  キカイオー 1000, ライデン 800...) and A (ギース 1500, ぜろごうき 1500, クラウザー 1200,
+  メカザンギエフ 1200, リュウ 1000, ルシファー 1000, オロチ 1000...); one C character is
+  strong (いおり 1000). `pools.py` (list boundaries partly guessed). Likely.
+- Kido's want list pages are four stocks of 4 cards (0x5ABC + 8 x page): RAM at frame
+  2,990 from zett1.sav: page 0 (D) バイス, ルージュ, クローン; page 1 (C) エッジ, すけっと,
+  つまみぐい; page 2 (B) ビリー 700, はんぞう 600, いれかわり; page 3 (A) ゴウキ 800, めっさつ,
+  ラストリゾート; 0x5ADC (bargain) ちづる, GODルガール 900, タバサ, シンゴウキ 800. Each page is
+  drawn again when its counter (0x5AE4 + page) reaches 5 (0x209B27). Method:
+  `work/bot7/w/dump0.bin`. Confirmed (RAM); the counter's trigger event is not known.
+- But the want list shows only part of it: its task's +0x35 pages of +0x34 rows, 2 x 2 at
+  this point (bot log "want list (2 pages of 2): 83 253 295 417", g72 frame 5,018), so the
+  B and A pages are not offered yet and the bot's new `shopany=1` (take B/A when three
+  spare cards of that rarity pay for it) had nothing to take. What raises the counts was
+  not found. Confirmed (log).
+- Bargain day: with flag 102 set, 0x209B27 sets flag 165 with chance (C + 1)/256 (C = 1,
+  or 3 when 0x42CF = 8 and 0x42D9 = 0) and fills 0x5ADC with きょう (60) or リュウ (161 A
+  1000) or ちづる (75), then two random C/B cards (0x209BF8); text 578 then sells any of
+  them for three C-or-better cards. Flag 102 is not set at zett1.sav. Likely (code).
+- Free battle wins are counted per opponent (0x42F0 + n); at 20 or 30 wins (table
+  0x209A14) flag 172 + n is set and an S card is given (table 0x208D20: あかり(T) for
+  Haruna, テリー(T), ナコルル(S)...), all 300-700 BP. Likely (code 0x208C84-0x208CD6).
+- The drop weights at 0x211937 (D 54%, C 33%, B 8%, A 3%, S 2%) are used by 0x2114D0;
+  that it is the free battle CARD GET is a guess (its caller 0x23EA1F is in the duel
+  result code; not traced to the CARD GET screen). No dependence on the opponent was found.
+
+### Flag 100 (support hints)
+
+- The story's set-flag opcode is 05 (handler 0x20D66C, story opcode table 0x20D50B: u16
+  offsets from the table), operand u16: flag number, bit 15 the value. `05 64 80` occurs
+  once, at 0x288E7B, in the script at 0x288E60: Zett's text 5080 (「援護」は全部つけられた
+  か?), opcode 47 64 (a jump on the support completion, most likely 100%) to 5081 + flag
+  104 or 5082, then 5083 and **flag 100 set**. Method: ROM search for every `05 64 80` /
+  `06 64 80`. Confirmed (bytes).
+- Who runs it: the club room script at 0x288DA3 (pointed to from 0x287274) does `06 37
+  00 0D 00` (jump when flag 55 is clear: the handler 0x20D68C jumps when the flag equals
+  the operand's bit 15), then `06 64 80 08 00` (jump when flag 100 is set), else `48 60 8E
+  28 00` (run 0x288E60). So the talk, and flag 100, need **flag 55**. Confirmed (bytes,
+  handler).
+- Flag 55 is set only at 0x23C551, in the task 0x23C510 that scene 32 starts (scene start
+  table 0x204B5D entry 32 = 0x204C68). That task also sets flags 220-238 and puts the
+  player on the town map. No story script sets it (`05 37 80` does not occur). It is most
+  likely the state after the ending (the story cleared). Likely.
+- So support hints need the whole story finished. The bot's `hints=1` rule stays as
+  written in wave 6 (unverified card list); not reachable in this wave.
+
+### Bot changes (wave 7)
+
+- `trades=N` (default 1): the trade machine N times per visit, 8 D cards each, never a
+  card the deck plan uses; `m_shop_tried` is cleared after each card out. Two stalls fixed:
+  the text pointer can stay on 576 after the CHANGER list comes back (g71/g73: A every 37
+  frames for 150,000 frames), so the result gets at most 4 A presses; and with no D cards
+  left the CHANGER's tab row (0x24BA16) ignores A (h83: 50,000 frames), so after 3 A
+  presses there the bot gives up trading for the run. Confirmed (runs, `--bot watch:brief`
+  replay of h83 frames 21,000-21,400: card viewer 0x24DB43 after the 7th card, then the
+  rarity prompt and the tab row with text 200).
+- `buildnow=1`: build the deck at the first town map. Deck make now also logs every owned
+  card (`owned: NxC ...`); `work/bot7/owned_diff.py` lists the cards gained between builds.
+  At zett1.sav: 226 cards, among them one Cハンティング (393), one ダブルKO (337), two とっこう.
+  The deck make accepts at most 3 copies of a card ("card 387 stays at 3 (want 4)").
+- `shopany=1`: Kido's want list may take a B/A character when three spare cards (owned,
+  not in the plan) of that rarity or better pay for it, and the give list then skips cards
+  the deck plan uses. Not exercised (only the D and C pages are offered, above).
+- New cards played (duel.cpp, unit tests in `bot_reaction`, `bot_duel_plan`): Cハンティング
+  (393, RE: KO every attacker of 800+ BP) whenever such an attacker comes, before any other
+  reaction; Gファントム (392, RE) on the strongest united attacker of 500+ BP; the field
+  clearers セラフィックW (338), メガクラッシュ (333), めっさつ (340), ヒメのわがまま (375) when they
+  take at least 700 (BP plus 250 per KO) more from the opponent's field than from ours.
+  `plan_deck` values them (393 at 850, just under くにうみのホコ).
+- SP piles up (20-29 SP for most of the opponent-12 duels, g72): いのり / せいえん are played
+  at HP <= 2500 once SP >= 12; きあいだ! only below 8 SP and ranked low in the deck;
+  **united attacks of all three** (10 SP, menu 1203 item 2) are now among the attack
+  options. The game asks for the leader (0x4B9A) and the second (text 1022, 0x4B9C) and
+  takes the third itself: k102 frame 55,628 (free battle) attack-select 0, 3がったい,
+  attack-select 1, yes, and the free battle was won at 56,993. Confirmed (log); the third
+  member being implied is likely (no third prompt was logged).
+
+### Runs and results (wave 7)
+
+Runs from zett1.sav (`work/bot7/w/`): g71-g75 (`grind=6,freeup=1,trades=20,shopany=1`, the
+first build), h81-h86 (`grind=8` or 10, h83/h84 `freeup=1`, the build with the trade-result
+fix and the new cards), k101-k104 from trade7_1.sav (the build with three-member united
+attacks), eval `work/bot7/ev1` (6 seeds). Counted from the logs:
+
+- Trades: every run from zett1.sav made seven trades at its first visit to place 7
+  (56 D cards), then ran out of D cards. Cards out included **ギース** (19, A 1500; g72) and
+  **ぜろごうき** (235, A 1500; h81); the rest were D/C/B cards (`owned_diff.py`). Confirmed.
+- Opponent 12: **2 won of 46** (h81 at 632,486: 12 turns, HP 3000 to 0, after 4 losses and
+  about 24 free battle wins; h82 at 661,881: 10 turns, HP 2200 to 0). The other 44 losses
+  ended with the opponent at 400-3,900 HP. Free battles: 303 won, 24 lost (Haruna,
+  2000 HP, is quick: 5-29 turns). Confirmed (logs).
+- h81's winning deck (plan at 605,850): テリー 1000, ぜろごうき 1500, ライデン 800, ヤマザキ 800,
+  ほか 600-700 characters; Cハンティング x1, えんごしゃげき, かくせい x2, ロボットパンチ x3, バカンス
+  x3. The opponent's characters came out weak that duel (400-700 BP); the win looks mostly
+  like a good deal. Likely.
+- After the win: CARD GET (5 cards, frame 632,500), a story scene on the ship CP号 (the
+  masked ネオマント?, 633,000), deck rebuilt and saved, then the next story duel against
+  **opponent 16 (ロボマント, 3000 HP each) at place 14 (MUランド)**, set-up 653,900 (frames
+  654,000-660,000 viewed), **lost** after 68 turns at 723,699 (its HP 600 left). h82 lost
+  to the same opponent. `work/bot7/furthest.png` (frames 632,000-660,000 of the
+  `bot_opp12` replay, viewed). Confirmed.
+- `tests/inputs/bot_opp12.txt` is h81's recording cut at 724,000; replayed from a copy of
+  zett1.sav with the bot in report-only mode it reports every duel at the live frame minus
+  0-1 (the win at 632,485) and writes `work/bot/opp12_1.sav` (its last in-game save is the
+  one at 638,766). `tests/inputs/bot_trade7.txt` is g72's recording cut at 24,600 (the seven
+  trades with ギース, deck rebuilt, saved); the replay gives the same trade frames and
+  writes `work/bot/trade7_1.sav`. Confirmed.
+
+### Measurement (wave 7)
+
+- `BUILD=work/build-bot7 OUT=work/bot7/probe tools/l10n/probe_all.sh` (the 18 earlier
+  scripts) plus `cf2-l10n-probe` on bot_trade7 and bot_opp12, then `tools/l10n/export.py
+  --probe` without (before) and with (after) the two new files, `tools/bot/layout_counts.py`.
+  Measured 1,540 -> 1,764 (story 552 -> 660, card names 297 -> 335, card abilities 114 ->
+  139, card text 163 -> 192, card profiles 144 -> 155, battle 149 -> 156, story menus 11 ->
+  13, speaker names 23 -> 25, system 41 -> 43); kind default 1,997 -> 1,773; never drawn
+  345 -> 345 (321 support hints, 24 debug labels). bot_trade7 alone gave 20 of the 224.
+  `work/bot7/exp_before/ja.json`, `work/bot7/exp_after/ja.json`. Confirmed.
+- Coverage (`tools/coverage_diff.py`, the wave-6 set `work/bot6/cov_before` +
+  `work/bot6/cov_new`, then plus bot_trade7 and bot_opp12): functions 1,963 -> 2,040 of
+  3,589 (54.7% -> 56.8%), decoded instruction bytes 142,140 -> 148,463 of 286,688 (49.6% ->
+  51.8%). `config/runtime_functions.txt` 739 -> 791 entries (all 739 kept). Confirmed.
+- `cf2-verify --save` (new, read only): bot_zett from place14_1.sav LOCKSTEP OK 44,700
+  frames; bot_trade7 from zett1.sav LOCKSTEP OK 24,600 frames; **bot_opp12 from zett1.sav LOCKSTEP OK
+  724,000 frames** (99.54% of instructions native); story_duel (no save) LOCKSTEP
+  OK 47,400 frames. Confirmed.
+
+### Open issues (wave 7)
+
+- Opponent 16 (ロボマント, MUランド) is the next wall (lost by h81 and h82).
+- Opponent 12 is still won only about 1 in 20; the win came with A cards from the trade
+  machine. More D cards (free battles) mean more trades; the bot trades only at its first
+  place-7 visit per run.
+- Support hints need flag 55 (most likely the story cleared), so not reachable soon.
+- Kido's want list offers 2 x 2 cards here; what opens the B/A pages is not known.
+- ダブルKO, とっこう, ちゅうかだん (two targets or a hand choice) and the ■ abilities without
+  a target (まい: discard the hand, draw one more) are still not played.

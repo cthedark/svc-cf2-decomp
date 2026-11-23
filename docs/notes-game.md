@@ -1631,3 +1631,182 @@ workers' verifications shared the machine):
 The remaining 18 (hand 5 rows, viewer, sort, pages, tabs, layout checks) had
 not finished; their results are in `work/cards/mut1.log` when the
 run ends.
+
+## 2026-11-23 (wave 7: layouts worker)
+
+Goal: the layouts still fixed in ROM code become pack-controllable layout fields
+(ROM value as default). Build dirs `work/build-lay7` (ROM-less: cf2-fntest, unit
+tests) and `work/build-lay7-recomp` (CF2_ROM: cf2-gamecheck, cf2-verify,
+cf2-gfx-shot); logs under `work/lay7/`, screenshots under
+`work/l10n/shots/wave7/layouts/`. Done: the card shop / trade machine list
+(item 2) and the deck building button bar's cursor (part of item 4). Not done:
+items 1, 3, 5 and the rest of 4 (analysis below, under "Still fixed").
+
+### Which list the shop and the trade machine use (method)
+
+- `ngpc-run --coverage` of the first 40,000 frames of `bot_trade` (from
+  `work/bot/place8b_1.sav`; `work/lay7/bot_trade40k.cov`) and the committed
+  `work/bot/cov/bot_shop.cov`: the card shop (bot_shop frame 92,192, bot_trade
+  11,403) and the trade machine's CHANGER list (bot_trade 15,300-15,800, frames
+  viewed) are both page 0x252C64 (called from 0x24BE72), with the count steps
+  0x252D66 (234 calls from 0x24BAFF) and 0x252E81 (78 calls from 0x24BF7A) whose
+  shared tail is 0x252DE3 / 0x252DE9. The pages 0x2526F3, 0x252856, 0x252B85,
+  0x252F27 and the step 0x252799 are reached by neither (no T record).
+  Confidence: confirmed for these two scripts.
+- The list pages of the card screens (calls of 0x253445 and 0x25347A at the
+  start, `work/lay7/d_list.txt`): 0x251E76 deck list, 0x25253F album (both
+  readable since wave 5/6), 0x2526F3 (8 rows, the deck list's map records
+  0x251F1A-0x251F43, count cell 0x2529E7, count step 0x252799 with a 6-card room
+  check 0x252A7D), 0x252856 (6 rows, records 0x2528F5/0x252903/0x252911),
+  0x252B85 (8 rows, records 0x251F28/0x252618/0x251F1A), 0x252C64 (shop, 5 rows),
+  0x252F27. Which screens the unreached ones belong to: not found (guess: the
+  other trade machine modes).
+
+### Routines (all register-exact with the ROM's layout)
+
+| Routine | Address | What it does (from the disassembly) |
+|---|---|---|
+| list.shop_page | 0x252C64 | `screens::shop_page`: 0x253445, 0x25347A, E = 5 -> 0x2529B1 (page count / clamp), 0x253323 (page arrows), 0x2533FD (page number); blanks the names (0x160, 5 x n tiles, glyph 0x40), the counts (0x1A0, 25 tiles) and the kinds (0x1E0, 5, transparent 0x20); rows reset 0x2533CA, 0x253399, 0x252286 (C = 5: the page's first index); then for each owned card of the tab in display order (0x66EC; owned 0x64F6 + card), until 5 rows: name 0x2522AD, the count cell by +0x41 (7 or 8: 0x252C2B copies owned, 2 tiles at 0x1A0 + 2 * row; else 0x2529E7 "chosen (0x510E) / owned", 5 tiles at 0x1A0 + 5 * row), kind 0x252326, 0x2533B3, 0x2533D4; then the map: records 0x252D2E (names, (3, 3), plane 2), 0x252D3C or 0x252D4A (count (13, 3) / copies (16, 3)), 0x252D58 (kinds (2, 3), plane 1), and 0x2533DD |
+| list.shop_blink | 0x252DE3 | the tail both shop count steps jump to: when the timer +0x0E is 0, redraw the cursor's row (from 0x252DE9); then +0x0E += 1, above 0x10 -> 0 and +0x0F ^= 1 |
+| list.shop_blink_redraw | 0x252DE9 | the row of the card under the cursor (0x249053 - first card; row = +0x38): drawn while +0x0F = 0 (0x2529E7 in every mode, 0x2522AD, 0x252326), blank while 1 (0x25200A / 0x25201C / 0x25202E: 5, 8, 1 tiles); then the timer as above |
+| cursor.setup | 0x250343 | `cursor::setup`: copies the 8-byte descriptor at XIX into the cursor task record XIY: +0/+1 -> +0x52/+0x53 (cols, rows), +2/+3 -> +0x56/+0x57 (item 0's position in pixels), +4/+5 -> +0x54/+0x55 (step in tiles), +6 -> +0x58, +7 -> +0x0E; XIX + 8, WA pushed/popped. The deck building button bar's descriptor 0x249CFF (3 x 1 from (16, 8), step 6, set up at 0x249370 after the bar's text 0x33 and record 0x249CF1) takes its position and step from the layout |
+
+- The two blink entries are inner labels of the steps, so they are in
+  `src/game/hooks.txt` (the override check is emitted there). Every jump to
+  0x252DE9 in 0x252D66 first clears +0x0E (0x252DBC, 0x252DCF, 0x252DD9), so
+  "redraw now" and "timer is 0" are the same there (the "forced redraw ignored"
+  mutation is equivalent; 0x252E81's jump at 0x252EEC was not read; likely the
+  same).
+- ROM quirk (kept): the blink redraw draws "chosen/owned" (0x2529E7, 5 tiles at
+  0x1A0 + 5 * row) also in the trade machine modes 7/8, whose page shows the
+  2-tile copies count from the same tiles. Not seen on screen (no script reaches
+  modes 7/8: the CHANGER list in bot_trade shows "0/ 2" counts, frames viewed).
+- Other descriptors 0x250343 copies (method: dumping the bytes): 0x247FA8
+  glossary 2 x 7 from (24, 32), step 7 x 2 (set up at 0x247E29); 0x247996 name
+  entry grid 17 x 4 from (8, 40), step 1 x 2; 0x2479A0 its page line 3 x 1 from
+  (8, 96), step 6. They keep the ROM's bytes (see "Still fixed").
+
+### Layout fields added (`layout_cards.*`, constraints in `layout.cpp`)
+
+| Key | ROM | Range | ROM source |
+|---|---|---|---|
+| `card_shop.kind.x` | 2 | 0-19 | record 0x252D58 |
+| `card_shop.name.x` | 3 | 0-19 | record 0x252D2E |
+| `card_shop.name.tiles` | 8 | 1-12 | 0x2522AD (H = 8), fill 0x252C78 (H = 0x28); 5 rows x 12 = 60 of the 64 tiles 0x160-0x19F below the counts, so the counts never move |
+| `card_shop.count.x` | 13 | 0-15 | record 0x252D3C |
+| `card_shop.copies.x` | 16 | 0-18 | record 0x252D4A |
+| `deck_bar.cursor.x` / `.y` | 2 / 1 | 0-19 / 0-18 | descriptor 0x249CFF +2/+3 (pixels / 8) |
+| `deck_bar.cursor.step` | 6 | 1-9 | descriptor 0x249CFF +4 |
+
+Constraints as data (so `check.py` checks them from the schema): the shop name
+within 20 columns and disjoint from the count and from the copies count (all
+plane 2). In code only (`check_card_fields`): `deck_bar.cursor.x + 2 * step <= 19`.
+`tools/l10n/layout_schema.json` regenerated (`cf2-menu-tests --write-schema`);
+check.py refuses `card_shop.name.tiles = 12` with the count at 13 ("the name and
+the count overlap"), tried on `work/l10n/stress-cards-badshop.json`. Unit test:
+`test_card_layout` (cf2-game-tests, 133 checks).
+
+### Screens (frames viewed)
+
+- `trade_list_ja_stress_wide12.png`: bot_trade frame 15,400 (the CHANGER list):
+  no pack; stress-cards pack (names cut at 8 tiles: "[lappb häøfku 다"); the
+  same with `layout_shop2.json` (12 name tiles, count 15, copies 17): every name
+  whole ("[lappb häøfku 다라마]", "[öyäø is 다라마 kts]"), counts "0/ 2" at column 15,
+  cursor arrow at column 2 clear of the names. Same frames as the run without
+  the layout (the layout keeps the game's timing).
+- `shop_x2_ja_stress_wide.png`: frames 11,400 (shop) and 15,400 with
+  `layout_shop.json` (name x 2, kind x 1): names longer, but the cursor arrow
+  (fixed at column 2) covers a name's first tile (frame 15,400 row 2): hence the
+  docs/l10n.md advice to keep the name at 3 or more.
+- `deck_bar_rom_vs_step5.png`: `work/lay7/cards_bar.txt` (cards_screens'
+  steps to the button bar, then RIGHT, RIGHT; not committed), text 51 =
+  `{col:0}Okay{col:5}Quit{col:10}Undo`: with the ROM's step 6 the cursor lands
+  on "Quit"'s Q and "Undo"'s o (top); with `deck_bar.cursor.step` 5 it stands
+  one column left of each word (bottom). Frames 4,300 / 4,420 / 4,495.
+- Seen in the same frames: the right page arrow sits at column 19 of the first
+  row, next to a count at 15-19.
+
+### Verification (wave 7)
+
+| Check | Result |
+|---|---|
+| cf2-fntest `--routines list` bot_shop (100,060 frames) | all entries match: shop_page 1, shop_blink 120, shop_blink_redraw 11 |
+| cf2-fntest `--routines list` bot_trade, first 20,000 frames | all entries match: shop_page 2, shop_blink 288, shop_blink_redraw 26 |
+| cf2-fntest `--routines cursor` (cursor,list for deck_save/cards_screens) | all entries match: cursor.setup deck_save 26, cards_screens 16, glossary_options 70, name_entry_deck 9, name_entry_rom 3, reload 10; list.page 8 / 3, count_step 84 / 364 (deck_save / cards_screens); story_duel 7, bot_trade (first 20,000 frames) 241 |
+| cf2-gamecheck `--game all --poison`, no pack | same game, 0 differing ticks, busy VBlanks equal, save flash the same (final build, `work/lay7/v3`): story_duel 47,353, deck_save 51,027, reload 3,259, cards_screens 7,429, glossary_options 10,286, name_entry_deck 3,855, name_entry_rom 2,390; bot_shop 100,053 (first build, `work/lay7/v1`) |
+| cf2-gamecheck bot_trade first 20,000 frames | 1 differing tick (19,327: RAM 0x6F82 0 vs 1); the same single difference with the three new routines left out (`--game` = every routine but list.shop_*, `work/lay7/v1/gc_bot_trade20k_base.log`), so not from this work; shop_page 2, shop_blink 288, redraw 18 game-level calls |
+| cf2-verify story_duel, no overrides | LOCKSTEP OK, 47,400 frames |
+| ctest | 46/46 work/build-lay7, 46/46 work/build-lay7-recomp |
+
+- bot_shop's game-level run has 0 calls of the shop routines: cf2-gamecheck pins
+  six reads, the bot's duels go differently and its presses stop reaching the
+  shop. The game-level check of the shop is bot_trade's.
+- Per-routine numbers (cf2-fntest): list.shop_page ROM 40,045 / 36,221
+  states per entry (bot_shop / bot_trade), charged 37,452 / 36,812;
+  list.shop_blink 139.3 / 96.3 vs 112.6 / 76.7; list.shop_blink_redraw 2,793 /
+  3,005 vs 2,412 / 2,616; cursor.setup 66 vs 66 (after setting the charge from
+  the first run's 84).
+
+### Mutation check (wave 7)
+
+`tools/game/mutate.py --muts tools/game/mutations_lay7.txt` (MUT_TREE
+`work/lay7/mut/tree`, MUT_BUILD `work/build-lay7-mut`; mutate.py now runs a bot
+script from its `# save:` header and takes `SCRIPT@N` for the first N frames).
+Results: `work/lay7/mut1.log`, `mut2.log`.
+
+| Mutation | Result |
+|---|---|
+| shop: rows per page for set-up, 5 rows, count tiles cleared, kind map entry, blink count cell, blink phase | caught (bot_trade@12000) |
+| shop: forced redraw ignored | missed: equivalent (above) |
+| shop: blink blank count stride | missed on bot_trade@12000 (the blank phase came only with the cursor on row 0, where the stride does not matter); caught on bot_trade@17000 (the CHANGER list, cursor on row 1) |
+| cursor: deck bar step | caught (cards_screens) |
+| cursor: step y, XIX past the descriptor | caught (glossary_options) |
+
+Total: 11 run, 10 caught, 1 equivalent (no unexplained miss).
+
+### Still fixed (not done in this wave)
+
+1. Card data panel 0x24256B-0x2429A0 (about 260 instructions, 3 paths: a
+   character card, the duel's stats record at QIX (0x242819), AC/RE
+   (0x242768); 10 callers with panel tiles IX = 0x60, 0x100, 0x1D0, 0x128,
+   0x190, 0xF0). Its name is 7 tiles (0x24261D H = 7) in row 0 of a 7 x 3
+   block (21 tiles from IX, cleared at 0x24258D) put at (x + 1, y + 8) by
+   0x200A31 (BC = 0x0307); rows 1-2 hold the kind icon (IX + 7), the BP label
+   and digits (IX + 8..13) and SP (IX + 14..20). A wider name needs tiles past
+   IX + 20 (the gap to the picture tiles IY is 3 tiles for the callers with IX
+   = 0x1D0) and map cells beside the 7-column block under the picture: neither
+   checked. Not rewritten.
+2. Duel hand list box: the names (3-10) already reach the card picture at
+   column 11 (frames of wave 6), so the box cannot widen on that screen;
+   `hand.*` keeps its limits.
+3. `card_list.top` and the cursor bar / sort label rows: the list cursor rows
+   come from the generic cursor task 0x250E7E and the sort label from the ROM
+   tail 0x2534AF; not rewritten.
+4. The generic cursor movement (0x250636, 0x251064-0x25110F) is still ROM, so
+   the name entry grid stays 4 x 17 and names.* is unchanged. The glossary
+   (0x247FA8) and the text 41/44 cursors are not fields: their text columns are
+   the `column_lists()` the loader (l10n.cpp, not owned here) splits the
+   translation into, and a cursor field without them would misplace the text.
+5. Page arrows 0x253323 / 0x25335A only draw the arrow pictures (0x206B30 with
+   WA = 0x0601 / 0x0101) into tiles 0xF0 / 0xF1, or blank them; where those
+   tiles show is set by the screen's map, not here, so there is no position to
+   make a field of. Tab switching (step 0x24910A): not read.
+6. The pages 0x2526F3, 0x252856, 0x252B85, 0x252F27 and the step 0x252799
+   (unreached by every script) keep the 8-tile names.
+
+### Edits to shared files (wave 7, layouts)
+
+- `src/game/routines.h` (one declaration `cursor_routines()`),
+  `src/game/routines.cpp` (`&cursor_routines()` in `all_routines()`).
+- `src/recomp/recomp.cmake`: one `target_sources` line for `cursor.cpp`,
+  `routines_cursor.cpp`.
+- `src/game/hooks.txt`: 252DE3, 252DE9.
+- `src/apps/cf2-fntest/game_tests.cpp`: shop field checks in `test_card_layout`.
+- Not edited: `CMakeLists.txt`, `src/apps/cf2-fntest/main.cpp`.
+- Owned files changed: `src/game/screens.{h,cpp}`, `routines_screens.cpp`,
+  `layout.cpp`, `layout_cards.{h,cpp}`, `tools/game/mutate.py` (bot saves,
+  `SCRIPT@N`), `tools/l10n/layout_schema.json` (regenerated), docs/l10n.md
+  (Layout); new: `src/game/cursor.{h,cpp}`, `routines_cursor.cpp`,
+  `tools/game/mutations_lay7.txt`.
+- The builds and checks above ran on the shared working tree, which also held
+  the other wave 7 workers' uncommitted edits (bot, done test) at the time.

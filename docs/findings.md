@@ -183,3 +183,33 @@ A dated evidence log. Every entry names the method used and a confidence level
     ~74 of 74. Support hints are shown in the club room only when story flag 100 is set
     (menu 5035), which no run reached. The debug menu (24 labels) is very likely
     unreachable by input. Measured string room 1,539; never drawn still 347.
+
+## 2026-11-23
+
+- Wave 7 (phase 6a finish). Parent re-check: ctest 46/46 with and without ROM; LOCKSTEP OK
+  story_duel 47,400 frames; with every readable routine on, poisoned, no pack: story_duel
+  47,353 ticks, reload 3,259, cards_screens 7,429, 0 differing.
+  - `cf2-gamecheck` on the first 20,000 frames of `bot_trade` (from `place8b_1.sav`) reports
+    1 differing tick (19,327: RAM 0x6F82, the BIOS joypad copy). It appears with all routines,
+    with only the text routines, and with only an unreached routine (`card.rarity`), so it is
+    not from the readable code. The script releases "up" at frame 19,343, between tick
+    19,327's release and its idle VBlank; B is fed the pad by tick, so its raw pad copy can
+    lag A's by a frame. No other byte differs then or later. Method: three gamecheck runs and
+    the script lines. Confidence: likely (tool artifact; the tool could skip 0x6F82-0x6F83).
+  - Layouts (`docs/notes-game.md`, `docs/l10n.md`): the shop / trade machine list 0x252C64
+    is readable with fields `card_shop.*` (names up to 12 tiles); cursor set-up 0x250343 is
+    readable and the deck button bar cursor is a layout field. Still ROM-fixed: card data
+    panel name (0x24256B), hand list box, card list top row, glossary/41/44 cursor columns,
+    generic cursor movement (name grid 4x17), shop cursor arrow column.
+  - Done test (`docs/done-test.md`): synthetic picture pack over all 55 Japanese/mixed items,
+    leftover-Japanese detector `cf2-l10n-leftover` (tile hashes of the ROM font's kana/kanji
+    and picture items, on the rendered frame). No pack text was left Japanese in 24 sync,
+    15 stress and 2 bot runs. Remaining Japanese: town map signs not in the inventory
+    (background 16 never surveyed), the ROM glyph ー drawn by the deck list itself, kana names
+    from old saves (by design), 2-9 frames of pictures while they load, unreached screens.
+  - Bot (`docs/notes-duel.md`, `docs/formats.md`): trade machine recipes are three hardcoded
+    one-time checks at 0x210684; random outputs come from per-save card pools in RAM.
+    Opponent 12 beaten (`bot_opp12`, frame 632,486; about 1 in 20 tries); next wall is
+    opponent 16 (ロボマント). Support hints need flag 100, set in Zett's club-room talk, which
+    runs only with flag 55, most likely post-ending. Measured string room 1,764 (was 1,540).
+    `cf2-verify --save` added; `bot_opp12` in lockstep for 724,000 frames.

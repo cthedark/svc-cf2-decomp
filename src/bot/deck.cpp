@@ -12,8 +12,14 @@ namespace {
 struct Known { int card, value; };
 constexpr Known kKnownCards[] = {
 	{ 334, 900 },  // くにうみのホコ: 500 damage to the opponent
+	{ 393, 850 },  // Cハンティング (RE): KO every attacker of 800 BP or more
+	{ 338, 650 },  // セラフィックW: KO every character of 500 BP or more
+	{ 340, 600 },  // めっさつ: KO every character
+	{ 333, 550 },  // メガクラッシュ: 500 damage to every character
+	{ 392, 500 },  // Gファントム (RE): KO a united attacker
+	{ 375, 450 },  // ヒメのわがまま: every character's BP becomes 200
 	{ 332, 700 },  // しゅりゅうだん: 300 damage to the opponent
-	{ 344, 650 },  // きあいだ!: 5 SP
+	{ 344, 150 },  // きあいだ!: 5 SP (SP piles up unused anyway)
 	{ 329, 600 },  // えんごしゃげき: 300 damage to a character
 	{ 387, 600 },  // ロボットパンチ (RE): 300 damage to an attacker
 	{ 350, 550 },  // かくせい: +300 BP

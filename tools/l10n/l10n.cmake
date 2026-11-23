@@ -34,4 +34,7 @@ endif()
 if(CF2_ROM)
   add_executable(cf2-l10n-shot tools/l10n/shot/main.cpp)
   target_link_libraries(cf2-l10n-shot PRIVATE ngpc cf2_gen cf2_rt)
+  # done-test worker: leftover-Japanese detector (docs/done-test.md); cf2gfx is defined in gfx.cmake
+  add_executable(cf2-l10n-leftover tools/l10n/leftover/main.cpp)
+  target_link_libraries(cf2-l10n-leftover PRIVATE cf2gfx cf2bot ngpc cf2_gen cf2_rt)
 endif()
