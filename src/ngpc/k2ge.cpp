@@ -144,6 +144,8 @@ void K2GE::draw_sprites(int line, int priority, uint16_t *out) const
 
 void K2GE::render_line(int line, uint16_t *out) const
 {
+	if (render_hook)
+		render_hook->before_line(line, *this);
 	const int wx = vram[0x002], wy = vram[0x003], ww = vram[0x004], wh = vram[0x005];
 	const uint16_t window = palette_color(uint16_t(0x3f0 + (vram[0x012] & 7) * 2));
 

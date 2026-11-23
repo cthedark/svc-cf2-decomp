@@ -12,6 +12,7 @@
 // lockstep with the interpreter; cf2-fntest and cf2-gamecheck verify it.
 #include "override.h"
 
+#include "game/layout.h"
 #include "game/routines.h"
 
 #include <algorithm>
@@ -138,17 +139,17 @@ int run_game_routine(Cpu &c, const void *data)
 	CpuBus bus(c, b.routine->addr);
 	b.routine->run(regs, bus);
 	if (b.poison) {
-		const cf2::game::RegMask &m = b.routine->unused, &d = b.routine->dead_store;
+		const cf2::game::RegMask &m = b.routine->unused;
 		auto mix = [&](uint32_t &v, uint32_t mask) { v = (v & ~mask) | (next_random(*b.rng) & mask); };
 		const PoisonRegs &p = g_poison_regs;
-		mix(regs.xwa, p.xwa ? m.xwa & ~d.xwa : 0);
-		mix(regs.xbc, p.xbc ? m.xbc & ~d.xbc : 0);
-		mix(regs.xde, p.xde ? m.xde & ~d.xde : 0);
-		mix(regs.xhl, p.xhl ? m.xhl & ~d.xhl : 0);
-		mix(regs.xix, p.xix ? m.xix & ~d.xix : 0);
-		mix(regs.xiy, p.xiy ? m.xiy & ~d.xiy : 0);
-		mix(regs.xiz, p.xiz ? m.xiz & ~d.xiz : 0);
-		const uint8_t f = p.f ? uint8_t(m.f & ~d.f) : 0;
+		mix(regs.xwa, p.xwa ? m.xwa : 0);
+		mix(regs.xbc, p.xbc ? m.xbc : 0);
+		mix(regs.xde, p.xde ? m.xde : 0);
+		mix(regs.xhl, p.xhl ? m.xhl : 0);
+		mix(regs.xix, p.xix ? m.xix : 0);
+		mix(regs.xiy, p.xiy ? m.xiy : 0);
+		mix(regs.xiz, p.xiz ? m.xiz : 0);
+		const uint8_t f = p.f ? m.f : 0;
 		regs.f = uint8_t((regs.f & ~f) | (next_random(*b.rng) & f));
 	}
 	tlcs900_access<20>::store(c, regs);
@@ -246,6 +247,14 @@ bool use_game_code(Runtime &rt, const std::string &list, bool poison, std::strin
 
 bool use_game_code_from_env(Runtime &rt, std::string *err)
 {
+	// CF2_LAYOUT=FILE: a layout table for the readable screens (layout.h), for
+	// trying a pack's layout before its loader reads it
+	if (const char *lp = std::getenv("CF2_LAYOUT"); lp && *lp) {
+		static cf2::game::layout::Table table;
+		if (!cf2::game::layout::load_file(lp, table, err))
+			return false;
+		cf2::game::layout::set_active(&table);
+	}
 	const char *list = std::getenv("CF2_GAME");
 	if (!list || !*list)
 		return true;

@@ -151,6 +151,7 @@ void close(Bus &bus);
 
 // --- window set-up ------------------------------------------------------------
 
+// These three leave the registers in `rom.regs()` as the ROM routines do.
 // 0x205596: clears the dialogue variables, sets the defaults and installs the
 // task (START).
 void init(Bus &bus, rom::Calls &rom);
@@ -159,17 +160,15 @@ void init(Bus &bus, rom::Calls &rom);
 void setup_window(Bus &bus, rom::Calls &rom);
 // 0x205504: loads the frame glyph set into tiles 4-9 (4 arrow, 5 cursor, 6-8
 // frame, 9 blank) and clears tile 0.
-void load_frame_glyphs(Bus &bus);
-// 0x2068DF / 0x2068F4: reloads only the arrow (tile 4) / the cursor (tile 5).
-void load_arrow_glyph(Bus &bus);
-void load_cursor_glyph(Bus &bus);
-// 0x206512: the speaker name label in tiles 0x40-0x4F ([left] name [right]).
-void draw_speaker_label(Bus &bus);
+void load_frame_glyphs(Bus &bus, Regs &r);
 
 // --- the task -----------------------------------------------------------------
 
 // Runs the step at `step` (an address in Step) for the task slot `slot`.
-// `rom` runs the ROM systems the box uses (sound, window animation, palettes).
-void run_step(Bus &bus, rom::Calls &rom, uint32_t slot, uint32_t step);
+// `rom` runs the ROM systems the box uses (sound, window animation, palettes)
+// on `r`, the CPU registers at the step's entry. ROM code that runs after a
+// step reads registers it left (docs/notes-game.md, "Registers leak"), so `r`
+// is left exactly as the ROM step leaves it (all but F).
+void run_step(Bus &bus, rom::Calls &rom, Regs &r, uint32_t slot, uint32_t step);
 
 } // namespace cf2::game::dialogue

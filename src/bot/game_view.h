@@ -31,6 +31,7 @@ constexpr uint32_t kFieldCursor = 0x4B9A;   // 0-2 own slots, 3-5 opponent's (of
 constexpr uint32_t kTargetCursorPtr = 0x4C30; // u16 pointer to the card-target cursor record
 constexpr uint32_t kDuelSceneTask = 0x4380; // task record running a duel (second in the chain)
 constexpr uint32_t kShopListPc = 0x24BF53, kShopEditPc = 0x24BF74;
+constexpr uint32_t kTradeListPc = 0x24BAD8, kTradeEditPc = 0x24BAF9;
 constexpr uint32_t kPlayer = 0x4C40;
 constexpr uint32_t kOpponent = 0x4DE0;
 constexpr uint32_t kPlayerSize = 0x1A0;
@@ -75,12 +76,28 @@ struct GameView {
 	uint32_t child_task = 0, child_pc = 0;
 	// Town map: a task in the chain waits at 0x20927C while the map is up.
 	bool town_map = false;
+	// The whole task chain from 0x4000: record address and continuation of each task.
+	// Menus outside the story keep their cursor at task record +0x38 (main menu
+	// 0x4438, card menu 0x43B8; docs/notes-duel.md, wave 5).
+	int chain_n = 0;
+	std::array<uint32_t, 16> chain_task{}, chain_pc{};
+	// The task waiting at continuation pc (0 if none).
+	uint32_t task_at(uint32_t pc) const
+	{
+		for (int i = 0; i < chain_n; ++i)
+			if (chain_pc[size_t(i)] == pc)
+				return chain_task[size_t(i)];
+		return 0;
+	}
+	// The deepest task (last in the chain), which usually has the input.
+	uint32_t last_pc() const { return chain_n ? chain_pc[size_t(chain_n - 1)] : 0; }
 	// Card shop "give" list: the task waiting at 0x24BF53 (list) or 0x24BF74
 	// (editing one card's count); 0 if none. Its record: +0x40 mode (1 list, 2
 	// edit), +0x42 card under the cursor, +0x4F cursor row, +0x52 cards chosen so
 	// far (3 are needed; code 0x24BF91). LEFT/RIGHT change a card's count
 	// (0x252E81: count at 0x510E + card, at most the number owned at 0x64F6 + card).
 	uint32_t shop_task = 0;
+	bool trade = false;  // the trade machine's CHANGER list (0x24BAD8 / 0x24BAF9), same record
 	int shop_mode = 0, shop_item = 0, shop_card = 0, shop_chosen = 0;
 	int map_id = 0, px = 0, py = 0, place_here = 0xFF;
 	uint32_t text_ptr = 0;

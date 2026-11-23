@@ -223,3 +223,191 @@ uncommitted changes. Confidence: confirmed.
    Scripts that reach those screens would fill it in.
 7. `cf2-gamecheck --game all` on story_duel currently differs because of the dialogue
    routines (see Verification). Re-run once the game worker's change is final.
+
+## 2026-11-22 (wave 5: translatable by a pack alone)
+
+Goal (worker_rules.md, wave 5): any language from a pack alone: no glyph budget, fonts as
+pack data, width-aware layout, RAM strings, a pseudo-locale. Build dirs `work/build-text`
+(ROM-free) and `work/build-text-recomp` (CF2_ROM = work/cf2.ngc). Confidence per claim.
+
+### Why the glyph budget existed, and the design that removes it
+
+- The game never allocates tiles per glyph: every draw routine copies each glyph into the
+  *next tile of the area the caller gives* (`dest`, `capacity`, `row_width`;
+  `text_render.cpp`, ROM 0x205FE2). The "1,280 tiles" limit was only the number of
+  two-byte glyph *codes* (03 xx-07 xx) the old loader gave pre-rendered cells. Method:
+  reading `text_render.cpp` / `l10n_tags.cpp` (old). Confirmed.
+- New design ("render glyph runs directly into the tiles the game assigned to an area"):
+  the overlay holds *characters*, each as a two-byte code 03 xx-06 xx whose character is
+  found by the code's overlay address (`Language::char_at`), so the code value carries no
+  limit. The renderer's pack path (`text_render.cpp`) lays a line out with the pack's fonts
+  when it draws it (`l10n_layout.cpp` fit()) and packs the pixels into tiles from `dest`
+  on, writing at most `capacity` tiles. Nothing else in character RAM is touched and no
+  tile is allocated, so there is nothing to recycle when a window closes. Confirmed by the
+  tests and the audit below.
+- Control codes, prompts, choices, menus and inserts keep the ROM path's behaviour; a row
+  break made by the layout is handled exactly like a 0B (`line_break`), so the dialogue box
+  (one row per call, capacity = row width = 18) gets TEXT_FULL_AT_BREAK and goes on with
+  the next word on the next row/page. Confirmed (hooks test; screenshots).
+- ROM byte walkers still see one glyph per two-byte pair (as for 01 xx / 02 xx), and the
+  overlay is still mapped as flash chip 1 after reset. A character code met outside the
+  overlay (a ROM routine copied it) is drawn from the pack font by its value (exact for the
+  first 1,024 characters; `draw_glyph` hook). Likely sufficient: no such copy was seen.
+- An area with `row_width` 0 or wider than the area is treated as one row (text clipped),
+  and a {br} there ends the call (the ROM's 0B loop would never end with row width 0).
+  Confirmed (area test covers row width 0).
+- `cf2-l10n-ramwatch` (new, tools/l10n/ramwatch): reports writes to watched RAM and the
+  registers at given PCs, on the interpreter. Used for the RAM strings below.
+
+### Collision proof (Audit)
+
+`l10n::Audit` (on only in tools) counts every tile the text renderer writes and whether it
+lies inside `[dest, dest + 16 * capacity)` of the call (`count < capacity` at the write).
+`tools/l10n/audit_all.sh` runs all nine tests/inputs scripts (full length, `--pin`, the
+saves of run_cov.sh) three times: Japanese with the readable routines (`--game all`), the
+same-width pseudo-locale and the stress pseudo-locale. Result 2026-11-22
+(`work/l10n/audit.txt`), confirmed:
+
+| script | cells ja / sync / stress | tiles ja / sync / stress | outside the area |
+|---|---|---|---|
+| story_duel | 10,894 / 10,894 / 22,942 | 253 / 253 / 408 | 0 / 0 / 0 |
+| deck_save | 12,312 / 12,311 / 24,234 | 370 / 370 / 408 | 0 / 0 / 0 |
+| capcom_duel | 11,532 / 11,532 / 7,585 | 253 / 253 / 266 | 0 / 0 / 0 |
+| free_battle_win | 14,228 / 14,228 / 19,899 | 214 / 214 / 221 | 0 / 0 / 0 |
+| glossary_options | 12,460 / 12,460 / 13,314 | 297 / 297 / 304 | 0 / 0 / 0 |
+| reload | 978 / 978 / 1,109 | 175 / 175 / 217 | 0 / 0 / 0 |
+| story_duel2 | 11,333 / 11,333 / 18,583 | 225 / 225 / 234 | 0 / 0 / 0 |
+| tutorial | 2,639 / 2,639 / 3,660 | 100 / 100 / 120 | 0 / 0 / 0 |
+| world_map | 252 / 252 / 409 | 55 / 55 / 60 | 0 / 0 / 0 |
+
+- With the same-width pack the set of tiles written is *identical* to the Japanese run's in
+  every script (audit.py: "none" not in the Japanese run). deck_save differs by one cell
+  in total count (12,311 vs 12,312), not in the tile set; not examined (guess: a ROM
+  string where a 1-tile run became "[]" plus an insert boundary).
+- The stress pack writes tiles the Japanese run did not reach (more rows of the same areas:
+  wrapped lines, longer names in their full room), always inside the caller's area
+  (0 outside). The scripts drift under it (different screens at the same frame), as
+  expected.
+- ROM-free: the `area` test draws 400 random pack strings (Latin, CJK, Hangul, Thai marks,
+  wide glyphs, {br}, {g:}, {num}) into random areas (capacity 1-40, row width 0-cap),
+  following `next` for up to 20 calls, with marker tiles on both sides: markers kept,
+  `violations` 0. Confirmed.
+
+### Fonts as pack data
+
+- `.hex8` v2: `CODEPOINT:ADVANCE:ROWS` (8-px rows, as before) or
+  `CODEPOINT:ADVANCE:LEFT:ROWS` (16-px rows); advance 0-16, left -8..8. The old files load
+  unchanged. `font::Chain` is the fallback chain (`"fonts": [...]`); `font::Strip` packs
+  glyphs (one cell kept open behind the pen for combining marks). Confirmed (font test).
+- CF2 Mono 8 under proportional packing gives exactly the old pair cells (two 4-px glyphs
+  per tile, 8-px glyphs one tile when aligned): font test `strip_of("Ab")` equals the old
+  `render_cell`. The sample packs render as before (work/l10n/shots/wave5/samples.png,
+  viewed). Confirmed.
+- `tools/l10n/font.py --mono` reproduces `third_party/cf2mono8/cf2mono8.hex8` byte for byte
+  (cmp). Without `--mono` BDF glyphs keep DWIDTH and bearings: Galmuri7 Latin/Greek ranges
+  give 257 glyphs, 253 left out (accented capitals, 9 rows tall). `--ttf` (Pillow/FreeType)
+  on Galmuri7.ttf at 8 px gives the same 95 ASCII glyphs as its BDF (diff empty); at 9-10 px
+  most do not fit 8 rows. Confirmed.
+- In game: a pack with `"fonts": ["galmuri7p.hex8", cf2mono8]` (Galmuri7 proportional,
+  converted into work/, then CF2 Mono 8) draws proportional Latin with ø/Hangul from the
+  fallback (work/l10n/shots/wave5/proportional.png, viewed; 21 debug labels failed: wider
+  than their fixed 8 tiles). Confirmed.
+
+### Layout rules
+
+`l10n::fit()` / `cf2text.fit()` (docs/l10n.md, "Room and line breaking"). The 24 cases of
+`tools/l10n/testdata/fit_vectors.json` (with `test2.hex8`: proportional, a 10-px glyph,
+a Thai base + advance-0 mark, CJK kinsoku, ZWSP, inserts, {col}, clip mode, a start
+column) pass in C++ (suite `fit`) and Python (`Layout.test_fit_cases`); the break-class
+sets are compared between the two sources by `test_break_classes_match`. The encoding
+cases (`layout_vectors.json`) give the same tiles and character counts in both
+(`encode` suite / `Layout.test_encode_cases`). Confirmed.
+
+`check.py` now lays strings out with fit(): dialogue wraps (no error), one-row areas and
+fixed labels clip (error/warning when cut), multi-row areas error when the rows exceed the
+area. On the packs (2026-11-22): pseudo-sync 0 errors, 7 warnings; pseudo (stress) 90
+errors (49 names/labels cut, 41 areas over their rows), 1,001 warnings; sample-en and
+sample-ko 0/0. The glyph-cell budget is gone; it reports distinct characters instead.
+
+### Strings in RAM (cf2-l10n-ramwatch on deck_save.txt, interpreter)
+
+- **Opponent name 0x42C8**: written by 0x206AF0 inside 0x206ADB, which calls the string
+  lookup 0x2067FF for id 3001 + A (XDE = 0x2F2DD3 = text 3002 "ハルナ" at frame 3,231) and
+  copies at most 7 bytes, then writes 0 to 0x42CE. 0x42C0-0x42CF is also written by
+  0x20A386 (frame 21,995, a load from the save) and cleared by 0x204DBC, so it is saved
+  data. Method: ramwatch `--range 42C8-42C9 --regs-at 206AE7` + `ngpc-run --dasm 206AB0:40`.
+  Confirmed.
+  Handling: `text::string_address` uses `remap_lookup`, which leaves ids 3000-3099 at
+  their ROM address, so the copy (and the save) keeps the game's bytes; every draw of a RAM
+  source goes through `Language::ram_lookup`, which matches the RAM bytes against the ROM
+  bytes of every translated string (and the 7-byte prefix of speaker names) and draws the
+  translation. Confirmed: no 0x42C8 source left in the audit's untranslated list; `ram` test.
+- **0x64D6 (0x64D0 buffer)**: a scratch buffer many routines use. As text: counters and
+  clocks built by the program in ROM digits ("30/424", "0:13", "　　312"), the "No." icon
+  glyphs, and the deck label. **Deck label**: 0x248FD5 copies up to 10 bytes from XIY+2 =
+  RAM 0x56BE (a deck record, "SNK" here) to 0x64D6, appends F4 E6 B6 (デッキ) and 00, and
+  draws it with draw_text from tile 0x103, 13 tiles (HL = 0x0D0D). Method: ramwatch
+  `--regs-at 248FE8` + dasm 248FB0. Confirmed. Handling: `RamFormat` "ram.248FD5" (suffix
+  F4 E6 B6), translated with `{part}` (`SNK[cäøc]` in the sync shots, viewed). Counters
+  and clocks stay in the game's digits (not Japanese).
+- **0x6516 (0x6510)**: the player's name copied by 0x24779A (name entry, frame 681) and
+  drawn by 0x250872/0x25097F (cap 10). Player-typed: not translated.
+- **0x42C0** (player name): typed on the name entry grid (0x2477E5 writes it). Left as is;
+  drawn translated only if it equals a translated string. The name entry redesign is the
+  gfx worker's.
+- **Numbers**: `{num}`/`{num:24}` use the pack's `numbers` (digits in any script, group
+  separator); without it the ROM digits as before. Measuring a line peeks the argument ring
+  without taking arguments (`TextArgs::peek`). Confirmed (`hooks`, `ram` tests).
+
+### Pseudo-locale and screens (2026-11-22)
+
+`tools/l10n/pseudo.py` (stress) and `--sync` write work/l10n/pseudo.json and
+pseudo-sync.json from ja.json: 3,881 keys (3,340 non-empty; the name entry grid left
+out). Contact sheets ja | sync | stress for every script, frames picked where ja and sync
+differ most: work/l10n/shots/wave5/<script>.png (viewed: story_duel, deck_save,
+glossary_options). Seen working, translated: dialogue box (wrap, paging, Hangul words,
+typewriter), speaker labels, yes/no prompt and label, battle menu, battle messages, card
+names on cards and hand lists, opponent name in the duel header, hand list title
+"<player>[...]", deck menu with the deck label, deck-make list, card menu, glossary
+list and rules help text, option menu, data save screen, tutorial captions. Confirmed for
+those frames.
+
+Still Japanese with a pseudo-locale (audit.py list + the sheets):
+
+- the player's typed name (RAM 0x42C0, 0x6516) and the name entry grid (code.247A56);
+- text that is a picture (tutorial "STEP 1 デッキを組む" banners, the "カード部" sign, the
+  title/"CARD BATTLE" logos, CPU/CABLE icons): graphics, gfx worker;
+- 0x239E81 (frame-piece glyphs, not text).
+
+Stress-mode screens show what translators must handle: labels lined up with ideographic
+spaces push into each other when longer (battle menu, glossary list), names are clipped
+to 7-8 tiles, and the 40% longer lines need more dialogue pages.
+
+### Verification (2026-11-22, tree with the other workers' changes)
+
+| Check | Result |
+|---|---|
+| `cf2-l10n-tests` suites json, tags, font, fit, encode, loader, hooks, area, ram | pass |
+| `l10n_python` (17 tests) | pass |
+| `cf2-verify` story_duel.txt (no overrides) | LOCKSTEP OK, 47,302 frames |
+| `cf2-gamecheck --game all --poison` story_duel.txt, no pack | same game: 47,293 ticks, 0 differing (1 single-tick tearing) |
+| `cf2-gamecheck --game all --poison` reload.txt (deck_save save), no pack | same game: 3,259 ticks, 0 differing |
+| audit_all.sh, 27 runs | 0 writes outside an area; sync = Japanese tile sets |
+
+### Open issues (wave 5)
+
+1. Scripts drift under the stress pack (text length changes reveal time and pages); only
+   the sync pack follows the Japanese scripts. State-keyed scripts (bot worker) would let a
+   stress run reach every screen.
+2. No shaping or bidirectional text (Arabic, Hebrew, Indic): out of scope, documented.
+   Thai-like scripts need U+200B from the author; combining marks reach back only one cell.
+3. ROM code that measures a string by counting bytes (centring, cursor placement) would
+   count characters, not tiles. None was seen on the reached screens; readable screen code
+   should measure through the layout (docs/l10n.md, "For code").
+4. RAM matching is exact on bytes: a RAM string equal to some translated ROM string is drawn
+   as that translation even if it means something else (unlikely for names; noted).
+5. Counters, clocks and other strings the program builds with its own digits stay in ROM
+   digits; a pack can only change `{num}` inserts.
+6. Fonts are 8 rows: accented capitals of most 8-px fonts do not fit with the baseline on
+   row 6.
+7. `tools/l10n/probe_all.sh` was extended by another worker (bot scripts); not reviewed here.

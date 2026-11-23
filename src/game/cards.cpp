@@ -7,12 +7,13 @@ namespace {
 constexpr uint32_t kNoRecord = 0xFFFFFFFF;
 }
 
-// Card numbers are 0-424. (The ROM forms 4 * card in 16 bits; that only
-// differs from this for numbers of 0x2000 and up, which no data holds.)
+// Card numbers are 0-424, but the ROM forms 4 * card in 16 bits and indexes
+// with it as a signed offset (`ld XHL,(XHL+WA)`), which bot_story reaches with
+// a card number of 0x6565 (0x21AE08, docs/notes-game.md): kept as the ROM does.
 uint32_t record_address(Bus &bus, uint16_t card)
 {
 	bus.charge(30);
-	return bus.read32(kRecordTable + 4u * card);
+	return bus.read32(kRecordTable + uint32_t(int32_t(int16_t(uint16_t(card << 2)))));
 }
 
 uint32_t record_address_or_first(Bus &bus, uint16_t card)

@@ -1,30 +1,40 @@
 // SPDX-License-Identifier: MIT
-// Translations: loads a language file (docs/l10n.md) and lets the game show
+// Language packs: loads a language file (docs/l10n.md) and lets the game show
 // its strings instead of the ROM's.
 //
 // Design (docs/notes-l10n.md has the evidence):
 //   - Every translated string is encoded into the game's own byte encoding
-//     (l10n_tags.h), with its glyphs numbered 0x300-0x7FF, and placed in an
+//     (l10n_tags.h), its characters as two-byte codes, and placed in an
 //     overlay: an image the frontend maps at CPU 0x800000, the second flash
 //     chip's space, which CF2 (a 16 Mbit cartridge) never uses. ROM code that
-//     walks a string byte by byte (the dialogue box, cont_20573D / 0x205875)
-//     therefore reads the translation like any ROM string.
+//     walks a string byte by byte therefore reads the translation like any
+//     ROM string.
 //   - remap(): the CPU address of a ROM string start -> its translation in the
 //     overlay. The readable text code calls it where a string address enters
-//     it (string_address, the renderer entries, inserted names, the yes/no
-//     label): hook points 1 and 4 of docs/notes-game.md.
-//   - glyph_tile(): the tile of a translation glyph, for text::draw_glyph
-//     (hook point 3). ROM glyphs 0x000-0x2EF are unchanged.
-// With no language active (Japanese, the default) both are no-ops, so the
-// game is unchanged. A language needs the readable text routines installed
+//     it (the renderer entries, inserted names, the yes/no label);
+//     remap_lookup() is the variant for text::string_address, which leaves the
+//     strings the game copies into saved RAM (the speaker names, ids 3000-3099)
+//     at their ROM address so the save keeps the game's own bytes.
+//   - The renderer (text_render.cpp) lays out and draws overlay strings with the
+//     pack's fonts (l10n_layout.h) straight into the tiles the game gave the
+//     text area. Nothing else in character RAM is touched, and there is no
+//     per-language glyph table to run out of.
+//   - ram_lookup(): a string in RAM that the game copied from the ROM (the
+//     opponent's name) or built from pieces (a deck's label) -> the
+//     translation to draw instead; RAM itself is never changed.
+// With no language active (Japanese, the default) every hook is a no-op, so
+// the game is unchanged. A language needs the readable text routines installed
 // (cf2 does that with --lang).
 #pragma once
 
+#include "bus.h"
 #include "font.h"
 #include "l10n_json.h"
 #include "l10n_tags.h"
 
 #include <cstdint>
+#include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -41,37 +51,81 @@ struct Report {
 	std::vector<std::string> messages;  // one per failed or unknown key, and missing characters
 };
 
+// How a pack writes the numbers the game inserts ({num}, {num:24}).
+struct NumberFormat {
+	bool on = false;            // false: the ROM's own digits, one tile each
+	std::u32string digits;      // the ten digits 0-9, in the pack's fonts
+	std::u32string group;       // separator between digit groups ("" = none)
+	int group_size = 3;
+};
+
+// A string the game builds in RAM: `suffix` (ROM glyph bytes the program
+// appends) after a variable piece. A pack translates it as key `key` with
+// {part} where the piece goes (docs/l10n.md, "Strings in RAM").
+struct RamFormat {
+	const char *key;
+	std::vector<uint8_t> suffix;
+	const char *what;
+};
+const std::vector<RamFormat> &ram_formats();
+
+// A RAM string matched by ram_lookup().
+struct RamMatch {
+	uint32_t text = 0;       // overlay address of the translation to draw
+	uint32_t part = 0;       // {part}: RAM address of the variable piece
+	uint8_t part_len = 0;    //         and its length in bytes
+};
+
 class Language {
 public:
-	// Loads `path` (UTF-8 JSON) and the font it names, and builds the overlay
+	// Loads `path` (UTF-8 JSON) and the fonts it names, and builds the overlay
 	// for `rom` (the cartridge image, file offset 0 = CPU 0x200000). Keys that
-	// fail are reported and keep the ROM text; false only when the file or the
+	// fail are reported and keep the ROM text; false only when the file or a
 	// font cannot be read at all.
 	bool load(const std::string &path, const std::vector<uint8_t> &rom, std::string *err);
-	// The same from a parsed document and a loaded font (tests).
-	bool build(const Json &doc, const font::Font &font, const std::vector<uint8_t> &rom, std::string *err);
+	// The same from a parsed document and loaded fonts (tests).
+	bool build(const Json &doc, const font::Chain &fonts, const std::vector<uint8_t> &rom, std::string *err);
 
 	const std::string &code() const { return m_code; }
 	const std::string &name() const { return m_name; }
 	const Report &report() const { return m_report; }
 	const std::vector<uint8_t> &overlay() const { return m_overlay; }
-	size_t glyph_count() const { return m_glyphs.size(); }
+	const font::Chain &fonts() const { return m_fonts; }
+	const NumberFormat &numbers() const { return m_numbers; }
+	size_t char_count() const { return m_chars.size(); }  // distinct characters
 
 	// The overlay address of the translation of the string at ROM CPU address
 	// `addr`, or `addr` when it has none.
 	uint32_t remap(uint32_t addr) const;
-	// The tile of translation glyph `glyph` (0x300-0x7FF), or nullptr.
-	const font::Tile *glyph_tile(uint16_t glyph) const { return m_glyphs.tile(glyph); }
+	// remap() for text::string_address: the strings the game copies into RAM
+	// stay at their ROM address.
+	uint32_t remap_lookup(uint32_t addr) const;
+	static bool in_overlay(uint32_t addr) { return (addr & 0xFFFFFF) >= kOverlayBase && (addr & 0xFFFFFF) < kOverlayBase + kOverlayMax; }
+	// The character whose code starts at overlay address `addr` (0 = none).
+	char32_t char_at(uint32_t addr) const;
+	// The character of character glyph `glyph` (0x300-0x6FF) when the code was
+	// read from somewhere other than the overlay (a copy in RAM): exact for the
+	// first 0x400 characters of the language.
+	char32_t char_of_glyph(uint16_t glyph) const;
+	// A translation for the string at RAM address `addr`: one the game copied
+	// from a translated ROM string, or a RamFormat. False when there is none.
+	bool ram_lookup(Bus &bus, uint32_t addr, RamMatch &out) const;
 
 private:
 	std::string m_code, m_name;
-	font::Font m_font;
-	GlyphTable m_glyphs;
+	font::Chain m_fonts;
+	CharTable m_chars;
+	NumberFormat m_numbers;
 	std::vector<uint8_t> m_overlay;
+	std::vector<char32_t> m_cp_at;  // per overlay byte: the character whose code starts there
 	std::unordered_map<uint32_t, uint32_t> m_remap;
+	std::set<uint32_t> m_keep_rom;  // ROM addresses remap_lookup() leaves alone
+	std::unordered_map<std::string, uint32_t> m_by_bytes;  // ROM bytes of a translated string -> translation
+	std::vector<std::pair<const RamFormat *, uint32_t>> m_formats;  // translated RamFormats
 	Report m_report;
 
 	bool add(const std::string &key, const std::string &text, const std::vector<uint8_t> &rom);
+	bool read_numbers(const Json &doc, std::string *err);
 };
 
 // The language the readable text code uses; nullptr = the ROM's own text.
@@ -84,10 +138,10 @@ inline uint32_t remap(uint32_t addr)
 	const Language *l = active();
 	return l ? l->remap(addr) : addr;
 }
-inline const font::Tile *glyph_tile(uint16_t glyph)
+inline uint32_t remap_lookup(uint32_t addr)
 {
 	const Language *l = active();
-	return l && glyph >= kLangGlyphFirst ? l->glyph_tile(glyph) : nullptr;
+	return l ? l->remap_lookup(addr) : addr;
 }
 
 // The overlay padded to the second flash chip's size (0xFF fill), for the
@@ -102,5 +156,24 @@ struct CodeString {
 	int tiles;
 };
 const std::vector<CodeString> &code_strings();
+
+// What the text renderer did, for checks (cf2-l10n-shot --audit). Off unless
+// a tool turns it on; it never changes what is drawn.
+struct Audit {
+	bool on = false;
+	uint64_t cells = 0;        // tiles written by the text renderer
+	uint64_t violations = 0;   // ... outside the area the caller gave (must stay 0)
+	std::set<uint16_t> tiles;  // tile numbers written
+	struct Source {
+		uint64_t draws = 0;
+		std::vector<uint8_t> bytes;  // a RAM source's first 24 bytes when first seen
+	};
+	// Sources drawn with the ROM's own glyphs while a language is active
+	// (untranslated text; tools/l10n/audit.py names them).
+	std::map<uint32_t, Source> rom_text;
+	void cell(uint16_t tile, bool inside);
+	void rom_source(Bus &bus, uint32_t src);
+};
+Audit &audit();
 
 } // namespace cf2::game::l10n

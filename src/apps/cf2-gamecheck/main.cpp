@@ -2,7 +2,7 @@
 // cf2-gamecheck: game-level check of readable game code (src/game/).
 //
 //   cf2-gamecheck --rom PATH --input SCRIPT [--save PATH] [--game LIST] [--poison]
-//                 [--frames N] [--lang ja|en] [--png DIR] [--max-report K] [--quiet]
+//                 [--frames N] [--lang ja|en] [--png DIR] [--max-report K] [--layout FILE] [--quiet]
 //
 // Hand-written routines are not cycle-exact, so with them the game cannot stay in
 // lockstep with the interpreter. What must stay the same is the game: what it
@@ -23,10 +23,14 @@
 // pointer/count (0x6E8C-0x6E91), see docs/notes-game.md.
 // The "# NAME: frame F" marks of the script are reported by tick, and with
 // --png DIR both pictures at each mark are written.
+// Ticks are counted without wrapping (the counter is 16 bits; bot scripts run
+// longer). --layout FILE gives B a layout table (src/game/layout.h): the game
+// should go on the same while the picture shows the new layout.
 // Exit code: 0 = same at every compared tick, 1 = usage/IO error, 3 = difference.
 #include "../../ngpc/image.h"
 #include "../../ngpc/input_script.h"
 #include "../../ngpc/machine.h"
+#include "game/layout.h"
 #include "override.h"
 #include "rt.h"
 
@@ -49,8 +53,26 @@ namespace {
 
 const std::vector<uint32_t> kRandomReads = { 0x2006E3, 0x2006E7, 0x200712, 0x200716, 0x20293F, 0x202945 };
 
+// The game's tick counter (word 0x4FFA) wraps at 65,536; scripts run longer
+// (bot_story: 300,000 frames), so each side counts ticks without wrapping.
+struct TickClock {
+	bool started = false;
+	uint16_t prev = 0;
+	int64_t ticks = 0;
+	int64_t update(uint16_t raw)
+	{
+		if (started)
+			ticks += int16_t(uint16_t(raw - prev));
+		else
+			ticks = raw;
+		started = true;
+		prev = raw;
+		return ticks;
+	}
+};
+
 struct Sample {
-	uint16_t tick = 0;
+	int64_t tick = 0;
 	uint64_t frame = 0;
 	uint32_t sp = 0, pc = 0;
 	std::vector<uint8_t> ram;   // 0x4000-0x6FFF
@@ -62,8 +84,10 @@ struct Side {
 	const char *name;
 	ngpc::Machine *m = nullptr;
 	std::deque<Sample> samples;
-	int last_tick = -1;     // last idle tick sampled
+	int64_t last_tick = -1;  // last idle tick sampled
 	uint64_t idle_vblanks = 0, busy_vblanks = 0;
+	TickClock clock;
+	std::vector<std::pair<uint64_t, int64_t>> busy;  // (frame, tick) of the first busy VBlanks
 };
 
 uint16_t tick_of(ngpc::Machine &m) { return uint16_t(m.ram()[0xffa] | (m.ram()[0xffb] << 8)); }
@@ -72,17 +96,19 @@ bool idle(ngpc::Machine &m) { return m.ram()[0xfcb] == 0xff; }
 void sample(Side &s)
 {
 	ngpc::Machine &m = *s.m;
+	const int64_t t = s.clock.update(tick_of(m));
 	if (!idle(m)) {
 		++s.busy_vblanks;
+		if (s.busy.size() < 40)
+			s.busy.emplace_back(m.frame_number(), t);
 		return;
 	}
 	++s.idle_vblanks;
-	const int t = tick_of(m);
 	if (t == s.last_tick)
 		return;
 	s.last_tick = t;
 	Sample x;
-	x.tick = uint16_t(t);
+	x.tick = t;
 	x.frame = m.frame_number();
 	x.sp = m.cpu().xsp();
 	x.pc = m.cpu().pc();
@@ -109,25 +135,17 @@ bool timing_only(uint32_t a)
 	return false;
 }
 
-// Bytes a ROM dead store fills from a leftover register (counted, not failed):
-// the task list set-up stores the XDE it happens to get as the resume address
-// of task slot 0x4080 (`ld (0x4080),XDE` at 0x20270D). That slot is only ever
-// called (0x208029) after 0x20514F-0x205359 store a real step there (coverage of
-// all nine scripts: targets 0x20D09F and 0x20D0AB only). Readable task steps
-// do not reproduce every register the ROM leaves, so the leftover can differ.
-bool dead_store(uint32_t a) { return a >= 0x4080 && a <= 0x4083; }
-
 void usage()
 {
 	std::fprintf(stderr, "usage: cf2-gamecheck --rom PATH --input SCRIPT [--save PATH] [--game LIST] [--poison]\n"
-	                     "                     [--frames N] [--lang ja|en] [--png DIR] [--max-report K] [--quiet]\n");
+	                     "                     [--frames N] [--lang ja|en] [--png DIR] [--max-report K] [--layout FILE] [--quiet]\n");
 }
 
 } // namespace
 
 int main(int argc, char **argv)
 {
-	std::string rom_path, input_path, save_path, game = "all", png_dir;
+	std::string rom_path, input_path, save_path, game = "all", png_dir, layout_path;
 	long frames = -1;
 	size_t max_report = 6;
 	bool poison = false, quiet = false;
@@ -148,6 +166,7 @@ int main(int argc, char **argv)
 		else if (a == "--poison") poison = true;
 		else if (a == "--frames") frames = std::atol(next().c_str());
 		else if (a == "--png") png_dir = next();
+		else if (a == "--layout") layout_path = next();
 		else if (a == "--max-report") max_report = size_t(std::atol(next().c_str()));
 		else if (a == "--quiet") quiet = true;
 		else if (a == "--lang") opt.language = next() == "en" ? 1 : 0;
@@ -192,6 +211,17 @@ int main(int argc, char **argv)
 	if (frames < 0)
 		frames = 1200;
 
+	// --layout FILE: B draws with a pack's layout table (layout.h); the game
+	// should stay the same while the picture changes where the layout says.
+	cf2::game::layout::Table layout_table;
+	if (!layout_path.empty()) {
+		std::string lerr;
+		if (!cf2::game::layout::load_file(layout_path, layout_table, &lerr)) {
+			std::fprintf(stderr, "%s\n", lerr.c_str());
+			return 1;
+		}
+		cf2::game::layout::set_active(&layout_table);
+	}
 	opt.pin_read_pcs = kRandomReads;
 	ngpc::Machine ma(opt), mb(opt);
 	if (!ma.load_rom(rom, &err) || !mb.load_rom(rom, &err)) {
@@ -215,13 +245,13 @@ int main(int argc, char **argv)
 	Side a{ "A" }, b{ "B" };
 	a.m = &ma;
 	b.m = &mb;
-	std::map<uint16_t, uint8_t> tick_pad;  // A's pad at the VBlank that released each tick
-	std::map<uint16_t, uint64_t> tick_frame_a;
+	std::map<int64_t, uint8_t> tick_pad;  // A's pad at the VBlank that released each tick
+	std::map<int64_t, uint64_t> tick_frame_a;
 	long frame_a = 0;
 	ma.on_vblank_start = [&]() {
 		const uint8_t pad = script.buttons_at(uint64_t(frame_a));
 		if (idle(ma)) {
-			const uint16_t t = tick_of(ma);
+			const int64_t t = a.clock.update(tick_of(ma));
 			if (!tick_pad.count(t)) {
 				tick_pad[t] = pad;
 				tick_frame_a[t] = uint64_t(frame_a);
@@ -231,7 +261,7 @@ int main(int argc, char **argv)
 	};
 	bool pad_missing = false;
 	mb.on_vblank_start = [&]() {
-		const uint16_t t = tick_of(mb);
+		const int64_t t = b.clock.update(tick_of(mb));
 		auto it = tick_pad.find(t);
 		if (it != tick_pad.end())
 			mb.set_pad(it->second);
@@ -241,25 +271,24 @@ int main(int argc, char **argv)
 	};
 
 	uint64_t compared = 0, differing = 0, picture_diffs = 0, picture_fails = 0, picture_tearing = 0;
-	uint64_t dead_store_ticks = 0;
 	int picture_dumps = 0;
-	int last_picture_diff = -10;
+	int64_t last_picture_diff = -10;
 	std::vector<std::string> reports;
 	std::map<uint64_t, std::string> mark_at;  // A frame -> mark name
 	for (auto &[n, fr] : marks)
 		mark_at[fr] = n;
-	std::map<uint16_t, std::string> mark_ticks;  // A's tick at each mark
-	std::vector<std::pair<std::string, uint16_t>> mark_list;
+	std::map<int64_t, std::string> mark_ticks;  // A's tick at each mark
+	std::vector<std::pair<std::string, int64_t>> mark_list;
 	if (!png_dir.empty())
 		fs::create_directories(png_dir);
-	std::map<uint16_t, std::pair<bool, bool>> tick_result;  // for marks: (compared, picture equal)
+	std::map<int64_t, std::pair<bool, bool>> tick_result;  // for marks: (compared, picture equal)
 	auto compare_ready = [&]() {
 		while (!a.samples.empty() && !b.samples.empty()) {
 			Sample &x = a.samples.front();
 			Sample &y = b.samples.front();
 			if (x.tick != y.tick) {
-				// a tick one side skipped (or wrapped): drop the older one
-				if (int16_t(x.tick - y.tick) < 0)
+				// a tick one side skipped: drop the older one
+				if (x.tick < y.tick)
 					a.samples.pop_front();
 				else
 					b.samples.pop_front();
@@ -268,13 +297,8 @@ int main(int argc, char **argv)
 			++compared;
 			std::vector<std::string> diffs;
 			size_t nd = 0;
-			bool dead_diff = false;
 			for (uint32_t i = 0; i < 0x3000; ++i) {
 				const uint32_t addr = 0x4000 + i;
-				if (x.ram[i] != y.ram[i] && dead_store(addr)) {
-					dead_diff = true;
-					continue;
-				}
 				if (x.ram[i] != y.ram[i] && !timing_only(addr)) {
 					if (nd < 16) {
 						char buf[80];
@@ -315,8 +339,6 @@ int main(int argc, char **argv)
 				}
 				last_picture_diff = x.tick;
 			}
-			if (dead_diff)
-				++dead_store_ticks;
 			tick_result[x.tick] = { true, pic && diffs.empty() };
 			if (!png_dir.empty() && mark_ticks.count(x.tick)) {
 				const std::string &n = mark_ticks[x.tick];
@@ -327,8 +349,8 @@ int main(int argc, char **argv)
 				++differing;
 				if (reports.size() < max_report) {
 					char buf[160];
-					std::snprintf(buf, sizeof(buf), "tick %u (A frame %" PRIu64 " SP %04X PC %06X, B frame %" PRIu64 " SP %04X PC %06X): %zu differences\n",
-					              unsigned(x.tick), x.frame, unsigned(x.sp), unsigned(x.pc), y.frame, unsigned(y.sp),
+					std::snprintf(buf, sizeof(buf), "tick %lld (A frame %" PRIu64 " SP %04X PC %06X, B frame %" PRIu64 " SP %04X PC %06X): %zu differences\n",
+					              (long long)x.tick, x.frame, unsigned(x.sp), unsigned(x.pc), y.frame, unsigned(y.sp),
 					              unsigned(y.pc), nd + (pic ? 0 : 1));
 					std::string r = buf;
 					for (const std::string &d : diffs)
@@ -348,13 +370,13 @@ int main(int argc, char **argv)
 		ma.run_frame();
 		if (mark_at.count(uint64_t(frame_a))) {
 			// the next tick A's loop is released for is the one this screen leads to
-			const uint16_t t = uint16_t(tick_of(ma) + (idle(ma) ? 0 : 1));
+			const int64_t t = a.clock.update(tick_of(ma)) + (idle(ma) ? 0 : 1);
 			mark_ticks[t] = mark_at[uint64_t(frame_a)];
 			mark_list.emplace_back(mark_at[uint64_t(frame_a)], t);
 		}
 		// keep B one tick behind A, so A has always seen the pad B needs
-		const int latest = a.last_tick;
-		while (frame_b < max_b && int(tick_of(mb)) + 1 < latest) {
+		const int64_t latest = a.last_tick;
+		while (frame_b < max_b && b.clock.update(tick_of(mb)) + 1 < latest) {
 			mb.run_frame();
 			++frame_b;
 		}
@@ -371,14 +393,18 @@ int main(int argc, char **argv)
 
 	std::printf("cf2-gamecheck: %s%s%s, game code: %s%s\n", input_path.c_str(), save_path.empty() ? "" : " with save ",
 	            save_path.c_str(), game.c_str(), poison ? " (poisoned)" : "");
-	std::printf("A: %ld frames, last tick %d, %" PRIu64 " busy VBlanks; B: %ld frames, last tick %d, %" PRIu64 " busy VBlanks\n",
-	            frame_a, a.last_tick, a.busy_vblanks, frame_b, b.last_tick, b.busy_vblanks);
+	std::printf("A: %ld frames, last tick %lld, %" PRIu64 " busy VBlanks; B: %ld frames, last tick %lld, %" PRIu64 " busy VBlanks\n",
+	            frame_a, (long long)a.last_tick, a.busy_vblanks, frame_b, (long long)b.last_tick, b.busy_vblanks);
+	if (a.busy_vblanks != b.busy_vblanks)
+		for (const Side *sd : { &a, &b }) {
+			std::printf("%s busy VBlanks (frame:tick):", sd->name);
+			for (const auto &[fr, t] : sd->busy)
+				std::printf(" %" PRIu64 ":%lld", fr, (long long)t);
+			std::printf("\n");
+		}
 	std::printf("ticks compared: %" PRIu64 ", differing: %" PRIu64 "; picture differs at %" PRIu64 " (%" PRIu64
 	            " single-tick tearing with the same RAM/VRAM, not counted)\n",
 	            compared, differing, picture_diffs, picture_tearing);
-	std::printf("dead-store bytes 0x4080-0x4083 (slot 0x4080 resume set from a leftover XDE) differ at %" PRIu64
-	            " ticks (not counted)\n",
-	            dead_store_ticks);
 	std::printf("save flash 0x3F8000-0x3FFFFF: %s\n", flash_same ? "same" : "DIFFERENT");
 	if (pad_missing)
 		std::printf("warning: B reached an idle tick A never reached; its pad was left as it was\n");
@@ -389,7 +415,7 @@ int main(int argc, char **argv)
 		            rb.overrides()[i].name, rb.m_ov_counts[i].first, rb.m_ov_counts[i].second);
 	for (const auto &[n, t] : mark_list) {
 		auto it = tick_result.find(t);
-		std::printf("mark %-24s tick %5u: %s\n", n.c_str(), unsigned(t),
+		std::printf("mark %-24s tick %5lld: %s\n", n.c_str(), (long long)t,
 		            it == tick_result.end() ? "not compared" : it->second.second ? "same RAM, VRAM and picture" : "DIFFERENT");
 	}
 	for (const std::string &r : reports)

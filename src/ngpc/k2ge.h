@@ -14,10 +14,24 @@ namespace ngpc {
 constexpr int kScreenW = 160;
 constexpr int kScreenH = 152;
 
+class K2GE;
+
+// Render hook for asset override packs and a later high-resolution renderer
+// (src/gfx/, docs/notes-gfx.md). before_line() runs before each visible line is
+// drawn. While `chars` is set, the renderer draws character tiles from it (512
+// tiles x 16 bytes, the layout of VRAM 0xA000) instead of from VRAM. The CPU
+// still reads and writes VRAM, so the game cannot see the hook.
+struct RenderHook {
+	virtual ~RenderHook() = default;
+	virtual void before_line(int line, const K2GE &k2ge) = 0;
+	const uint8_t *chars = nullptr;
+};
+
 class K2GE {
 public:
 	// All offsets are relative to CPU address 0x8000 (0x0000-0x3FFF).
 	std::array<uint8_t, 0x4000> vram{};
+	RenderHook *render_hook = nullptr;  // not owned; nullptr = draw VRAM as is
 
 	void reset();
 
@@ -46,8 +60,9 @@ public:
 	}
 	uint16_t tile_row(int tile, int row) const
 	{
-		uint16_t a = uint16_t(0x2000 + (tile & 0x1ff) * 16 + (row & 7) * 2);
-		return uint16_t(vram[a] | (vram[a + 1] << 8));
+		const int a = (tile & 0x1ff) * 16 + (row & 7) * 2;
+		const uint8_t *c = render_hook && render_hook->chars ? render_hook->chars : &vram[0x2000];
+		return uint16_t(c[a] | (c[a + 1] << 8));
 	}
 	uint16_t palette_color(uint16_t off) const
 	{

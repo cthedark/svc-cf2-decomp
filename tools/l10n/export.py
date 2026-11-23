@@ -57,6 +57,15 @@ CODE_STRINGS = [
      "enters that glyph, so it cannot be translated as text (docs/l10n.md)"),
 ]
 
+# Strings the game builds in RAM from a variable piece and text in the program: a pack
+# translates them with {part} where the piece goes (src/game/l10n.cpp kRamFormats; the C++
+# matches the RAM bytes against suffix). (key, suffix bytes, area tiles, note)
+RAM_FORMATS = [
+    ("ram.248FD5", bytes([0xF4, 0xE6, 0xB6]), 13,
+     "a deck's label: the deck's name from the save, then the suffix (built by 0x248FD5 at RAM 0x64D6, "
+     "drawn by draw_text from tile 0x103, 13 tiles)"),
+]
+
 DIALOGUE_CALLERS = {"0x20589A", "0x2058D1", "0x205906"}   # 0x205875, the dialogue box
 DIALOGUE_LOOKUPS = {"0x205767", "0x205816"}               # cont_20573D: string_address of a dialogue
 CARD_NAME_CALLERS = {"draw_card_name": ".name", "draw_card_ability": ".ability"}
@@ -141,6 +150,12 @@ class Exporter:
             toks, end = cf2text.decode_plain(self.rom, o, self.cm, 8)
             self.add("debug.%d" % i, toks, "debug", o, end,
                      {"note": "test menu label (0x242EF8 table), 8 tiles, not shown in normal play", "fixed": 8})
+
+    def ram_formats(self):
+        for key, suffix, tiles, note in RAM_FORMATS:
+            toks, _ = cf2text.decode_plain(suffix + b"\0", 0, self.cm)
+            self.entries[key] = {"kind": "ram_format", "ja": "{part}" + cf2text.format_tags(toks, self.cm),
+                                 "note": note, "layout": {"source": "probe", "line": tiles, "tiles": tiles}}
 
     # --- layout from probe runs -------------------------------------------------------------
 
@@ -266,6 +281,7 @@ def main():
     ex.cards()
     ex.code_strings()
     ex.debug_labels()
+    ex.ram_formats()
     files = sorted(glob.glob(a.probe))
     sources = ex.apply_probe(files) if files else Counter()
     defaults = ex.kind_defaults()

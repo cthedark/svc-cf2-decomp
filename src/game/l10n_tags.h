@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: MIT
-// Tagged translation text (docs/l10n.md, "Tags") and how it is laid out and
-// encoded into the game's own byte encoding (docs/formats.md, Text), so that
-// both the readable renderer and ROM code that walks strings byte by byte can
-// read a translation.
+// Tagged translation text (docs/l10n.md, "Tags") and how it is encoded into
+// the game's own byte encoding (docs/formats.md, Text), so that both the
+// readable renderer and ROM code that walks strings byte by byte can read a
+// translation.
 //
-// Layout rule (the same as tools/l10n/cf2text.py layout()): a full-width
-// glyph takes one tile; half-width glyphs pair up, two per tile; a lone
-// half-width glyph before a tag, a full-width glyph or the end of a line
-// takes a tile of its own. Each distinct tile ("cell") gets a glyph number
-// 0x300-0x7FF (two-byte codes 03 xx-07 xx; the ROM font ends at 0x2EF); an
-// empty cell is the ROM's blank glyph 0x40.
+// Encoding of a translation (the overlay, l10n.h):
+//   - control codes, inserts, menus and prompts: the ROM's own bytes;
+//   - {g:} (a ROM font glyph): its one- or two-byte glyph code;
+//   - each character: a two-byte code 03 xx-06 xx (glyph 0x300 + index in the
+//     language's character table, modulo 0x400). The character itself is
+//     looked up by the code's address in the overlay (Language::char_at), so
+//     a language may use any number of distinct characters;
+//   - {col:n}: the two-byte code 07 n (glyph 0x700 + n), {part}: 07 FF.
+// ROM code that walks strings treats every 0x-xx pair as one glyph, as it does
+// for the ROM's own 01 xx / 02 xx. The renderer lays the characters out when
+// it draws them (l10n_layout.h), so a pack has no glyph budget.
 #pragma once
 
 #include "font.h"
+#include "l10n_layout.h"
 
 #include <cstdint>
-#include <map>
 #include <string>
-#include <tuple>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace cf2::game::l10n {
@@ -35,6 +41,7 @@ enum class Tok : uint8_t {
 	Insert,   // {name:player} ... {num:24}: 10-19
 	Code,     // {code:XX}: any other control byte
 	Col,      // {col:n}: blank tiles up to tile column n of the line
+	Part,     // {part}: the piece of a string the game builds in RAM (ram.* keys)
 };
 
 struct Token {
@@ -52,40 +59,51 @@ bool parse_tags(const std::string &utf8, std::vector<Token> &out, std::string *e
 // checks this table against it). Returns -1 for an unknown name.
 int glyph_by_name(const std::string &name);
 
-constexpr uint16_t kLangGlyphFirst = 0x300, kLangGlyphCount = 0x500;
-constexpr uint8_t kBlankGlyph = 0x40;
+constexpr uint16_t kCharGlyphFirst = 0x300, kCharGlyphCount = 0x400;  // 03 00 - 06 FF
+constexpr uint16_t kColGlyph = 0x700;    // 07 n: {col:n}, n < 0xFF
+constexpr uint16_t kPartGlyph = 0x7FF;   // 07 FF: {part}
+constexpr uint8_t kBlankGlyph = 0x40;    // the ROM font's opaque blank
+constexpr int kMaxCol = 0xFE;
 
-// Hands out glyph numbers for font cells and keeps their tiles.
-class GlyphTable {
+// The characters a language uses, numbered in order of first use.
+class CharTable {
 public:
-	// Glyph number for the cell (left, right) of `font`, or 0 when the table is
-	// full. right = 0 for a full-width glyph or a lone half-width one.
-	uint16_t glyph_for(const font::Font &f, char32_t left, char32_t right);
-	const font::Tile *tile(uint16_t glyph) const;
-	size_t size() const { return m_tiles.size(); }
+	uint32_t index_of(char32_t c);
+	char32_t at(uint32_t index) const { return index < m_chars.size() ? m_chars[index] : 0; }
+	size_t size() const { return m_chars.size(); }
 
 private:
-	std::map<std::pair<char32_t, char32_t>, uint16_t> m_index;
-	std::vector<font::Tile> m_tiles;
+	std::unordered_map<char32_t, uint32_t> m_index;
+	std::vector<char32_t> m_chars;
 };
 
 struct Encoded {
 	std::vector<uint8_t> bytes;              // the string, with its final 00
 	std::vector<uint32_t> item_label_offset;  // offset of each menu item's label in `bytes`
-	std::vector<char32_t> missing;           // characters the font lacks (drawn as '?')
-	int tiles = 0;                            // tiles of the whole string (fixed-width labels)
+	std::vector<std::pair<uint32_t, char32_t>> chars;  // offset in `bytes` and character of each character code
+	std::vector<char32_t> missing;           // characters no font of the chain has (drawn as '?')
+	int tiles = 0;                            // fixed labels: tiles the text takes (before padding)
 };
 
 enum class Form {
 	Text,   // a main-table string: every tag allowed
-	Plain,  // a name field or a label: characters, {g:} and {name:player} only
+	Plain,  // a name field or a label: characters, {g:}, {col:} and {name:player} only
+	Ram,    // a string the game builds in RAM (ram.* keys): characters, {g:}, {col:}, {part}
 };
 
-// Lays out and encodes `toks`. `fixed` > 0: the string is drawn into exactly
-// that many tiles; it is padded with blanks and may not be longer. False with
-// a message when it cannot be encoded (glyph table full, bad {col}, too long,
-// a tag not allowed in `form`).
-bool encode(const std::vector<Token> &toks, const font::Font &f, GlyphTable &glyphs, Form form, int fixed,
+// Tiles assumed for an insert when its real width is not known (the loader's
+// checks, check.py, the shared test cases): the most the game's own data
+// gives (an 8-glyph name, an 8-digit number).
+int nominal_insert_tiles(uint8_t code);
+
+// The pieces of each line of `toks` (split at {br} and at menu items), for
+// fit(). Inserts get nominal_insert_tiles(); {part} gets `part_tiles`.
+std::vector<std::vector<Piece>> lines_of(const std::vector<Token> &toks, int part_tiles = 8);
+
+// Encodes `toks`. `fixed` > 0: the string is drawn into exactly that many
+// tiles; it is padded with blanks and may not be longer. False with a message
+// when it cannot be encoded (bad {col}, too long, a tag not allowed in `form`).
+bool encode(const std::vector<Token> &toks, const font::Chain &f, CharTable &chars, Form form, int fixed,
             Encoded &out, std::string *err);
 
 } // namespace cf2::game::l10n

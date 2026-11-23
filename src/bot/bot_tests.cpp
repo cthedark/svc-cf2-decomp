@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // ROM-free tests of the bot's decoding and decisions, on synthetic memory.
+#include "deck.h"
 #include "duel.h"
 #include "game_view.h"
 #include "menu_nav.h"
@@ -214,4 +215,55 @@ TEST_SUITE(town_walker)
 		std::tie(x, y) = move(x, y, d);
 	CHECK(home.contains(x, y));
 	CHECK(back <= 4);
+}
+
+TEST_SUITE(deck_plan)
+{
+	using namespace cf2bot;
+	// Card records at 0x281000 + 0x40 * n: BP / 100 at +0x28, SP at +0x29.
+	FakeMem m;
+	for (int n = 0; n < 425; ++n)
+		m.u32(0x280000 + 4 * uint32_t(n), 0x281000 + 0x40 * uint32_t(n));
+	auto card = [&](int n, int bp, int sp) {
+		m.u8(0x281000 + 0x40 * uint32_t(n) + 0x28, uint8_t(bp / 100));
+		m.u8(0x281000 + 0x40 * uint32_t(n) + 0x29, uint8_t(sp));
+	};
+	CardCounts owned{};
+	// 30 weak characters x2 (60 copies), 5 strong ones x2, two known action cards, one unknown.
+	for (int n = 1; n <= 30; ++n) {
+		card(n, 200, 2);
+		owned[size_t(n)] = 2;
+	}
+	for (int n = 100; n < 105; ++n) {
+		card(n, 700, 3);
+		owned[size_t(n)] = 2;
+	}
+	card(334, 0, 6);
+	owned[334] = 2;
+	owned[344] = 1;
+	owned[360] = 2;  // an action card the bot does not play
+	CardTable cards;
+	cards.load(m.view());
+	const CardCounts d = plan_deck(owned, cards);
+	int total = 0, chars = 0;
+	for (int n = 1; n < kCardSlots; ++n) {
+		CHECK(d[size_t(n)] <= owned[size_t(n)]);
+		total += d[size_t(n)];
+		if (n <= 320)
+			chars += d[size_t(n)];
+	}
+	CHECK_EQ(total, 50);
+	CHECK_EQ(chars, 47);       // 40, then 7 more to fill: the unknown card comes last
+	CHECK_EQ(d[100], 2);       // the strong characters are all in
+	CHECK_EQ(d[104], 2);
+	CHECK_EQ(d[334], 2);       // known action cards are in
+	CHECK_EQ(d[344], 1);
+	CHECK_EQ(d[360], 0);
+	// Too few cards: everything owned goes in.
+	CardCounts few{};
+	few[1] = 2;
+	few[360] = 1;
+	const CardCounts f = plan_deck(few, cards);
+	CHECK_EQ(f[1], 2);
+	CHECK_EQ(f[360], 1);
 }

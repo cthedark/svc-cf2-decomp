@@ -62,10 +62,16 @@ GameView read_view(const Memory &mem, const TextIndex &text)
 		uint32_t t = ram::kTaskRoot;
 		for (int k = 0; k < 32 && t >= 0x4000 && t < 0x7000; ++k) {
 			const uint32_t pc = mem.u32(t) & 0xFFFFFF;
+			if (v.chain_n < int(v.chain_task.size())) {
+				v.chain_task[size_t(v.chain_n)] = t;
+				v.chain_pc[size_t(v.chain_n)] = pc;
+				++v.chain_n;
+			}
 			if (pc == ram::kTownMapPc)
 				v.town_map = true;
-			if (pc == ram::kShopListPc || pc == ram::kShopEditPc) {
+			if (pc == ram::kShopListPc || pc == ram::kShopEditPc || pc == ram::kTradeListPc || pc == ram::kTradeEditPc) {
 				v.shop_task = t;
+				v.trade = pc == ram::kTradeListPc || pc == ram::kTradeEditPc;
 				v.shop_item = mem.u8(t + 0x4F);
 				v.shop_mode = mem.u8(t + 0x40);
 				v.shop_card = mem.u16(t + 0x42);

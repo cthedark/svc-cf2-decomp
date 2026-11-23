@@ -137,3 +137,28 @@ A dated evidence log. Every entry names the method used and a confidence level
   parent replayed it and saw the card screen). It then loses to Asou every time with the
   starter deck, so the trade machine was not reached. The recompiler stays in lockstep for
   100,000 frames of `bot_shop`. Confidence: confirmed.
+- Wave 5 (translatability, 2026-11-22). Parent re-check: ctest 34/34 (with and without ROM),
+  LOCKSTEP OK story_duel 47,400 frames, and with every readable routine on and registers
+  poisoned, no language pack: story_duel 47,353 ticks / reload 3,259 / bot_vanguard 94,055
+  ticks all 0 differing, with NO excluded bytes (the 0x4080 exclusion is gone).
+  - Text engine (`docs/l10n.md`, `docs/notes-l10n.md`): glyph runs drawn straight into the
+    caller's tile area, so no distinct-character limit; audit of 27 runs (9 scripts x
+    Japanese / same-width / stress pseudo-locale) found 0 writes outside a text area. Fonts,
+    fallback chains, proportional widths and number format come from the pack; word / CJK
+    line breaking shared by C++ and Python. Opponent name and deck label translated at draw
+    time. Out of scope: shaping and right-to-left scripts.
+  - Text drawn as pictures (`docs/text-graphics.md`, `docs/notes-gfx.md`): 151 items
+    (43 Japanese, 84 English, 12 both, 12 neutral). Override packs keyed by a hash of the
+    original tile, applied only in the picture (`src/gfx/`, K2GE render hook); a test pack
+    replaces 7 items. Name entry model done (`src/game/name_entry.*`), not yet wired to the
+    screen.
+  - Readable screens (`docs/notes-game.md`): the leftover-register readers were found (XDE
+    at 0x20270D, QL at 0x239FC6, both ROM bugs), so dialogue steps now leave the ROM's exact
+    registers. Layout table `src/game/layout.*` (prompt label columns, card list and album
+    columns); deck list page 0x251E76 and album page 0x25253F rewritten.
+  - Bot (`docs/notes-duel.md`): after card collection and deck rebuilding it beats the
+    rooftop trio (frame 564,991 of `bot_grind`), reaches and uses the trade machine, and
+    gets to place 14 (MUランド), where it loses to opponent 21 (ゼット, 3000 HP). Seven chained
+    `tests/inputs/bot_*.txt` scripts. Measured string room: 1,525 strings (was 350 at the
+    start of wave 4); 347 still never drawn (321 support hints, 24 debug labels, 2 prompt
+    labels).

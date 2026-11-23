@@ -20,8 +20,9 @@ import subprocess
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-TREE = os.path.join(ROOT, "work", "game", "mut", "tree")
-BUILD = os.path.join(ROOT, "work", "build-game-mut")
+# MUT_TREE / MUT_BUILD: where the scratch tree and its build go
+TREE = os.environ.get("MUT_TREE", os.path.join(ROOT, "work", "game", "mut", "tree"))
+BUILD = os.environ.get("MUT_BUILD", os.path.join(ROOT, "work", "build-game-mut"))
 SAVES = os.path.join(ROOT, "work", "game", "cov")
 
 # (file, old, new, name, script, routines)
@@ -41,23 +42,35 @@ MUTS = [
     ("src/game/display.cpp", "high = uint8_t(high + 8);", "high = uint8_t(high + 4);", "plane 2 map", "story_duel2", "dialogue,window"),
     ("src/game/display.cpp", "out.high = uint8_t((addr >> 8) & 0x98);", "out.high = uint8_t((addr >> 8) & 0x90);", "map high bits", "world_map", "dialogue,window"),
     ("src/game/display.cpp", "offset = uint16_t(offset - 0x40);", "offset = uint16_t(offset - 0x20);", "scroll row wrap", "world_map", "dialogue,window"),
-    # dialogue box
-    ("src/game/dialogue.cpp", "v.reveal_speed = reveal == 0x20 ? 1 : 4;", "v.reveal_speed = reveal == 0x20 ? 1 : 3;", "reveal speed", "story_duel", "dialogue,window"),
+    # dialogue box (register-exact steps, wave 5)
+    ("src/game/dialogue.cpp", "w(r, A(r) == 0x20 ? 1 : 4);", "w(r, A(r) == 0x20 ? 1 : 3);", "reveal speed", "story_duel", "dialogue,window"),
     ("src/game/dialogue.cpp", "v.reveal_entry = uint16_t(v.reveal_entry + 1);", "v.reveal_entry = uint16_t(v.reveal_entry + 2);", "reveal next tile", "world_map", "dialogue,window"),
-    ("src/game/dialogue.cpp", "if (row == 2 || (row == 1 && v.rows == 2))", "if (row == 2 || row == 1)", "3-row reveal", "story_duel2", "dialogue,window"),
-    ("src/game/dialogue.cpp", "const uint8_t x = uint8_t((lo(v.pos) + 0x11) & 0x1F);", "const uint8_t x = uint8_t((lo(v.pos) + 0x10) & 0x1F);", "arrow column", "world_map", "dialogue,window"),
-    ("src/game/dialogue.cpp", "draw_arrow((t & 0x10) ? uint16_t(FLIP_V | TILE_EDGE) : uint16_t(TILE_ARROW));", "draw_arrow((t & 0x08) ? uint16_t(FLIP_V | TILE_EDGE) : uint16_t(TILE_ARROW));", "arrow blink period", "world_map", "dialogue,window"),
-    ("src/game/dialogue.cpp", "if (m_bus.read8(text::string_address(m_bus, id)) == text::SPEAKER)", "if (m_bus.read8(text::string_address(m_bus, id)) == text::END)", "speaker line flag", "world_map", "dialogue,window"),
-    ("src/game/dialogue.cpp", "else if (c == 0x17)", "else if (c == 0x16)", "scan code 17 quirk", "world_map", "dialogue,window"),
-    ("src/game/dialogue.cpp", "v.answer = uint8_t(v.cursor + 1);", "v.answer = v.cursor;", "yes/no answer", "deck_save", "dialogue,window"),
+    ("src/game/dialogue.cpp", "if (v.rows == 2)\n\t\treturn after_page();", "if (v.rows != 0)\n\t\treturn after_page();", "3-row reveal", "story_duel2", "dialogue,window"),
+    ("src/game/dialogue.cpp", "a(r, uint8_t(A(r) + 0x11));", "a(r, uint8_t(A(r) + 0x10));", "arrow column", "world_map", "dialogue,window"),
+    ("src/game/dialogue.cpp", "draw_arrow((A(r) & 0x10) ?", "draw_arrow((A(r) & 0x08) ?", "arrow blink period", "world_map", "dialogue,window"),
+    ("src/game/dialogue.cpp", "if (m_bus.read8(r.xde) == text::SPEAKER)", "if (m_bus.read8(r.xde) == text::END)", "speaker line flag", "world_map", "dialogue,window"),
+    ("src/game/dialogue.cpp", "} else if (C(r) == 0x17) {", "} else if (C(r) == 0x16) {", "scan code 17 quirk", "world_map", "dialogue,window"),
+    ("src/game/dialogue.cpp", "a(r, uint8_t(v.cursor + 1));", "a(r, v.cursor);", "yes/no answer", "deck_save", "dialogue,window"),
     ("src/game/dialogue.cpp", "m_slot.timer = kAnswerFrames;", "m_slot.timer = 0x0F;", "answer delay", "reload", "dialogue,window"),
-    ("src/game/dialogue.cpp", "const uint8_t y = uint8_t((hi(v.pos) + v.text_y + 2 * m_bus.read8(rec + 1)) & 0x1F);", "const uint8_t y = uint8_t((hi(v.pos) + v.text_y + m_bus.read8(rec + 1)) & 0x1F);", "cursor row", "reload", "dialogue,window"),
-    ("src/game/dialogue.cpp", "if (v.default_mode == v.mode)", "if (v.default_mode != v.mode)", "open sound", "deck_save", "dialogue,window"),
+    ("src/game/dialogue.cpp", "c(r, uint8_t(C(r) * 2));", "c(r, C(r));", "cursor row", "reload", "dialogue,window"),
+    ("src/game/dialogue.cpp", "if (v.mode == A(r))\n\t\tm_rom.sound(SND_PAGE);", "if (v.mode != A(r))\n\t\tm_rom.sound(SND_PAGE);", "open sound", "deck_save", "dialogue,window"),
     ("src/game/dialogue.cpp", "v.text_tiles = 0x24;", "v.text_tiles = 0x25;", "2-row tile count", "reload", "dialogue,window"),
     ("src/game/dialogue.cpp", "if ((mode & field) == 0)", "if ((mode & field) != 0)", "say_mode merge", "world_map", "dialogue,window"),
     ("src/game/dialogue.cpp", "if (count >= 8)", "if (count >= 7)", "queue size", "world_map", "dialogue,window"),
-    ("src/game/dialogue.cpp", "text::draw_glyph(bus, text::tile_address(TILE_ARROW), uint16_t(base + 5), font);", "text::draw_glyph(bus, text::tile_address(TILE_ARROW), uint16_t(base + 4), font);", "arrow glyph", "reload", "dialogue,window"),
+    ("src/game/dialogue.cpp", "bc(r, uint16_t(lo16(r.xhl) + 2));  // the arrow", "bc(r, uint16_t(lo16(r.xhl) + 1));  // the arrow", "arrow glyph", "reload", "dialogue,window"),
     ("src/game/dialogue.cpp", "if (v.status == text::TEXT_END) {", "if (v.status == text::TEXT_FULL_AT_BREAK) {", "next id at text end", "world_map", "dialogue,window"),
+    # registers the steps leave (read by later ROM code)
+    ("src/game/dialogue.cpp", "de(r, uint16_t(lo16(r.xde) - 1));", "de(r, uint16_t(lo16(r.xde) - 2));", "label corner tile (DE)", "world_map", "dialogue,window"),
+    ("src/game/dialogue.cpp", "\t} while (--n);\n\th(r, 0);", "\t} while (--n);", "tile fill leaves H = 0", "reload", "dialogue,window"),
+    ("src/game/dialogue.cpp", "w(r, v.flags & 0x1F);", "w(r, uint8_t(v.flags & 0x1F) | 0x40);", "done: W", "reload", "dialogue,window"),
+    ("src/game/dialogue.cpp", "a(r, v.mode & WAIT_MASK);\n\tresume_at(WAIT_KEY_ONLY);", "a(r, v.mode & REVEAL_MASK);\n\tresume_at(WAIT_KEY_ONLY);", "after page: A", "world_map", "dialogue,window"),
+    ("src/game/dialogue.cpp", "\tr.xix = s;\n\t\tm_slot.resume_at(s);", "\tm_slot.resume_at(s);", "continuation in XIX", "reload", "dialogue,window"),
+    ("src/game/dialogue.cpp", "c(r, uint8_t(C(r) + A(r) - 1));  // right column", "c(r, uint8_t(C(r) + A(r)));  // right column", "backdrop: C", "story_duel", "dialogue,window"),
+    ("src/game/dialogue.cpp", "r.xix = text::kCharRam + 16;", "r.xix = text::kCharRam;", "frame glyphs: XIX", "reload", "dialogue,window"),
+    ("src/game/routines_dialogue.cpp", "\tset_byte0(r.xhl, o.high);", "", "fill: L", "reload", "display"),
+    ("src/game/routines_dialogue.cpp", "\tset_byte1(r.xhl, cols);", "\tset_byte1(r.xhl, 0);", "fill at once: H", "story_duel", "display"),
+    ("src/game/routines_dialogue.cpp", "\tr.set_carry(o.queued);", "\tr.set_carry(true);", "fill: carry", "story_duel", "display"),
+    ("src/game/display.cpp", "\tout.last = e;", "\tout.last = first;", "fill at once: E", "story_duel", "display"),
     # task list
     ("src/game/task.cpp", "if (next >= ring_bytes)", "if (next > ring_bytes)", "pool ring wrap", "tutorial", "task"),
     ("src/game/task.cpp", "run = !(pause & 0x8000);", "run = !(pause & 0x4000);", "pause bit", "tutorial", "task"),
@@ -67,6 +80,14 @@ MUTS = [
     ("src/game/screens.cpp", "for (uint32_t i = 0; i <= w; ++i)", "for (uint32_t i = 0; i < w; ++i)", "number terminator", "reload", "list,text"),
     ("src/game/routines_screens.cpp", "uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0x7F)", "uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0xFF)", "owned flag bit", "reload", "list,text"),
     ("src/game/routines_screens.cpp", "set_byte0(r.xwa, uint8_t(bus.read8(r.xhl) & 3));", "set_byte0(r.xwa, uint8_t(bus.read8(r.xhl) & 1));", "kind icon index", "reload", "list,text"),
+    # card list page (wave 5)
+    ("src/game/screens.cpp", "set_lo16(r.xde, bus.read8(r.xix + int16_t(lo16(r.xwa))));", "set_lo16(r.xde, bus.read8(r.xix + int16_t(lo16(r.xwa)) + 1));", "page: display order", "deck_save", "list.page"),
+    ("src/game/screens.cpp", "if (lo16(r.xbc) >= kRows)", "if (lo16(r.xbc) > kRows)", "page: 8 rows", "deck_save", "list.page"),
+    ("src/game/screens.cpp", "r.xiy = record + (queued ? kRecordSize : 8);", "r.xiy = record + (queued ? kRecordSize - 1 : 8);", "page: XIY past the record", "deck_save", "list.page"),
+    ("src/game/screens.cpp", "0x2000 | kKindTiles", "0x0000 | kKindTiles", "page: kind map entry", "deck_save", "list.page"),
+    ("src/game/screens.cpp", "h(r, kCountWidth * kRows);", "h(r, kCountWidth * kRows - 1);", "page: count tiles cleared", "deck_save", "list.page"),
+    ("src/game/screens.cpp", "bc(r, uint16_t(byte0(r.xbc) * tiles + kNameTiles));", "bc(r, uint16_t(byte0(r.xbc) * 7 + kNameTiles));", "page: name tile stride", "deck_save", "list.page"),
+    ("src/game/display.cpp", "\t} while (left >= cols);", "\t} while (left > cols);", "panel rows", "deck_save", "list.page"),
 ]
 
 

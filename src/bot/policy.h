@@ -20,7 +20,23 @@ struct PolicyOptions {
 	int verbose = 1;
 	int max_duels = 1000;
 	uint64_t after = 0;    // follow the --input script until this frame (replaying a recording)
-	bool free_duels = false;  // accept the optional duels offered at places
+	int free_duels = 0;    // accept up to this many of the optional duels offered at places
+	// Rebuild the deck (town map OPTION MENU -> CARD MENU -> deck 1) after every duel
+	// won and every card got in a shop, from all cards owned (deck.h).
+	bool build_deck = false;
+	// Save the game (town map OPTION MENU -> SAVE) on the map after every duel won
+	// and every card got in a shop or the trade machine; save_at: also the first
+	// time the map is up at or after this frame.
+	bool save = false;
+	uint64_t save_at = 0;
+	// Ask Zett for support hints (club room) whenever offered, showing every card the
+	// hint list offers once (texts 3200-3552).
+	bool hints = false;
+	// After a story duel lost: back to the main menu (saving on the way), free battles
+	// until this many are won (at most 3 x grind + 2 tried), then the story again.
+	int grind = 0;
+	// After each deck build, view every owned card in the card album (both pages).
+	bool album = false;
 	// Debugging: append work RAM 0x4000-0x6FFF (0x3000 bytes) per frame from
 	// frame dump_from to dump_to into dump_path (the ram.bin layout of --oracle-dump).
 	uint64_t dump_from = 0, dump_to = 0;

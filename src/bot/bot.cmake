@@ -1,6 +1,7 @@
 # Duel/story bot (docs/notes-duel.md): a library used by ngpc-run --bot.
 add_library(cf2bot STATIC
   src/bot/bot.cpp
+  src/bot/deck.cpp
   src/bot/duel.cpp
   src/bot/game_view.cpp
   src/bot/menu_nav.cpp
@@ -22,3 +23,4 @@ add_test(NAME bot_duel_plan COMMAND cf2bot-tests duel_plan)
 add_test(NAME bot_counter COMMAND cf2bot-tests counter)
 add_test(NAME bot_menu_nav COMMAND cf2bot-tests menu_nav)
 add_test(NAME bot_town_walker COMMAND cf2bot-tests town_walker)
+add_test(NAME bot_deck_plan COMMAND cf2bot-tests deck_plan)

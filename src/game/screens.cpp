@@ -3,9 +3,220 @@
 // formatter they use (0x2182B1). Evidence: docs/notes-game.md (2026-11-22).
 #include "screens.h"
 
+#include "display.h"
+#include "layout.h"
+#include "routines.h"
+
 #include <initializer_list>
 
 namespace cf2::game::screens {
+
+namespace {
+
+// ROM routines of the list screen the page loop calls (no readable versions;
+// what each does is a guess from a first look at the disassembly).
+enum : uint32_t {
+	LIST_SETUP_1 = 0x253445,
+	LIST_SETUP_2 = 0x25347A,
+	LIST_SETUP_3 = 0x252233,
+	LIST_SETUP_4 = 0x253323,
+	LIST_SETUP_5 = 0x2533FD,
+	CLEAR_ITEMS = 0x253399,  // clears the row cards (+0x10 of the record at +0x32)
+	SKIP_PAGES = 0x252286,   // WA = index in display order of the page's first owned card
+	FIX_CURSOR = 0x2533DD,   // keeps the cursor row inside the rows drawn
+	ROWS_RESET = 0x2533CA, ROWS_ADD = 0x2533D4, ROW_ITEM = 0x2533B3,
+	COUNT_CELL = 0x2522C9, KIND_CELL = 0x252326,
+	DRAW_CARD_NAME = 0x206651,
+	// the album page
+	ALBUM_SETUP = 0x252626,
+	ALBUM_FIRST = 0x252647,        // DE = page (XIZ+0x47) * 8
+	ALBUM_SEEN = 0x252650,         // WA = 0x550E + card (A), bit 7 = seen; XIY = its address
+	ALBUM_COUNT_CELL = 0x252672,   // copies owned (2 tiles at 0x1A0 + 2 * row)
+	ALBUM_NUMBER_CELL = 0x2526A1,  // tab letter + number (4 tiles at 0x140 + 4 * row)
+};
+constexpr uint16_t kAlbumNumberTiles = 0x140;
+constexpr uint8_t kAlbumNumberWidth = 4, kAlbumCountWidth = 2;
+
+constexpr uint32_t kDisplayOrder = 0x66EC;  // u8 per index: card offset within the tab
+constexpr uint32_t kTabSizes = 0x253462;    // u16 per tab: cards in the tab
+constexpr uint16_t kNameTiles = 0x160, kCountTiles = 0x1A0, kKindTiles = 0x1E0;
+constexpr uint8_t kRows = 8, kCountWidth = 5;
+// a tile copied, a card index looked at: fit to cf2-fntest --cost-report per page
+// (they also absorb the cells' estimate errors)
+constexpr int kTileCopyCost = 118, kAlbumTileCost = 84, kIndexCost = 40;
+// The ROM's command records the page puts its cells on the map with
+// (0x251F28 names, 0x251F36 counts, 0x251F1A kinds); 14 bytes each.
+constexpr uint32_t kKindRecord = 0x251F1A, kRecordSize = 14;
+
+void wa(Regs &r, uint16_t v) { set_lo16(r.xwa, v); }
+void bc(Regs &r, uint16_t v) { set_lo16(r.xbc, v); }
+void h(Regs &r, uint8_t v) { set_byte1(r.xhl, v); }
+
+// 0x2067D5 (WA = glyph) / 0x2067D8 (glyph 0x40): H copies of a glyph into the
+// tiles from BC. Leaves H = 0, every other register as it was.
+void fill_tiles(Bus &bus, Regs &r, uint16_t glyph, int tile_cost = kTileCopyCost)
+{
+	const uint32_t desc = bus.read32(0x28D000);
+	const uint32_t src = bus.read32(desc + 2) + uint16_t(glyph << 4);
+	uint32_t dest = uint16_t(0xA000 + uint16_t(lo16(r.xbc) << 4));
+	unsigned n = byte1(r.xhl) ? byte1(r.xhl) : 256;
+	do {
+		for (uint32_t i = 0; i < 16; ++i)
+			bus.write8(dest + i, bus.read8(src + i));
+		dest += 16;
+		bus.charge(tile_cost);
+	} while (--n);
+	h(r, 0);
+}
+
+// 0x2522AD with `tiles` name tiles per row: the card's name (card = DE + the
+// tab's first card) into tiles 0x160 + tiles * row (row = C). BC and DE kept.
+void name_cell(Bus &bus, Regs &r, uint8_t tiles)
+{
+	const uint16_t row_bc = lo16(r.xbc), de = lo16(r.xde);
+	wa(r, uint16_t(de + ListScreen(bus, r.xiz).first_card));
+	bc(r, uint16_t(byte0(r.xbc) * tiles + kNameTiles));
+	set_hi16(r.xwa, 0x0103);  // paper 1, ink 3
+	h(r, tiles);
+	call_routine(DRAW_CARD_NAME, r, bus);
+	set_lo16(r.xde, de);
+	bc(r, row_bc);
+}
+
+// 0x200919 with one opcode-8 record (no text): XIY moves past the record (only
+// past its first 8 bytes when the queue was full); every other register but F
+// is saved by 0x200919.
+void put_cells(Bus &bus, Regs &r, uint8_t flags, uint8_t x, uint8_t y, uint8_t cols, uint8_t tiles, uint16_t entry,
+               uint32_t record)
+{
+	const bool queued = display::panel(bus, flags, display::record_address(x, y), cols, tiles, entry);
+	r.xiy = record + (queued ? kRecordSize : 8);
+}
+
+} // namespace
+
+void list_page(Bus &bus, Regs &r)
+{
+	bus.charge(300);
+	for (uint32_t a : { LIST_SETUP_1, LIST_SETUP_2, LIST_SETUP_3, LIST_SETUP_4, LIST_SETUP_5 })
+		call_routine(a, r, bus);
+	const uint8_t name_tiles = uint8_t(layout::get(layout::LIST_NAME_TILES));
+	// blank the cells: names, counts (opaque blank), kind icons (transparent)
+	bc(r, kNameTiles);
+	h(r, uint8_t(name_tiles * kRows));
+	fill_tiles(bus, r, 0x40);
+	bc(r, kCountTiles);
+	h(r, kCountWidth * kRows);
+	fill_tiles(bus, r, 0x40);
+	wa(r, 0x20);
+	bc(r, kKindTiles);
+	h(r, kRows);
+	fill_tiles(bus, r, 0x20);
+	call_routine(ROWS_RESET, r, bus);
+	call_routine(CLEAR_ITEMS, r, bus);
+	r.xix = kOwned;
+	set_byte0(r.xbc, kRows);
+	call_routine(SKIP_PAGES, r, bus);  // WA = the first index of the page
+
+	// one row for each owned card, in display order, until 8 rows or the tab ends
+	ListScreen s(bus, r.xiz);
+	bc(r, 0);
+	for (;;) {
+		bus.charge(kIndexCost);
+		r.xix = kDisplayOrder;
+		set_lo16(r.xde, bus.read8(r.xix + int16_t(lo16(r.xwa))));  // DE = the card's offset in the tab
+		set_lo16(r.xix, uint16_t(kOwned + s.first_card + lo16(r.xde)));
+		if (bus.read8(r.xix) != 0) {
+			bus.charge(120);
+			const uint16_t index = lo16(r.xwa);
+			name_cell(bus, r, name_tiles);
+			for (uint32_t a : { COUNT_CELL, KIND_CELL, ROW_ITEM, ROWS_ADD })
+				call_routine(a, r, bus);
+			wa(r, index);
+			bc(r, uint16_t(lo16(r.xbc) + 1));
+			if (lo16(r.xbc) >= kRows)
+				break;
+		}
+		wa(r, uint16_t(lo16(r.xwa) + 1));
+		r.xix = kTabSizes;
+		set_lo16(r.xhl, uint16_t(s.tab * 2));
+		if (lo16(r.xwa) >= bus.read16(r.xix + int16_t(lo16(r.xhl))))
+			break;
+	}
+
+	// the cells on the map: names and counts on plane 2, the kind icons on plane 1
+	const uint8_t top = uint8_t(layout::get(layout::LIST_TOP));
+	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::LIST_NAME_X)), top, name_tiles,
+	          uint8_t(name_tiles * kRows), 0x0200 | kNameTiles, kKindRecord + kRecordSize);
+	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::LIST_COUNT_X)), top, kCountWidth,
+	          kCountWidth * kRows, 0x0200 | kCountTiles, kKindRecord + 2 * kRecordSize);
+	put_cells(bus, r, 0, uint8_t(layout::get(layout::LIST_KIND_X)), top, 1, kRows, 0x2000 | kKindTiles, kKindRecord);
+	call_routine(FIX_CURSOR, r, bus);
+}
+
+void album_page(Bus &bus, Regs &r)
+{
+	bus.charge(300);
+	for (uint32_t a : { LIST_SETUP_1, LIST_SETUP_2, ALBUM_SETUP, LIST_SETUP_5 })
+		call_routine(a, r, bus);
+	const uint8_t name_tiles = uint8_t(layout::get(layout::ALBUM_NAME_TILES));
+	// blank the cells: names, numbers, counts (opaque blank), kind icons (transparent)
+	bc(r, kNameTiles);
+	h(r, uint8_t(name_tiles * kRows));
+	fill_tiles(bus, r, 0x40, kAlbumTileCost);
+	bc(r, kAlbumNumberTiles);
+	h(r, kAlbumNumberWidth * kRows);
+	fill_tiles(bus, r, 0x40, kAlbumTileCost);
+	bc(r, kCountTiles);
+	h(r, kAlbumCountWidth * kRows);
+	fill_tiles(bus, r, 0x40, kAlbumTileCost);
+	wa(r, 0x20);
+	bc(r, kKindTiles);
+	h(r, kRows);
+	fill_tiles(bus, r, 0x20, kAlbumTileCost);
+	call_routine(ROWS_RESET, r, bus);
+	call_routine(ALBUM_FIRST, r, bus);  // DE = page * 8
+
+	// one row per card index of the tab, 8 per page: number always, the rest
+	// only for a card the player has seen
+	ListScreen s(bus, r.xiz);
+	bc(r, 0);
+	for (;;) {
+		bus.charge(kIndexCost);
+		const uint16_t index = lo16(r.xde);
+		r.xix = kDisplayOrder;
+		set_lo16(r.xde, bus.read8(r.xix + int16_t(index)));  // DE = the card's offset in the tab
+		call_routine(ALBUM_SEEN, r, bus);                     // A = 0x550E + card, bit 7: seen
+		if (byte0(r.xwa) & 0x80) {
+			name_cell(bus, r, name_tiles);
+			call_routine(ALBUM_COUNT_CELL, r, bus);
+			call_routine(KIND_CELL, r, bus);
+		}
+		call_routine(ALBUM_NUMBER_CELL, r, bus);
+		call_routine(ROWS_ADD, r, bus);
+		set_lo16(r.xde, index);
+		bc(r, uint16_t(lo16(r.xbc) + 1));
+		if (lo16(r.xbc) >= kRows)
+			break;
+		set_lo16(r.xde, uint16_t(index + 1));
+		r.xix = kTabSizes;
+		set_lo16(r.xhl, uint16_t(s.tab * 2));
+		if (lo16(r.xde) >= bus.read16(r.xix + int16_t(lo16(r.xhl))))
+			break;
+	}
+
+	// the cells on the map (ROM records 0x2525FC names, 0x2525E0 numbers,
+	// 0x25260A counts, 0x2525EE kinds)
+	const uint8_t top = uint8_t(layout::get(layout::LIST_TOP));
+	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::ALBUM_NAME_X)), top, name_tiles,
+	          uint8_t(name_tiles * kRows), 0x0200 | kNameTiles, 0x2525FC);
+	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::ALBUM_NUMBER_X)), top, kAlbumNumberWidth,
+	          kAlbumNumberWidth * kRows, 0x0200 | kAlbumNumberTiles, 0x2525E0);
+	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::ALBUM_COUNT_X)), top, kAlbumCountWidth,
+	          kAlbumCountWidth * kRows, 0x0200 | kCountTiles, 0x25260A);
+	put_cells(bus, r, 0, uint8_t(layout::get(layout::ALBUM_KIND_X)), top, 1, kRows, 0x2000 | kKindTiles, 0x2525EE);
+	call_routine(FIX_CURSOR, r, bus);
+}
 
 uint32_t number_text(Bus &bus, uint32_t buf, uint16_t value, uint8_t width, bool big)
 {

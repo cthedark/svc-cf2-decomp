@@ -4,10 +4,22 @@
 // Behaviour follows the ROM routine exactly, including its corner cases, since
 // the rest of the game (cursor code, window code) relies on the variables and
 // registers it leaves. Evidence: docs/notes-game.md.
+//
+// Language packs (src/game/l10n.h): a string in the overlay, or a RAM string
+// that matches a translation, is drawn by the "pack path" below instead: its
+// characters are laid out with the pack's fonts (l10n_layout.h: proportional
+// widths, word wrap, per-character breaks for CJK) and packed into the tiles of
+// the area the caller gave, from `dest` on, never more than `capacity` of them.
+// Control codes, prompts, menus and inserts behave as in the ROM path, and a
+// row break the layout makes acts like a {br} there, so the dialogue box, the
+// window code and the cursor code see the same results they would for a ROM
+// string. Without a language the pack path never runs.
 #include "text_render.h"
 
 #include "cards.h"
 #include "l10n.h"
+
+#include <vector>
 
 namespace cf2::game::text {
 
@@ -26,9 +38,13 @@ constexpr uint8_t kFirstMenuTile = 10;  // prompts, choices and menus draw from 
 // Per-character cost estimates (CPU states) on top of the glyph itself.
 constexpr int kCharCost = 45, kInsertCost = 150, kMenuItemCost = 200;
 
+constexpr uint32_t kRamEnd = 0x200000;  // below: RAM and I/O; a source there may be a copy of a translated string
+
+using l10n::Piece;
+
 class Renderer {
 public:
-	Renderer(Bus &bus, TextArea &area) : m_bus(bus), m_a(area), m_win(bus) {}
+	Renderer(Bus &bus, TextArea &area) : m_bus(bus), m_a(area), m_win(bus), m_lang(l10n::active()) {}
 
 	TextResult text(uint32_t src);
 	TextResult plain(uint32_t src);
@@ -38,12 +54,16 @@ private:
 	Bus &m_bus;
 	TextArea &m_a;
 	TextWindow m_win;
+	const l10n::Language *m_lang;  // the active language pack, or nullptr
+	l10n::RamMatch m_part;          // the RAM string being drawn through a RamFormat ({part})
 
 	uint8_t byte(uint32_t &p) { return m_bus.read8(p++); }
 	bool full() const { return m_a.count >= m_a.capacity; }
+	uint16_t tile_index() const { return uint16_t(((m_a.dest & 0xFFFF) - kCharRam) / 16); }
 
 	void put_glyph(uint16_t glyph)
 	{
+		l10n::audit().cell(tile_index(), m_a.count < m_a.capacity);
 		draw_glyph(m_bus, m_a.dest, glyph, m_a.colours);
 		m_a.dest += 16;
 		++m_a.column;
@@ -76,10 +96,43 @@ private:
 	TextResult yes_no(uint32_t p, uint8_t cursor);
 	TextResult choices(uint32_t p, uint8_t n);
 	TextResult menu(uint32_t p);
+
+	// --- the pack path ---------------------------------------------------------
+	enum class Ctx {
+		Text,   // a main-table string: stops at 00, 0B and the prompt/choice/menu codes
+		Label,  // a choice or menu item label: stops at 00 and 0B
+		Name,   // a name or plain string: stops at 00 only; 10 inserts the player's name
+	};
+	struct Run {
+		std::vector<Piece> pieces;
+		uint32_t stop = 0;  // address of the byte that ended the run
+	};
+	bool pack(uint32_t p) const { return m_lang && l10n::Language::in_overlay(p); }
+	bool from_ram(uint32_t &p, l10n::RamMatch &m) const;
+	Run decode(uint32_t p, Ctx ctx, const l10n::RamMatch &part, int depth = 0);
+	int insert_tiles(uint8_t code, int &ahead, int depth);
+	int name_tiles(uint32_t src, int depth);
+	int number_tiles(uint32_t value);
+	std::vector<Piece> number_pieces(uint32_t value) const;
+	int room() const;
+	void put_tile(const font::Tile &t);
+	bool put_cells(const std::vector<font::Tile> &cells);
+	bool draw_pieces(const Run &r, size_t begin, size_t end, uint32_t &stopped);
+	TextResult text_pack(uint32_t p);
+	TextStatus name_pack(uint32_t &p);
+	bool label_pack(uint32_t &p, uint8_t limit);
+	void draw_part();
 };
 
 TextResult Renderer::text(uint32_t p)
 {
+	if (m_lang) {
+		if (pack(p))
+			return text_pack(p);
+		if (from_ram(p, m_part))
+			return text_pack(p);
+		l10n::audit().rom_source(m_bus, p);
+	}
 	for (;;) {
 		const uint8_t c = byte(p);
 		if (c >= FIRST_GLYPH || c == 0x0F) {  // 0F is not a control code: drawn as glyph 0x0F
@@ -199,6 +252,15 @@ void Renderer::insert_string(uint32_t src)
 // ROM converts the low 24 bits).
 void Renderer::number(uint32_t value)
 {
+	if (m_lang && m_lang->numbers().on) {  // the pack's digits and grouping
+		Run r;
+		r.pieces = number_pieces(value);
+		const l10n::Fit f = l10n::fit(r.pieces, m_lang->fonts(), m_a.capacity - m_a.count, l10n::Mode::Clip);
+		uint32_t stopped = 0;
+		if (!f.rows.empty())
+			draw_pieces(r, 0, f.rows[0].end, stopped);
+		return;
+	}
 	value &= 0xFFFFFF;
 	uint8_t digits[8];
 	for (int i = 7; i >= 0; --i) {
@@ -222,6 +284,13 @@ void Renderer::number(uint32_t value)
 
 TextStatus Renderer::name(uint32_t &p)
 {
+	if (m_lang) {
+		if (pack(p))
+			return name_pack(p);
+		if (from_ram(p, m_part))
+			return name_pack(p);
+		l10n::audit().rom_source(m_bus, p);
+	}
 	for (;;) {
 		const uint8_t c = byte(p);
 		if (c == END)
@@ -244,6 +313,8 @@ bool Renderer::label(uint32_t &p, uint8_t limit)
 	m_a.capacity = limit;
 	m_a.column = 0;
 	m_a.count = 0;
+	if (pack(p))
+		return label_pack(p, limit);
 	for (;;) {
 		const uint8_t c = byte(p);
 		if (c == END)
@@ -275,16 +346,19 @@ TextResult Renderer::yes_no(uint32_t p, uint8_t cursor)
 	m_win.item_offset[1] = 6;
 	const bool alt = m_win.alt_prompt != 0;
 	m_win.items = kYesNoItems[alt][two_rows];
-	// l10n hook 4: a translated label (two-byte glyphs; the ROM label has none,
-	// so glyph_of draws it exactly as before)
+	// l10n hook 4: a translated label (no-op without a language)
 	uint32_t q = l10n::remap(alt ? kYesNoLabelAlt : kYesNoLabel);
-	for (;;) {
-		const uint8_t c = byte(q);
-		if (c == END)
-			break;
-		put_glyph(glyph_of(c, q));
-		if (full())
-			break;
+	if (pack(q)) {
+		name_pack(q);
+	} else {
+		for (;;) {
+			const uint8_t c = byte(q);
+			if (c == END)
+				break;
+			put_glyph(glyph_of(c, q));
+			if (full())
+				break;
+		}
 	}
 	return { p, TEXT_YES_NO, m_a.count, cursor ? uint8_t(YES_NO_DEFAULT_NO) : uint8_t(YES_NO) };
 }
@@ -376,6 +450,12 @@ TextResult Renderer::menu(uint32_t p)
 
 TextResult Renderer::plain(uint32_t p)
 {
+	if (m_lang && (pack(p) || from_ram(p, m_part))) {
+		const TextStatus st = name_pack(p);
+		return { p, st, m_a.count };
+	}
+	if (m_lang)
+		l10n::audit().rom_source(m_bus, p);
 	for (;;) {
 		const uint8_t c = byte(p);
 		if (c == END)
@@ -384,6 +464,382 @@ TextResult Renderer::plain(uint32_t p)
 		if (full())
 			return { p, m_bus.read8(p) == END ? TEXT_END : TEXT_FULL, m_a.count };
 	}
+}
+
+// --- the pack path -------------------------------------------------------------
+
+// A RAM source that is a copy of a translated string (or a RamFormat): `p`
+// becomes the translation to draw.
+bool Renderer::from_ram(uint32_t &p, l10n::RamMatch &m) const
+{
+	if ((p & 0xFFFFFF) >= kRamEnd)
+		return false;
+	l10n::RamMatch found;
+	if (!m_lang->ram_lookup(m_bus, p & 0xFFFFFF, found))
+		return false;
+	m = found;
+	p = found.text;
+	return true;
+}
+
+// Rows of the area: a row break acts like the ROM's 0B, which pads to
+// row_width. An area whose row width is not a usable row (0, or wider than the
+// area) has one row: text there is clipped instead of wrapped.
+int Renderer::room() const
+{
+	if (m_a.row_width > 0 && m_a.row_width <= m_a.capacity)
+		return m_a.row_width;
+	return 0;
+}
+
+// The pieces of one run of an overlay string starting at `p`, up to the byte
+// that ends the run in context `ctx`. Inserts are measured with the arguments
+// they will take (peeked, not taken).
+Renderer::Run Renderer::decode(uint32_t p, Ctx ctx, const l10n::RamMatch &part, int depth)
+{
+	Run r;
+	int ahead = 0;
+	for (int guard = 0; guard < 4096; ++guard) {
+		const uint32_t at = p;
+		const uint8_t c = m_bus.read8(p);
+		Piece pc;
+		pc.pos = at;
+		if (c == END) {
+			r.stop = at;
+			return r;
+		}
+		if (ctx != Ctx::Name && c == NEWLINE) {
+			r.stop = at;
+			return r;
+		}
+		if (ctx == Ctx::Text && (c == CHOICE2 || c == CHOICE3 || c == YES_NO || c == YES_NO_DEFAULT_NO || c == MENU)) {
+			r.stop = at;
+			return r;
+		}
+		if (ctx == Ctx::Text && c == SPEAKER) {
+			p += 2;
+			continue;
+		}
+		if (c >= PAGE1 && c <= PAGE_LAST) {
+			const uint16_t g = uint16_t(c << 8 | m_bus.read8(p + 1));
+			p += 2;
+			if (g >= l10n::kCharGlyphFirst && g < l10n::kColGlyph) {
+				char32_t cp = m_lang->char_at(at);
+				if (!cp)
+					cp = m_lang->char_of_glyph(g);
+				pc.kind = cp == U' ' ? Piece::Space : cp == 0x200B ? Piece::Zwsp : Piece::Char;
+				pc.cp = cp;
+			} else if (g == l10n::kPartGlyph) {
+				pc.kind = Piece::Tiles;
+				pc.what = l10n::kPartPiece;
+				int n = 0;
+				for (uint32_t k = 0; k < part.part_len; ++k) {
+					const uint8_t b = m_bus.read8(part.part + k);
+					if (b >= PAGE1 && b <= PAGE_LAST)
+						++k;
+					++n;
+				}
+				pc.tiles = n;
+			} else if (g >= l10n::kColGlyph) {
+				pc.kind = Piece::Col;
+				pc.tiles = g - l10n::kColGlyph;
+			} else {
+				pc.kind = Piece::Tiles;
+				pc.tiles = 1;
+				pc.what = g;
+			}
+			r.pieces.push_back(pc);
+			continue;
+		}
+		++p;
+		if (c >= INSERT_FIRST && c <= INSERT_LAST && (ctx != Ctx::Name || c == uint8_t(Insert::PlayerName))) {
+			if (c > uint8_t(Insert::Number24))
+				continue;  // 1A-1F insert nothing
+			pc.kind = Piece::Tiles;
+			pc.what = uint16_t(l10n::kInsertPiece | c);
+			pc.tiles = insert_tiles(c, ahead, depth);
+			r.pieces.push_back(pc);
+			continue;
+		}
+		if (c >= FIRST_GLYPH || c == 0x0F || ctx == Ctx::Name) {  // a ROM glyph
+			pc.kind = Piece::Tiles;
+			pc.tiles = 1;
+			pc.what = c;
+			r.pieces.push_back(pc);
+		}
+		// any other control byte draws nothing
+	}
+	r.stop = p;
+	return r;
+}
+
+int Renderer::insert_tiles(uint8_t code, int &ahead, int depth)
+{
+	TextArgs args(m_bus);
+	uint16_t a = 0, b = 0;
+	switch (Insert(code)) {
+	case Insert::PlayerName:
+		return name_tiles(kPlayerName, depth + 1);
+	case Insert::OpponentName:
+		return name_tiles(kOpponentName, depth + 1);
+	case Insert::CardName:
+	case Insert::CardAbility:
+		if (!args.peek(ahead++, a))
+			return 0;
+		return name_tiles(m_bus.read32(cards::kRecordTable + 4u * a) +
+		                      (Insert(code) == Insert::CardName ? cards::NAME : cards::ABILITY_NAME),
+		                  depth + 1);
+	case Insert::RamString:
+		if (!args.peek(ahead++, a))
+			return 0;
+		return name_tiles(a, depth + 1);
+	case Insert::String:
+	case Insert::String3300:
+	case Insert::String3400: {
+		if (!args.peek(ahead++, a))
+			return 0;
+		uint16_t id = a;
+		if (Insert(code) == Insert::String3300)
+			id = uint16_t(kIdsInsert16 + (a & 0xFF));
+		else if (Insert(code) == Insert::String3400)
+			id = uint16_t(kIdsInsert17 + (a & 0xFF));
+		return name_tiles(l10n::remap_lookup(m_bus.read32(kStringTable + 4u * id)), depth + 1);
+	}
+	case Insert::Number:
+		if (!args.peek(ahead++, a))
+			return 0;
+		return number_tiles(a);
+	case Insert::Number24:
+		if (!args.peek(ahead, a) || !args.peek(ahead + 1, b))
+			return 0;
+		ahead += 2;
+		return number_tiles(uint32_t(b) << 16 | a);
+	default:
+		return 0;
+	}
+}
+
+// Tiles the name drawer will take for the string at `src` (unlimited room).
+int Renderer::name_tiles(uint32_t src, int depth)
+{
+	if (depth > 4)
+		return 0;
+	src = l10n::remap(src);
+	l10n::RamMatch m;
+	if (!pack(src) && from_ram(src, m)) {
+		const Run r = decode(src, Ctx::Name, m, depth + 1);
+		return l10n::measure(r.pieces, m_lang->fonts());
+	}
+	if (pack(src)) {
+		const Run r = decode(src, Ctx::Name, m, depth + 1);
+		return l10n::measure(r.pieces, m_lang->fonts());
+	}
+	int n = 0;
+	for (uint32_t p = src; n < 255;) {
+		const uint8_t c = m_bus.read8(p++);
+		if (c == END)
+			break;
+		if (c == uint8_t(Insert::PlayerName)) {
+			n += name_tiles(kPlayerName, depth + 1);
+			continue;
+		}
+		if (c >= PAGE1 && c <= PAGE_LAST)
+			++p;
+		++n;
+	}
+	return n;
+}
+
+std::vector<Piece> Renderer::number_pieces(uint32_t value) const
+{
+	const l10n::NumberFormat &nf = m_lang->numbers();
+	value &= 0xFFFFFF;
+	std::u32string digits;
+	do {
+		digits.insert(digits.begin(), nf.digits[value % 10]);
+		value /= 10;
+	} while (value);
+	std::vector<Piece> out;
+	for (size_t i = 0; i < digits.size(); ++i) {
+		if (i > 0 && !nf.group.empty() && (digits.size() - i) % size_t(nf.group_size) == 0)
+			for (char32_t g : nf.group) {
+				Piece p;
+				p.cp = g;
+				out.push_back(p);
+			}
+		Piece p;
+		p.cp = digits[i];
+		out.push_back(p);
+	}
+	return out;
+}
+
+int Renderer::number_tiles(uint32_t value)
+{
+	if (m_lang->numbers().on)
+		return l10n::measure(number_pieces(value), m_lang->fonts());
+	value &= 0xFFFFFF;
+	int n = 1;
+	while (value >= 10) {
+		value /= 10;
+		++n;
+	}
+	return n;
+}
+
+void Renderer::put_tile(const font::Tile &t)
+{
+	l10n::audit().cell(tile_index(), m_a.count < m_a.capacity);
+	draw_tile(m_bus, m_a.dest, t, m_a.colours);
+	m_a.dest += 16;
+	++m_a.column;
+	++m_a.count;
+	m_bus.charge(kCharCost);
+}
+
+// Writes the cells a strip handed out; false (and nothing more written) once
+// the area is full.
+bool Renderer::put_cells(const std::vector<font::Tile> &cells)
+{
+	for (const font::Tile &t : cells) {
+		if (full())
+			return false;
+		put_tile(t);
+	}
+	return true;
+}
+
+// The {part} of a RamFormat: the RAM bytes in the ROM's glyphs.
+void Renderer::draw_part()
+{
+	for (uint32_t p = m_part.part, end = m_part.part + m_part.part_len; p < end && !full();)
+		put_glyph(glyph_of(byte(p), p));
+}
+
+// Draws pieces [begin, end) of `r`. False when the area filled up first;
+// `stopped` is then the position of the first piece not (completely) drawn.
+bool Renderer::draw_pieces(const Run &r, size_t begin, size_t end, uint32_t &stopped)
+{
+	const font::Chain &fonts = m_lang->fonts();
+	font::Strip strip;
+	std::vector<font::Tile> cells;
+	auto flush = [&]() {
+		cells.clear();
+		strip.flush(cells);
+		return put_cells(cells);
+	};
+	for (size_t k = begin; k < end; ++k) {
+		const Piece &pc = r.pieces[k];
+		stopped = pc.pos;
+		cells.clear();
+		switch (pc.kind) {
+		case Piece::Char:
+			strip.draw(fonts.glyph_or_fallback(pc.cp), cells);
+			if (!put_cells(cells))
+				return false;
+			break;
+		case Piece::Space:
+			strip.skip(fonts.glyph_or_fallback(pc.cp).advance, cells);
+			if (!put_cells(cells))
+				return false;
+			break;
+		case Piece::Zwsp:
+			break;
+		case Piece::Tiles:
+			if (!flush())
+				return false;
+			if (full() && pc.tiles > 0)
+				return false;
+			if (pc.what & l10n::kInsertPiece)
+				insert(uint8_t(pc.what & 0xFF));
+			else if (pc.what == l10n::kPartPiece)
+				draw_part();
+			else
+				put_glyph(pc.what);
+			break;
+		case Piece::Col:
+			if (!flush())
+				return false;
+			while (m_a.column < pc.tiles && !full())
+				put_glyph(l10n::kBlankGlyph);
+			break;
+		}
+	}
+	stopped = end < r.pieces.size() ? r.pieces[end].pos : r.stop;
+	return flush();
+}
+
+TextResult Renderer::text_pack(uint32_t p)
+{
+	const font::Chain &fonts = m_lang->fonts();
+	for (;;) {
+		const Run r = decode(p, Ctx::Text, m_part);
+		const int rows = room();
+		const l10n::Fit f = rows ? l10n::fit(r.pieces, fonts, rows, l10n::Mode::Wrap, m_a.column)
+		                         : l10n::fit(r.pieces, fonts, m_a.capacity - m_a.count, l10n::Mode::Clip);
+		for (size_t ri = 0; ri < f.rows.size(); ++ri) {
+			uint32_t stopped = r.stop;
+			if (!draw_pieces(r, f.rows[ri].begin, f.rows[ri].end, stopped))
+				return stop_full(stopped, m_a.count);
+			if (ri + 1 < f.rows.size()) {  // a row break: like a 0B before the next row
+				TextResult res;
+				if (line_break(r.pieces[f.rows[ri + 1].begin].pos, res))
+					return res;
+			}
+		}
+		if (f.clipped) {  // the rest of the line does not fit this one-row area
+			const size_t next = f.rows.empty() ? 0 : f.rows[0].end;
+			return stop_full(next < r.pieces.size() ? r.pieces[next].pos : r.stop, m_a.count);
+		}
+		p = r.stop;
+		const uint8_t c = byte(p);
+		if (c == END)
+			return { p, TEXT_END, m_a.count };
+		if (c == NEWLINE) {
+			// An area with no row width has no next row (the ROM's 0B would loop
+			// for ever there): the text goes on in the caller's next area.
+			if (m_a.row_width == 0)
+				return { p, TEXT_FULL_AT_BREAK, m_a.count };
+			TextResult res;
+			if (line_break(p, res))
+				return res;
+			continue;
+		}
+		if (c == YES_NO || c == YES_NO_DEFAULT_NO)
+			return yes_no(p, c == YES_NO ? 0 : 1);
+		if (c == MENU)
+			return menu(p);
+		return choices(p, c == CHOICE2 ? 2 : 3);
+	}
+}
+
+// A name or plain string from the pack: clipped to the room left in the area.
+TextStatus Renderer::name_pack(uint32_t &p)
+{
+	const Run r = decode(p, Ctx::Name, m_part);
+	const l10n::Fit f = l10n::fit(r.pieces, m_lang->fonts(), m_a.capacity - m_a.count, l10n::Mode::Clip);
+	uint32_t stopped = r.stop;
+	const bool drawn = f.rows.empty() || draw_pieces(r, 0, f.rows[0].end, stopped);
+	if (!drawn || f.clipped) {
+		const size_t next = f.rows.empty() ? 0 : f.rows[0].end;
+		p = drawn && next < r.pieces.size() ? r.pieces[next].pos : stopped;
+		return TEXT_FULL;
+	}
+	p = r.stop + 1;
+	return TEXT_END;
+}
+
+// A choice or menu item label from the pack: clipped to `limit` tiles; a label
+// that does not fit is cut and the items after it are still drawn.
+bool Renderer::label_pack(uint32_t &p, uint8_t limit)
+{
+	const Run r = decode(p, Ctx::Label, m_part);
+	const l10n::Fit f = l10n::fit(r.pieces, m_lang->fonts(), limit, l10n::Mode::Clip);
+	uint32_t stopped = r.stop;
+	if (!f.rows.empty())
+		draw_pieces(r, 0, f.rows[0].end, stopped);
+	p = r.stop;
+	return byte(p) == NEWLINE;
 }
 
 } // namespace

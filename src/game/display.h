@@ -61,8 +61,25 @@ struct FillRegs {
 	uint16_t addr = 0;     // WA
 	uint32_t ptr = 0;      // XIX (queued: just past the command)
 	uint8_t high = 0;      // L: map address high byte & 0x98 (plane/map bits ORed into every row)
+	// Drawn at once (0x200FA1 / 0x200FDB): the loop's registers at the end.
+	uint16_t row = 0;      // WA: the row after the last one
+	uint8_t first = 0;     // D: the first cell's offset in its row (bytes)
+	uint8_t last = 0;      // E: the cell offset after the last row's last cell
+	uint16_t entry = 0;    // IX: the map entry after the last cell (counted up for FILL_RUN)
 };
 FillRegs fill_cmd(Bus &bus, Command cmd, uint8_t x, uint8_t y, uint8_t cols, uint8_t rows, uint16_t entry,
                   uint8_t flags);
+
+// Display command lists (0x200919): records of 14 bytes {op, flags, map
+// address, cols, tiles, entry, text (u32), colours}. Opcode 8 (0x200DCD) puts
+// a block of `tiles` consecutive tiles from map entry `entry` on the map at
+// `addr`, `cols` per row (the queued command 8 carries cols and rows), and,
+// unless the text's top byte is 0x40, fills those tiles and draws the text
+// into them. panel() is opcode 8 without text: what the card list pages use.
+// Returns false when the queue was full (nothing queued).
+constexpr uint8_t kPanel = 8;
+bool panel(Bus &bus, uint8_t flags, uint16_t addr, uint8_t cols, uint8_t tiles, uint16_t entry);
+// 0x9000 + 64y + 2x: the map address of cell (x, y) as the records hold it.
+inline uint16_t record_address(uint8_t x, uint8_t y) { return uint16_t(0x9000 + 64 * y + 2 * x); }
 
 } // namespace cf2::game::display

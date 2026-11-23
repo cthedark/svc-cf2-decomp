@@ -123,6 +123,11 @@ void run_rows_add(Regs &r, Bus &bus)
 	bus.charge(30);
 }
 
+// 0x251E76: every register as the ROM leaves it (it ends with ROM helper
+// 0x2533DD on the registers the loop left).
+void run_list_page(Regs &r, Bus &bus) { list_page(bus, r); }
+void run_album_page(Regs &r, Bus &bus) { album_page(bus, r); }
+
 } // namespace
 
 const std::vector<Routine> &screen_routines()
@@ -136,6 +141,8 @@ const std::vector<Routine> &screen_routines()
 		{ 0x2533B3, "list.row_item", "list", run_row_item, { .f = kAllFlags }, "card list: row C's card into the item list" },
 		{ 0x2533CA, "list.rows_reset", "list", run_rows_reset, {}, "card list: row count = 0" },
 		{ 0x2533D4, "list.rows_add", "list", run_rows_add, { .f = kAllFlags }, "card list: row count + 1" },
+		{ 0x251E76, "list.page", "list", run_list_page, { .f = kAllFlags }, "card list: draw a page of rows, cells on the map (layout card_list.*)" },
+		{ 0x25253F, "list.album_page", "list", run_album_page, { .f = kAllFlags }, "card album: draw a page of rows, cells on the map (layout card_album.*)" },
 	};
 	return kScreens;
 }

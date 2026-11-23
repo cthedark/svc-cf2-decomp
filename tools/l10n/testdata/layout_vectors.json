@@ -1,188 +1,36 @@
 {
- "note": "Layout cases shared by the C++ loader test (tools/l10n/tests/test_l10n.cpp) and tools/l10n/test_l10n.py, with tools/l10n/testdata/test.hex8. bytes: the encoding with a fresh glyph table (glyphs numbered 0x300 up in order of first use). lines: tiles per line outside menus; items: [x, y, tiles] per menu item.",
+ "note": "Encoding cases for the C++ loader test (tools/l10n/tests/test_l10n.cpp, suite encode) and the tag cases for tools/l10n/test_l10n.py, with tools/l10n/testdata/test.hex8 (every Latin glyph 4 px, Hangul 8 px). bytes: the encoding with a fresh character table (characters numbered from 0x300 in order of first use; {col:n} = 07 n). tiles: tiles of the last line, inserts at their nominal width. chars: distinct characters.",
  "cases": [
-  {
-   "text": "AB",
-   "tiles": 1,
-   "cells": 1,
-   "lines": [
-    1
-   ],
-   "bytes": "030000"
-  },
-  {
-   "text": "ABa",
-   "tiles": 2,
-   "cells": 2,
-   "lines": [
-    2
-   ],
-   "bytes": "0300030100"
-  },
-  {
-   "text": "A가",
-   "tiles": 2,
-   "cells": 2,
-   "lines": [
-    2
-   ],
-   "bytes": "0300030100"
-  },
-  {
-   "text": "  ",
-   "tiles": 1,
-   "cells": 0,
-   "lines": [
-    1
-   ],
-   "bytes": "4000"
-  },
-  {
-   "text": "A{br}B",
-   "tiles": 2,
-   "cells": 2,
-   "lines": [
-    1,
-    1
-   ],
-   "bytes": "03000B030100"
-  },
-  {
-   "text": "A\nB",
-   "tiles": 2,
-   "cells": 2,
-   "lines": [
-    1,
-    1
-   ],
-   "bytes": "03000B030100"
-  },
-  {
-   "text": "A{col:3}B",
-   "tiles": 4,
-   "cells": 2,
-   "lines": [
-    4
-   ],
-   "bytes": "03004040030100"
-  },
-  {
-   "text": "{name:player}AB",
-   "tiles": 1,
-   "cells": 1,
-   "lines": [
-    1
-   ],
-   "bytes": "10030000"
-  },
-  {
-   "text": "{g:HP}Ab",
-   "tiles": 2,
-   "cells": 1,
-   "lines": [
-    2
-   ],
-   "bytes": "01EF030000"
-  },
-  {
-   "text": "{speaker:3}AB{yesno:no}",
-   "tiles": 1,
-   "cells": 1,
-   "lines": [
-    1
-   ],
-   "bytes": "080303000D00"
-  },
-  {
-   "text": "{menu:2,0,1}{item:1,0,0,1,0,0}AB{item:5,0,1,0,0,0}a",
-   "tiles": 2,
-   "cells": 2,
-   "lines": [],
-   "items": [
-    [
-     1,
-     0,
-     1
-    ],
-    [
-     5,
-     0,
-     1
-    ]
-   ],
-   "label_offsets": [
-    11,
-    20
-   ],
-   "bytes": "0E0200010B01000001000003000B05000100000003010B00"
-  },
-  {
-   "text": "Z",
-   "tiles": 1,
-   "cells": 1,
-   "lines": [
-    1
-   ],
-   "missing": "Z",
-   "bytes": "030000"
-  },
-  {
-   "text": "A",
-   "plain": true,
-   "fixed": 3,
-   "tiles": 3,
-   "cells": 1,
-   "lines": [
-    3
-   ],
-   "bytes": "0300404000"
-  }
+  { "text": "AB", "tiles": 1, "chars": 2, "bytes": "0300030100" },
+  { "text": "ABa", "tiles": 2, "chars": 3, "bytes": "03000301030200" },
+  { "text": "A가", "tiles": 2, "chars": 2, "bytes": "0300030100" },
+  { "text": "A가A", "tiles": 2, "chars": 2, "bytes": "03000301030000" },
+  { "text": "  ", "tiles": 0, "chars": 1, "bytes": "0300030000" },
+  { "text": "A{br}B", "tiles": 1, "chars": 2, "bytes": "03000B030100" },
+  { "text": "A\nB", "tiles": 1, "chars": 2, "bytes": "03000B030100" },
+  { "text": "A{col:3}B", "tiles": 4, "chars": 2, "bytes": "03000703030100" },
+  { "text": "{name:player}AB", "tiles": 9, "chars": 2, "bytes": "100300030100" },
+  { "text": "{g:HP}Ab", "tiles": 2, "chars": 2, "bytes": "01EF0300030100" },
+  { "text": "{speaker:3}AB{yesno:no}", "tiles": 1, "chars": 2, "bytes": "080303000301 0D00" },
+  { "text": "{menu:2,0,1}{item:1,0,0,1,0,0}AB{item:5,0,1,0,0,0}a", "tiles": 1, "chars": 3,
+    "label_offsets": [11, 22], "bytes": "0E0200010B01000001000003000301 0B05000100000003020B00" },
+  { "text": "Z", "tiles": 1, "chars": 1, "missing": "Z", "bytes": "030000" },
+  { "text": "A", "plain": true, "fixed": 3, "tiles": 1, "chars": 1, "bytes": "0300070300" },
+  { "text": "{part}A", "ram": true, "tiles": 9, "chars": 1, "bytes": "07FF030000" }
  ],
  "errors": [
-  {
-   "text": "{bogus}",
-   "why": "unknown tag"
-  },
-  {
-   "text": "A}",
-   "why": "lone brace"
-  },
-  {
-   "text": "{menu:0,0,0}",
-   "why": "menu count 0"
-  },
-  {
-   "text": "{item:1,2,3}",
-   "why": "item needs 6 numbers"
-  },
-  {
-   "text": "{g:nosuch}",
-   "why": "unknown glyph name"
-  },
-  {
-   "text": "{code:0B}",
-   "why": "0B is {br}"
-  }
+  { "text": "{bogus}", "why": "unknown tag" },
+  { "text": "A}", "why": "lone brace" },
+  { "text": "{menu:0,0,0}", "why": "menu count 0" },
+  { "text": "{item:1,2,3}", "why": "item needs 6 numbers" },
+  { "text": "{g:nosuch}", "why": "unknown glyph name" },
+  { "text": "{code:0B}", "why": "0B is {br}" }
  ],
  "encode_errors": [
-  {
-   "text": "AAAA{col:1}",
-   "why": "col behind the cursor"
-  },
-  {
-   "text": "{num}{col:5}",
-   "why": "col after an insert"
-  },
-  {
-   "text": "ABABAB",
-   "plain": true,
-   "fixed": 2,
-   "why": "longer than a fixed label"
-  },
-  {
-   "text": "{yesno}",
-   "plain": true,
-   "why": "tag not allowed in a plain field"
-  }
+  { "text": "AAAA{col:1}", "why": "col behind the cursor" },
+  { "text": "{num}{col:5}", "why": "col after an insert" },
+  { "text": "ABABAB", "plain": true, "fixed": 2, "why": "longer than a fixed label" },
+  { "text": "{yesno}", "plain": true, "why": "tag not allowed in a plain field" },
+  { "text": "A{part}", "why": "{part} outside a ram.* key" }
  ]
 }

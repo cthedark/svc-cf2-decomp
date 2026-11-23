@@ -44,6 +44,19 @@ bot is the robust path; re-record with it after a timing change.
 | Script | Run with | Recorded by | Reaches |
 |---|---|---|---|
 | `bot_shop` | fresh cart (no save) | bot of 2026-11-22, seed 1 | duel 1 won (frame 9,957), story duel 2 vs Fuwa **won** (32,412), teacher lost (58,294), Kido **won** (91,353), card shop: three cards exchanged for ししおう (92,495); ends at 100,000 |
+| `bot_story` | fresh cart | bot of 2026-11-22 (wave 4), seed 1 | everything `bot_shop` reaches, Dogou won (112,242), Asou lost 8 times; ends at 300,000 |
+| `bot_rooftop` | fresh cart | `bot_shop`'s pads to 100,000, then the wave 5 bot (`save=1,deck=1`) | Dogou won (112,228), Asou lost (133,585), town map OPTION MENU -> CARD MENU -> deck make (6 out, 6 in) -> けってい (135,313), OPTION -> SAVE (135,456); ends at 135,600. Writes the save `work/bot/rooftop1.sav` |
+| `bot_grind` | `--save` a copy of `work/bot/rooftop1.sav` | wave 5 bot, `grind=6,save=1,deck=1`, seed 11 | the rooftop duel lost, BACK TO MAIN MENU, many FREE BATTLEs (CARD GET after each win), DECK WORK deck builds, STORY again; the rooftop duel **won** (564,991); saved (568,761), CLUB VANGUARD opens; ends at 569,000. Writes `work/bot/vanguard1.sav` |
+| `bot_vanguard` | a copy of `work/bot/vanguard1.sav` | same, seed 26 | CLUB VANGUARD: シン **won** (51,387), place 7 opens, its duel **won** (90,122), saved (93,937), trade machine prompts; ends at 94,000. Writes `work/bot/place7_1.sav` |
+| `bot_place8` | a copy of `work/bot/place7_1.sav` | same with `album=1`, seed 41 | main menu, DECK WORK, CARD ALBUM tour (both viewer pages of 95 cards), CLUB VANGUARD: opponent 11 **won** (39,119), saved (43,861); ends at 44,000. Writes `work/bot/place8b_1.sav` |
+
+The `bot_*` scripts after `bot_story` chain: each starts from the save the one before it
+writes. Their header has a line `# save: work/bot/NAME.sav`, which
+`tools/l10n/probe_all.sh` and `tools/game/run_cov.sh` read to start from a copy of that
+save. The saves are not committed (`work/` is git-ignored); make them by running the
+chain in order with `--save` (each replay writes a save byte-identical to the one the
+recording run wrote; checked with `cmp` on 2026-11-22). `tools/bot/cut_rec.py` cuts a
+bot recording at a frame and writes these headers.
 
 Checked: replaying `bot_shop` with `ngpc-run --input` reports the same duel results and
 the exchange at the same frames (the bot in report-only mode,

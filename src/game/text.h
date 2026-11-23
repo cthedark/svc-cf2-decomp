@@ -10,18 +10,19 @@
 // Encoding, glyphs and control codes: docs/formats.md (Text). Evidence:
 // docs/notes-game.md.
 //
-// Localisation hook points (not built yet; see docs/notes-game.md):
-//   1. string_address(): text id -> bytes. A language pack can map ids to
-//      strings of its own instead of the ROM table.
-//   2. TextReader: the byte stream -> token decoder. Another encoding (UTF-8
-//      mapped to glyphs of a new font) plugs in here.
-//   3. GlyphSource / draw_glyph(): glyph number -> 2bpp tile. A Latin/Hangul
-//      font with more than 752 glyphs plugs in here.
+// Localisation hook points (src/game/l10n.h; all no-ops without a language):
+//   1. string_address(): text id -> the translation in the overlay.
+//   2. The renderer (text_render.cpp) lays out and draws strings that are in
+//      the overlay with the pack's fonts (l10n_layout.h), and RAM strings that
+//      match a translation (l10n::Language::ram_lookup).
+//   3. draw_glyph(): a language's character code (0x300-0x6FF) met outside
+//      the overlay is drawn from the pack's fonts.
 //   4. The inserted names (player/opponent names, card names, ability names,
-//      numbers) all go through insert_text(), so they follow 1-3.
+//      numbers) and the renderer entries remap ROM string starts.
 #pragma once
 
 #include "bus.h"
+#include "font.h"
 #include "regs.h"
 
 #include <cstdint>
@@ -90,6 +91,8 @@ struct Colours {
 
 // Draws glyph `glyph` into the 16-byte tile pattern at `dest`. Hook point 3.
 void draw_glyph(Bus &bus, uint32_t dest, uint16_t glyph, Colours colours);
+// Draws a tile made from a pack font (paper 1, ink 3) recoloured like a glyph.
+void draw_tile(Bus &bus, uint32_t dest, const font::Tile &tile, Colours colours);
 // CPU address of glyph `glyph`'s 16 bytes in the ROM font.
 uint32_t glyph_address(uint16_t glyph);
 
@@ -106,6 +109,9 @@ struct TextArgs {
 
 	// Takes the next argument; false when none is left.
 	bool next(uint16_t &value);
+	// The argument `ahead` places after the next one, without taking it (for
+	// measuring a line before drawing it; no RAM is written).
+	bool peek(int ahead, uint16_t &value) const;
 
 private:
 	Bus &m_bus;

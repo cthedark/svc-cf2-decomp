@@ -16,42 +16,49 @@
 
 namespace cf2::game::rom {
 
-// Registers for a call from a routine that was entered with `entry`: the stack
-// pointer and XIZ (the task slot) carry over, everything else is set by the
-// wrapper. Values the ROM caller would leave in other registers by accident are
-// not reproduced (no callee below reads them).
+// Calls on the live CPU registers `regs` of the readable routine that makes
+// them: each wrapper sets the registers the ROM caller sets before the call,
+// the callee gets every other register as it is (ROM code may read leftovers),
+// and `regs` is left as the callee leaves it, as after the ROM's own call.
+// XSP stays the readable routine's entry stack pointer.
 class Calls {
 public:
-	Calls(Bus &bus, const Regs &entry) : m_bus(bus), m_entry(entry) {}
+	Calls(Bus &bus, Regs &regs) : m_bus(bus), m_r(regs), m_sp(regs.xsp) {}
 
-	// Runs `addr` with `r` (XSP and XIZ taken from the entry registers).
-	Regs call(uint32_t addr, Regs r)
+	// Runs `addr` on the live registers.
+	void call(uint32_t addr)
 	{
-		r.xsp = m_entry.xsp;
-		r.xiz = m_entry.xiz;
-		if (!m_bus.call_rom(addr, r))
+		m_r.xsp = m_sp;
+		if (!m_bus.call_rom(addr, m_r))
 			m_failed = true;
-		return r;
+		m_r.xsp = m_sp;
 	}
-	Regs with_wa(uint16_t wa) const
-	{
-		Regs r = m_entry;
-		set_lo16(r.xwa, wa);
-		return r;
-	}
+	Regs &regs() { return m_r; }
 
 	// 0x207A09: sound effect / sound command WA (A = number, W = kind; 0x8000,
 	// 0xFFC3 and 0xFFFF also reset the "current sound" word 0x5AFA). Goes to the
 	// sound driver's request queue (0x26E8BD).
-	void sound(uint16_t wa) { call(0x207A09, with_wa(wa)); }
+	void sound(uint16_t wa)
+	{
+		set_lo16(m_r.xwa, wa);
+		call(0x207A09);
+	}
 	// 0x207A29: music / sound bank A, only when it differs from RAM 0x5AFE (guess:
 	// the background music number). Goes to 0x26EA57.
-	void music(uint8_t a) { call(0x207A29, with_wa(a)); }
+	void music(uint8_t a)
+	{
+		set_byte0(m_r.xwa, a);
+		call(0x207A29);
+	}
 	// 0x20735C: number of window palettes A (1-8, other values 8): sets RAM 0x4186
 	// = 4 * A and reloads the window palettes (0x206FB6) when it changed.
-	void window_palette_count(uint8_t a) { call(0x20735C, with_wa(a)); }
+	void window_palette_count(uint8_t a)
+	{
+		set_byte0(m_r.xwa, a);
+		call(0x20735C);
+	}
 	// 0x206FB6: reload the window palette set RAM 0x4187 (through 0x2077DE).
-	void window_palettes() { call(0x206FB6, m_entry); }
+	void window_palettes() { call(0x206FB6); }
 	// 0x20693A: start the window open/close animation task for the rectangle
 	// pos (x | y << 8) / size (w | h << 8); H = 0 open / 1 close (bit 7: no
 	// centre start), L = map flags; the task writes 0xFF to `done` when finished
@@ -59,42 +66,41 @@ public:
 	// free (0x202486).
 	bool window_animation(uint16_t pos, uint16_t size, uint8_t h, uint8_t l, uint32_t done)
 	{
-		Regs r = m_entry;
-		set_lo16(r.xwa, pos);
-		set_lo16(r.xbc, size);
-		set_byte1(r.xhl, h);
-		set_byte0(r.xhl, l);
-		r.xde = done;
-		return call(0x20693A, r).carry();
+		set_lo16(m_r.xwa, pos);
+		set_lo16(m_r.xbc, size);
+		set_byte1(m_r.xhl, h);
+		set_byte0(m_r.xhl, l);
+		m_r.xde = done;
+		call(0x20693A);
+		return m_r.carry();
 	}
 	// 0x200F0A: erase a window rectangle (pos, size, map flags H): either a
 	// display command 0x0B or, when 0x20BACC says so, a fill with entry DE = 0.
 	void erase_window(uint16_t pos, uint16_t size, uint8_t flags)
 	{
-		Regs r = m_entry;
-		set_lo16(r.xwa, pos);
-		set_lo16(r.xbc, size);
-		set_byte1(r.xhl, flags);
-		set_lo16(r.xde, 0);
-		call(0x200F0A, r);
+		set_lo16(m_r.xwa, pos);
+		set_lo16(m_r.xbc, size);
+		set_byte1(m_r.xhl, flags);
+		set_lo16(m_r.xde, 0);
+		call(0x200F0A);
 	}
 	// 0x200D03: draw a window frame (display command 6) at pos/size with frame
 	// tile entry `entry` (tile 6 when its tile number is 0), map flags H.
 	void window_frame(uint16_t pos, uint16_t size, uint16_t entry, uint8_t flags)
 	{
-		Regs r = m_entry;
-		set_lo16(r.xwa, pos);
-		set_lo16(r.xbc, size);
-		set_lo16(r.xde, entry);
-		set_byte1(r.xhl, flags);
-		call(0x200D03, r);
+		set_lo16(m_r.xwa, pos);
+		set_lo16(m_r.xbc, size);
+		set_lo16(m_r.xde, entry);
+		set_byte1(m_r.xhl, flags);
+		call(0x200D03);
 	}
 
 	bool failed() const { return m_failed; }
 
 private:
 	Bus &m_bus;
-	Regs m_entry;
+	Regs &m_r;
+	uint32_t m_sp;
 	bool m_failed = false;
 };
 

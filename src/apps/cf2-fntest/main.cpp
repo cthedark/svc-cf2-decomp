@@ -212,6 +212,8 @@ struct Result {
 	uint64_t rom_states = 0, rom_states_max = 0, charged = 0, rom_calls = 0;
 	uint64_t first_frame = 0;
 	std::vector<std::string> reports;
+	// --cost-report: the entries whose charge is furthest from the ROM's states
+	std::vector<std::pair<int64_t, std::string>> costs;
 };
 
 std::string hex32(uint32_t v)
@@ -229,6 +231,7 @@ struct Tester {
 	std::vector<uint8_t> is_entry;  // indexed by address - 0x200000
 	std::map<const Routine *, Result> results;
 	size_t max_report = 4;
+	size_t cost_report = 0;
 	bool stop_on_fail = false, stopped = false;
 	bool any_fail = false;
 	std::vector<uint8_t> snap_mem, rom_mem, hand_mem;
@@ -325,6 +328,18 @@ struct Tester {
 		regs.xsp += 4;
 		res.charged += uint64_t(bus.charged()) + bus.rom_call_states;  // ROM calls take their own time
 		res.rom_calls += bus.rom_calls;
+		if (cost_report) {
+			const int64_t charged = int64_t(bus.charged() + bus.rom_call_states);
+			const int64_t gap = charged - int64_t(states);
+			char buf[200];
+			std::snprintf(buf, sizeof(buf), "frame %" PRIu64 ": ROM %" PRIu64 ", charged %lld; XWA=%08X XBC=%08X XDE=%08X XHL=%08X",
+			              frame, states, (long long)charged, in.bank[(in.sr >> 8) & 3][0], in.bank[(in.sr >> 8) & 3][1],
+			              in.bank[(in.sr >> 8) & 3][2], in.bank[(in.sr >> 8) & 3][3]);
+			res.costs.emplace_back(gap < 0 ? -gap : gap, buf);
+			std::sort(res.costs.begin(), res.costs.end(), [](auto &x, auto &y) { return x.first > y.first; });
+			if (res.costs.size() > cost_report)
+				res.costs.pop_back();
+		}
 
 		// 3. compare
 		std::vector<std::string> diffs;
@@ -632,7 +647,8 @@ struct Tester {
 void usage()
 {
 	std::fprintf(stderr, "usage: cf2-fntest --rom PATH --input SCRIPT [--frames N] [--save PATH] [--lang ja|en]\n"
-	                     "                  [--routines LIST] [--max-report K] [--stop-on-fail] [--pin-reads HEX,...] [--quiet] [--list]\n");
+	                     "                  [--routines LIST] [--max-report K] [--stop-on-fail] [--pin-reads HEX,...] [--quiet] [--list]\n"
+	                     "                  [--synthetic] [--cost-report N]\n");
 }
 
 } // namespace
@@ -660,6 +676,7 @@ int main(int argc, char **argv)
 		else if (a == "--routines") list = next();
 		else if (a == "--max-report") t.max_report = size_t(std::atol(next().c_str()));
 		else if (a == "--stop-on-fail") t.stop_on_fail = true;
+		else if (a == "--cost-report") t.cost_report = size_t(std::atol(next().c_str()));
 		else if (a == "--quiet") quiet = true;
 		else if (a == "--list") list_only = true;
 		else if (a == "--synthetic") synthetic = true;
@@ -758,6 +775,14 @@ int main(int argc, char **argv)
 		std::printf("%06X   %-28s %9" PRIu64 " %9" PRIu64 " %7" PRIu64 " %12.1f %10" PRIu64 " %12.1f\n", r->addr,
 		            r->name, res.entries, res.passed, res.failed, double(res.rom_states) / n, res.rom_states_max,
 		            double(res.charged) / n);
+	}
+	for (const Routine *r : sel) {
+		const Result &res = t.results[r];
+		if (res.costs.empty())
+			continue;
+		std::printf("largest charge errors of %s:\n", r->name);
+		for (const auto &c : res.costs)
+			std::printf("  %s\n", c.second.c_str());
 	}
 	for (const Routine *r : sel) {
 		const Result &res = t.results[r];

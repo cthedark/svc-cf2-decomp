@@ -373,3 +373,31 @@ mirrored.
 Place rectangles are in ROM: (0x287104) points at a table indexed by map number - 0x10
 of pointers to entries {u16 x, u16 y, u8 width, u8 height, u8 place, u8 pad}, ended by
 0xFFFF (0x20BD73; bounds inclusive). Confidence: confirmed.
+
+### Menus outside the story, card lists (wave 5)
+
+Screens outside the story and the duel are tasks in the chain; the task's continuation
+names the screen and its record +0x38 holds the cursor. Evidence: `docs/notes-duel.md`
+(2026-11-22, wave 5).
+
+| Continuation | Screen | Record fields | Confidence |
+|---|---|---|---|
+| 0x246AA7 | main menu (scene task 0x4400) | +0x38 cursor: 0 STORY, 1 BATTLE, 2 DECK WORK, 3 SAVE | confirmed |
+| 0x246D02 | BATTLE menu | +0x38 cursor, 0 = FREE BATTLE | confirmed |
+| 0x2480B7 | free battle opponent choice (child task) | A starts the duel | confirmed |
+| 0x247023 | DECK WORK | +0x38 cursor, 0 = CARD MENU | confirmed |
+| 0x248BC0 | CARD MENU | +0x38: 0 デッキを組む, 1 使用デッキ, 2 カードアルバム, 3 デッキの名前 | confirmed |
+| 0x248BFF | deck choice 1-4 | +0x38 deck | likely |
+| 0x24918C / 0x2491AD / 0x24910A | deck make: list / one card's count (LEFT/RIGHT) / tab row | +0x38 row (tab in the tab row), +0x42 u16 card under the cursor, +0x47 page, +0x4F row kept in the tab row, +0x52 deck total | confirmed |
+| 0x249394, 0x24945F | deck make: けってい / やめる / くずす | cursor starts on けってい | confirmed |
+| 0x24A6EC / 0x24A669 | card album: list / tab row | as deck make; the list holds every card number in order, 8 per page | confirmed |
+| 0x24DB43 / 0x24DB88 | card viewer page 1 (ability text) / page 2; A turns the page, then closes | | confirmed |
+| 0x24E886 | CARD GET viewer (after a won free battle); B ends it | | confirmed |
+| 0x24BF53 / 0x24BF74 | card shop give list / one card's count | +0x40 mode (1 list, 2 count), +0x42 card, +0x4F row, +0x52 cards chosen | confirmed |
+| 0x24BAD8 / 0x24BAF9 | trade machine CHANGER list / one card's count | same record as the shop list | confirmed for +0x40/+0x42 |
+
+| Address | Size | Field | Confidence |
+|---|---|---|---|
+| 0x510E + card | u8 | copies in the deck being edited (deck make), or chosen to give (shop) | confirmed |
+| 0x64F6 + card | u8 | copies owned, bit 7 set, while a card list is up | confirmed |
+| 0x4DE0 | u16 | opponent record +0x00 (written by the duel set-up from 0x42C7): seen 4 on the rooftop, 10 against シン at CLUB VANGUARD, 9 at the place opened after; an opponent number | likely |

@@ -1,0 +1,29 @@
+{
+ "note": "Line layout cases shared by the C++ test (tools/l10n/tests/test_l10n.cpp, suite fit) and tools/l10n/test_l10n.py, with tools/l10n/testdata/test2.hex8 (advances: space 3, a 5, m 6, i 2, M 10, CJK and Hangul 8, Thai ก 5 and the mark ั 0). Each case is one line (no {br}). rows: [characters drawn on the row, tiles]; an insert or {g:} is '#', a {col} is '|', a zero-width space is left out. inserts: tiles of every insert (default: the nominal width).",
+ "cases": [
+  { "text": "aaa aaa", "room": 2, "rows": [["aaa", 2], ["aaa", 2]] },
+  { "text": "aa aa", "room": 3, "rows": [["aa aa", 3]] },
+  { "text": "mmmmmm", "room": 2, "rows": [["mm", 2], ["mm", 2], ["mm", 2]] },
+  { "text": "あいあいあ", "room": 2, "rows": [["あい", 2], ["あい", 2], ["あ", 1]] },
+  { "text": "あい。", "room": 2, "rows": [["あ", 1], ["い。", 2]] },
+  { "text": "あ「い」", "room": 2, "rows": [["あ", 1], ["「い", 2], ["」", 1]] },
+  { "text": "aaあ", "room": 1, "rows": [["a", 1], ["a", 1], ["あ", 1]] },
+  { "text": "  aa", "room": 4, "rows": [["  aa", 2]] },
+  { "text": "aa   ", "room": 4, "rows": [["aa", 2]] },
+  { "text": "aaa   aaa", "room": 2, "rows": [["aaa", 2], ["aaa", 2]] },
+  { "text": "a{name:player}a", "room": 4, "inserts": 2, "rows": [["a#a", 4]] },
+  { "text": "aaaaa {num}", "room": 4, "inserts": 3, "rows": [["aaaaa", 4], ["#", 3]] },
+  { "text": "a{col:3}a", "room": 8, "rows": [["a|a", 4]] },
+  { "text": "aaaa", "room": 2, "mode": "clip", "rows": [["aaa", 2]], "clipped": true },
+  { "text": "aa aa", "room": 2, "mode": "clip", "rows": [["aa", 2]], "clipped": true },
+  { "text": "aa aa", "room": 3, "mode": "clip", "rows": [["aa aa", 3]] },
+  { "text": "กัก", "room": 1, "rows": [["กั", 1], ["ก", 1]] },
+  { "text": "ก\u200bก", "room": 1, "rows": [["ก", 1], ["ก", 1]] },
+  { "text": "MM", "room": 2, "rows": [["M", 2], ["M", 2]] },
+  { "text": "aa aa", "room": 3, "start": 2, "rows": [["", 2], ["aa aa", 3]] },
+  { "text": "가 가가", "room": 2, "rows": [["가", 1], ["가가", 2]] },
+  { "text": "z", "room": 1, "rows": [["z", 1]] },
+  { "text": "{name:player}あ", "room": 2, "inserts": 2, "rows": [["#", 2], ["あ", 1]] },
+  { "text": "{g:HP}{g:HP}{g:HP}", "room": 2, "rows": [["##", 2], ["#", 1]] }
+ ]
+}

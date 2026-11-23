@@ -78,5 +78,8 @@ include(src/recomp/recomp.cmake)
 # Phase 6: localisation tools, loader and tests (l10n worker).
 include(tools/l10n/l10n.cmake)
 
+# Phase 6a/7: text drawn as pictures, override packs, name entry (gfx worker).
+include(tools/gfx/gfx.cmake)
+
 # Compiler/platform settings for the targets above, and the fiber test.
 include(cmake/portability.cmake)

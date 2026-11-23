@@ -19,6 +19,8 @@ Tokens (tuples):
   ("ins", code)                    10-19 insert codes                  {name:player} {num} ...
   ("code", byte)                   any other byte below 0x20           {code:1A}
   ("col", n)                       target only: pad to tile column n   {col:n}
+  ("part",)                        target only, ram.* keys: the piece the game
+                                   puts into a string it builds in RAM {part}
 """
 from pathlib import Path
 
@@ -44,14 +46,15 @@ TAG_INSERTS = {v: k for k, v in INSERT_TAGS.items()}
 INSERT_ARGS = {0x10: 0, 0x11: 0, 0x12: 1, 0x13: 1, 0x14: 1, 0x15: 1, 0x16: 1, 0x17: 1, 0x18: 1, 0x19: 2}
 
 # Tags that carry structure: a translation must keep exactly these (check.py).
-STRUCTURAL = ("speaker", "choice2", "choice3", "yesno", "menu", "item", "ins", "code")
+STRUCTURAL = ("speaker", "choice2", "choice3", "yesno", "menu", "item", "ins", "code", "part")
 
 
 ICON_FIRST, ICON_LAST = 0x1E5, 0x20C  # icons and picture glyphs in the ROM font
 
-# Glyphs a translation's font cells get: two-byte codes 03 xx-07 xx (the ROM font
-# ends at 0x2EF). docs/l10n.md, "Glyph numbers".
-LANG_GLYPH_FIRST, LANG_GLYPH_COUNT = 0x300, 0x500
+# How the loader encodes a translation's characters: two-byte codes 03 xx-06 xx (the
+# ROM font ends at 0x2EF), looked up by address, so a pack has no glyph budget;
+# {col:n} = 07 n, {part} = 07 FF (src/game/l10n_tags.h).
+CHAR_GLYPH_FIRST, COL_GLYPH, PART_GLYPH, MAX_COL = 0x300, 0x700, 0x7FF, 0xFE
 BLANK_GLYPH = 0x40  # the ROM font's opaque blank, used for empty cells
 
 
@@ -256,6 +259,8 @@ def format_tags(toks, charmap=None):
             out.append("{code:%02X}" % t[1])
         elif k == "col":
             out.append("{col:%d}" % t[1])
+        elif k == "part":
+            out.append("{part}")
         else:
             raise TagError("unknown token %r" % (t,))
     return "".join(out)
@@ -305,6 +310,8 @@ def parse_tags(s, charmap=None):
                 toks.append(("yesno", False))
             elif body == "yesno:no":
                 toks.append(("yesno", True))
+            elif body == "part":
+                toks.append(("part",))
             elif name == "speaker":
                 toks.append(("speaker", _ints(arg, 1, name)[0]))
             elif name == "menu":
@@ -476,108 +483,309 @@ def source_lines(toks):
     return lines, items
 
 
-# --- translation fonts and layout (the same rules as src/game/l10n_tags.cpp) -------------------
+
+# --- pack fonts and line layout (the same rules as src/game/l10n_layout.cpp) -----------------
+
+
+class Glyph:
+    __slots__ = ("advance", "left", "rows")
+
+    def __init__(self, advance, left, rows):
+        self.advance = advance  # pen movement, pixels (0 = a combining mark)
+        self.left = left        # bitmap's left edge relative to the pen
+        self.rows = rows        # 8 ints, 16 bits each, bit 15 = leftmost pixel
 
 
 class Font:
-    """A .hex8 font (docs/l10n.md): {code point: (advance, rows)}; advance 4 = half width."""
+    """A .hex8 font (docs/l10n.md, Fonts): CODEPOINT:ADVANCE:ROWS (8-px rows) or
+    CODEPOINT:ADVANCE:LEFT:ROWS (16-px rows)."""
 
-    def __init__(self, path):
+    def __init__(self, path=None, text=None):
         self.glyphs = {}
         self.name = ""
-        for n, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        self.path = path
+        if text is None:
+            text = Path(path).read_text(encoding="utf-8")
+        for n, line in enumerate(text.splitlines(), 1):
             if not line:
                 continue
             if line.startswith("#"):
                 if line.startswith("# name: "):
                     self.name = line[8:]
                 continue
-            cp, adv, rows = line.split(":")
-            if adv not in ("4", "8") or len(rows) != 16:
+            f = line.split(":")
+            try:
+                if len(f) == 3:
+                    cp, adv, rows, left = f[0], f[1], f[2], "0"
+                    if len(rows) != 16:
+                        raise ValueError
+                    rv = [int(rows[2 * i:2 * i + 2], 16) << 8 for i in range(8)]
+                elif len(f) == 4:
+                    cp, adv, left, rows = f
+                    if len(rows) != 32:
+                        raise ValueError
+                    rv = [int(rows[4 * i:4 * i + 4], 16) for i in range(8)]
+                else:
+                    raise ValueError
+                adv, left = int(adv), int(left)
+                if not (0 <= adv <= 16 and -8 <= left <= 8):
+                    raise ValueError
+            except ValueError:
                 raise ValueError("%s line %d: bad glyph" % (path, n))
-            self.glyphs[chr(int(cp, 16))] = (int(adv), bytes.fromhex(rows))
+            self.glyphs[chr(int(cp, 16))] = Glyph(adv, left, rv)
 
 
-def layout(toks, font, fixed=None):
-    """Lay out translation tokens the way the loader does: full-width glyphs take a tile,
-    half-width glyphs pair up two per tile. Returns a dict:
-      lines   [(tiles, open)] per line outside menus (open = has an insert of unknown width)
-      items   [(x, y, tiles, open)] per menu item label
-      tiles   tiles of the whole string (for fixed-width labels)
-      cells   set of distinct font cells (each needs one glyph number)
-      missing characters the font does not have
-      errors  messages for {col} problems and fixed-width overflow
-    """
-    res = {"lines": [], "items": [], "cells": set(), "missing": set(), "errors": [], "tiles": 0}
-    state = {"cur": 0, "open": False, "pending": None, "item": None}
+class Chain:
+    """A font fallback chain: a character comes from the first font that has it."""
 
-    def width(ch):
-        g = font.glyphs.get(ch)
+    def __init__(self, fonts):
+        self.fonts = list(fonts)
+
+    def find(self, ch):
+        for f in self.fonts:
+            g = f.glyphs.get(ch)
+            if g is not None:
+                return g
+        return None
+
+    def glyph(self, ch):
+        g = self.find(ch)
         if g is None:
-            res["missing"].add(ch)
-            g = font.glyphs.get("?", (8, bytes(8)))
-        return g
+            g = self.find("?")
+        return g if g is not None else Glyph(8, 0, [0] * 8)
 
-    def cell(key, rows):
-        if any(rows):
-            res["cells"].add(key)
-        state["cur"] += 1
-        res["tiles"] += 1
 
-    def flush():
-        p = state["pending"]
-        if p is not None:
-            cell(("h", p, ""), width(p)[1])
-            state["pending"] = None
+# Break classes (kept in step with src/game/l10n_layout.cpp).
+NO_BREAK_BEFORE = set("、。，．・：；？！ー」』）〕］｝〉》】〙〗ゝゞヽヾ々…‥"
+                      "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ"
+                      ")]},.!?:;")
+NO_BREAK_AFTER = set("「『（〔［｛〈《【〘〖([{")
 
-    def end_line():
-        flush()
-        if state["item"] is not None:
-            x, y = state["item"]
-            res["items"].append((x, y, state["cur"], state["open"]))
-        else:
-            res["lines"].append((state["cur"], state["open"]))
-        state["cur"], state["open"] = 0, False
 
+def is_cjk(ch):
+    c = ord(ch)
+    return (0x2E80 <= c <= 0x2FFF or 0x3000 <= c <= 0x30FF or 0x3100 <= c <= 0x312F or 0x3190 <= c <= 0x31FF or
+            0x3400 <= c <= 0x4DBF or 0x4E00 <= c <= 0x9FFF or 0xF900 <= c <= 0xFAFF or 0xFF00 <= c <= 0xFFEF or
+            0x20000 <= c <= 0x2FFFF)
+
+
+# A piece of a line: (kind, value) with kind "char" (a character), "space", "zwsp",
+# "tiles" (a {g:} or an insert: value = tiles) or "col" (value = the column).
+def nominal_insert_tiles(code):
+    """Tiles assumed for an insert whose real width is not known (as the loader does)."""
+    return {0x18: 5, 0x19: 8}.get(code, 8)
+
+
+def lines_of(toks, insert_tiles=None, part_tiles=8):
+    """Pieces of each line of a translation (split at {br} and at menu items)."""
+    lines = [[]]
     for t in toks:
         k = t[0]
         if k == "text":
             for ch in t[1]:
-                adv, rows = width(ch)
-                if adv == 4:
-                    if state["pending"] is None:
-                        state["pending"] = ch
-                    else:
-                        left = state["pending"]
-                        state["pending"] = None
-                        lrows = width(left)[1]
-                        cell(("h", left, ch), bytes(a | (b >> 4) for a, b in zip(lrows, rows)))
-                else:
-                    flush()
-                    cell(("f", ch), rows)
-            continue
-        flush()
-        if k == "g":
-            state["cur"] += 1
-            res["tiles"] += 1
-        elif k == "col":
-            if state["open"]:
-                res["errors"].append("{col:%d} after an insert of unknown width" % t[1])
-            elif state["cur"] > t[1]:
-                res["errors"].append("{col:%d}: the line is already %d tiles" % (t[1], state["cur"]))
-            else:
-                pad = t[1] - state["cur"]
-                state["cur"] += pad
-                res["tiles"] += pad
-        elif k == "br":
-            end_line()
+                lines[-1].append(("space", ch) if ch == " " else ("zwsp", ch) if ch == "\u200b" else ("char", ch))
+        elif k == "g":
+            lines[-1].append(("tiles", 1))
         elif k == "ins":
-            state["open"] = True
+            n = insert_tiles if insert_tiles is not None else nominal_insert_tiles(t[1])
+            lines[-1].append(("tiles", n))
+        elif k == "part":
+            lines[-1].append(("tiles", part_tiles))
+        elif k == "col":
+            lines[-1].append(("col", t[1]))
+        elif k == "br" or (k == "item" and (lines[-1] or len(lines) > 1)):
+            lines.append([])
+    return lines
+
+
+def _tiles(px):
+    return (px + 7) // 8
+
+
+def _place(p, x, chain):
+    k = p[0]
+    if k in ("char", "space"):
+        return x + chain.glyph(p[1]).advance
+    if k == "zwsp":
+        return x
+    if k == "tiles":
+        return 8 * _tiles(x) + 8 * p[1]
+    return max(8 * _tiles(x), 8 * p[1])  # col
+
+
+def _mark(p, chain):
+    return p[0] == "char" and chain.glyph(p[1]).advance == 0
+
+
+def break_between(a, b, chain):
+    if _mark(b, chain):
+        return False
+    ca = a[0] == "char" and is_cjk(a[1])
+    cb = b[0] == "char" and is_cjk(b[1])
+    if not (ca or cb):
+        return False
+    if b[0] == "char" and b[1] in NO_BREAK_BEFORE:
+        return False
+    if a[0] == "char" and a[1] in NO_BREAK_AFTER:
+        return False
+    return True
+
+
+def fit(line, chain, room, mode="wrap", start=0):
+    """Lay out one line of pieces. Returns (rows, clipped, overlong): rows is a list of
+    (begin, end, tiles); pieces [begin, end) are drawn on a row, spaces dropped at a break
+    belong to none. The same algorithm as l10n::fit() in src/game/l10n_layout.cpp."""
+    rows = []
+    n = len(line)
+    x = 8 * start
+    content = start > 0
+    row_begin = 0
+    last_end = 0
+    clipped = overlong = False
+    i = 0
+
+    def word_end(f):
+        k = f + 1
+        while k < n:
+            p = line[k]
+            if p[0] in ("space", "zwsp", "col") or break_between(line[k - 1], p, chain):
+                break
+            k += 1
+        return k
+
+    while i < n:
+        sx = x
+        while i < n and line[i][0] in ("space", "zwsp"):
+            sx = _place(line[i], sx, chain)
+            i += 1
+        if i == n:
+            break
+        if line[i][0] == "col":
+            nx = _place(line[i], x, chain)
+            if mode == "clip" and _tiles(nx) > room:
+                rows.append((row_begin, last_end, _tiles(x)))
+                return rows, True, False
+            x = nx
+            content = True
+            i += 1
+            last_end = i
+            continue
+        j = word_end(i)
+        if mode == "clip":
+            cx = sx
+            for k in range(i, j):
+                nx = _place(line[k], cx, chain)
+                if _tiles(nx) > room:
+                    rows.append((row_begin, last_end if k == i else k, _tiles(x if k == i else cx)))
+                    return rows, True, False
+                cx = nx
+            x = cx
+            content = True
+            last_end = i = j
+            continue
+        wx = sx
+        for k in range(i, j):
+            wx = _place(line[k], wx, chain)
+        if _tiles(wx) <= room:
+            x, content = wx, True
+            last_end = i = j
+            continue
+        if content:
+            rows.append((row_begin, last_end, _tiles(x)))
+            row_begin = i
+            x = sx = 0
+            content = False
+            wx = 0
+            for k in range(i, j):
+                wx = _place(line[k], wx, chain)
+            if _tiles(wx) <= room:
+                x, content = wx, True
+                last_end = i = j
+                continue
+        x = sx
+        for k in range(i, j):
+            nx = _place(line[k], x, chain)
+            if _tiles(nx) > room and content and not _mark(line[k], chain):
+                rows.append((row_begin, k, _tiles(x)))
+                row_begin = k
+                x = 0
+                nx = _place(line[k], 0, chain)
+            if _tiles(nx) > room:
+                overlong = True
+            x = nx
+            content = True
+        last_end = i = j
+    rows.append((row_begin, max(last_end, row_begin), _tiles(x)))
+    return rows, clipped, overlong
+
+
+def measure(line, chain):
+    """Tiles a line takes on one row with no limit."""
+    rows, _, _ = fit(line, chain, 1 << 20, "clip")
+    return rows[-1][2] if rows else 0
+
+
+def analyse(toks, chain, room=None, mode="wrap", fixed=None, insert_tiles=None):
+    """What a translation needs on screen, the way the game will draw it:
+      lines    per hard line (split at {br}): (row tiles, open, clipped): the tiles of each row
+               the line wraps to in `room` tiles (one row without a room; mode "clip": one row,
+               clipped = some of it does not fit), open = it has an insert (its real width is
+               known only in the game; the nominal width is used)
+      items    per menu item label: (x, y, tiles, open)
+      tiles    tiles of the last line (fixed-width labels)
+      chars    set of distinct characters
+      missing  characters no font of the chain has
+      errors   {col} problems, fixed-width overflow
+    """
+    res = {"lines": [], "items": [], "chars": set(), "missing": set(), "errors": [], "tiles": 0}
+    # split into lines, keeping which belong to menu items
+    cur, opened, item = [], False, None
+    groups = []
+    for t in toks:
+        k = t[0]
+        if k == "br":
+            groups.append((item, cur, opened))
+            cur, opened = [], False
         elif k == "item":
-            if state["item"] is not None or state["cur"] or state["open"]:
-                end_line()
-            state["item"] = (t[1], t[2])
-    end_line()
+            if item is not None or cur or opened:
+                groups.append((item, cur, opened))
+            item = (t[1], t[2])
+            cur, opened = [], False
+        else:
+            cur.append(t)
+            if k in ("ins", "part"):
+                opened = True
+    groups.append((item, cur, opened))
+    for it, gtoks, opened in groups:
+        line = lines_of(gtoks, insert_tiles)[0]
+        # {col} checks, as the loader makes them
+        for n, t in enumerate(gtoks):
+            if t[0] != "col":
+                continue
+            if t[1] > MAX_COL:
+                res["errors"].append("{col:%d}: at most %d" % (t[1], MAX_COL))
+            elif any(q[0] in ("ins", "part") for q in gtoks[:n]):
+                res["errors"].append("{col:%d} after an insert of unknown width" % t[1])
+            else:
+                used = measure(lines_of(gtoks[:n], insert_tiles)[0], chain)
+                if used > t[1]:
+                    res["errors"].append("{col:%d}: the line is already %d tiles" % (t[1], used))
+        for p in line:
+            if p[0] in ("char", "space", "zwsp"):
+                res["chars"].add(p[1])
+            if p[0] == "char":
+                if chain.find(p[1]) is None:
+                    res["missing"].add(p[1])
+        if it is not None:
+            res["items"].append((it[0], it[1], measure(line, chain), opened))
+            continue
+        if room:
+            rows, clipped, _ = fit(line, chain, room, mode)
+            res["lines"].append(([r[2] for r in rows], opened, clipped))
+        else:
+            res["lines"].append(([measure(line, chain)], opened, False))
+    last = lines_of(toks, insert_tiles)[-1]
+    res["tiles"] = measure(last, chain)
     if fixed is not None and res["tiles"] > fixed:
         res["errors"].append("%d tiles, the label has exactly %d" % (res["tiles"], fixed))
     return res

@@ -6,6 +6,7 @@
 // disassembly (docs/notes-game.md, 2026-11-22).
 #include "game/dialogue.h"
 #include "game/display.h"
+#include "game/layout.h"
 #include "game/regs.h"
 #include "game/screens.h"
 #include "game/task.h"
@@ -144,6 +145,59 @@ void test_free_record()
 	CHECK((r.f & (FLAG_Z | FLAG_C)) == FLAG_Z);  // cp 0x20,0x20
 }
 
+// The layout table: ROM values (the prompt records 0x2061B2-0x2061E1 and
+// 0x206356-0x206379, the card list records 0x251F1A-0x251F43), checks, loading.
+void test_layout()
+{
+	using namespace layout;
+	for (size_t i = 0; i < fields().size(); ++i)
+		CHECK(fields()[i].id == Id(i));  // get() indexes fields() by id
+	CHECK(get(YES_X) == 5 && get(NO_X) == 10 && get(ALT_YES_X) == 2 && get(ALT_NO_X) == 7 && get(CHOICE_X) == 2);
+	CHECK(get(LIST_TOP) == 3 && get(LIST_KIND_X) == 2 && get(LIST_NAME_X) == 3 && get(LIST_NAME_TILES) == 8 &&
+	      get(LIST_COUNT_X) == 13);
+	CHECK(display::record_address(3, 3) == 0x90C6 && display::record_address(13, 3) == 0x90DA &&
+	      display::record_address(2, 3) == 0x90C4);
+	Table t;
+	CHECK(!t.any_changed() && t.check(nullptr));
+	std::string err;
+	CHECK(!t.set("prompt.yes_no.nope", 3, &err) && !err.empty());
+	CHECK(!t.set("card_list.name.tiles", 9, &err));  // more than the 8 tiles per row the cells have
+	CHECK(t.set("card_list.name.tiles", 6, &err) && t.changed(LIST_NAME_TILES));
+	CHECK(t.set("prompt.yes_no.no_x", 4, nullptr) && !t.check(nullptr));  // no left of yes
+	t.reset();
+	CHECK(t.set("card_list.count.x", 9, nullptr) && !t.check(nullptr));    // count over the name
+	t.reset();
+	l10n::Json doc;
+	CHECK(l10n::parse_json("{\"prompt.yes_no.yes_x\": 3, \"card_list.name.x\": 4, \"card_list.name.tiles\": 7}", doc, &err));
+	CHECK(t.load(doc, &err) && t.get(YES_X) == 3 && t.get(LIST_NAME_X) == 4 && t.get(LIST_NAME_TILES) == 7);
+	Table u;
+	CHECK(l10n::parse_json("{\"prompt.yes_no.yes_x\": 3, \"prompt.yes_no.no_x\": 2}", doc, &err));
+	CHECK(!u.load(doc, &err) && !u.any_changed());  // all or nothing
+	CHECK(l10n::parse_json("{\"prompt.choice.x\": 2.5}", doc, &err));
+	CHECK(!u.load(doc, &err));
+	set_active(&t);
+	CHECK(get(YES_X) == 3);
+	set_active(nullptr);
+	CHECK(get(YES_X) == 5);
+}
+
+// Opcode 8 without text (0x200DCD): the queued command as the card list's names
+// record 0x251F28 queues it.
+void test_panel()
+{
+	using namespace display;
+	MemBus b;
+	b.write16(kWritePtr, kQueue);
+	CHECK(panel(b, PLANE2, 0x90C6, 8, 0x40, 0x0360));
+	CHECK(b.read8(kQueue) == 8 && b.read8(kQueue + 1) == 0x80 && b.read16(kQueue + 2) == 0x98C6);
+	CHECK(b.read8(kQueue + 4) == 8 && b.read8(kQueue + 5) == 8 && b.read16(kQueue + 6) == 0x0360);
+	CHECK(b.read16(kWritePtr) == kQueue + 8 && b.read8(kCount) == 1);
+	CHECK(panel(b, 0, 0x90C4, 1, 8, 0x21E0) && b.read8(kQueue + 13) == 8);  // 1 x 8: 8 rows
+	CHECK(panel(b, PLANE2, 0x90DA, 5, 0x28, 0x03A0) && b.read8(kQueue + 21) == 8);
+	b.write16(kWritePtr, kQueueLast + 2);
+	CHECK(!panel(b, 0, 0x9000, 1, 1, 0) && b.read8(kCount) == 3);
+}
+
 } // namespace
 
 int main()
@@ -154,6 +208,8 @@ int main()
 	test_flags();
 	test_say();
 	test_free_record();
+	test_layout();
+	test_panel();
 	std::printf("cf2-game-tests: %d checks, %d failed\n", g_run, g_failed);
 	return g_failed ? 1 : 0;
 }

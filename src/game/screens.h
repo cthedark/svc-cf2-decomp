@@ -39,6 +39,19 @@ struct ListScreen {
 	}
 };
 
+// 0x251E76: draws a page of the deck building card list for the screen
+// record XIZ: clears the cell tiles, draws a row of cells for each of the next
+// 8 cards of the tab the player owns (from the page's first, in display
+// order), and puts the cells on the map. Where the cells go and how many tiles
+// the name gets come from the layout table (layout.h, card_list.*); with the
+// ROM's layout every register and byte is as the ROM routine leaves it.
+void list_page(Bus &bus, Regs &r);
+// 0x25253F: a page of the card album list: every card index of the tab, 8
+// per page; the card number on every row, the name, copies owned and kind icon
+// for the cards the player has seen (0x550E + card, bit 7). Layout:
+// card_album.* (and card_list.top). ROM registers with the ROM's layout.
+void album_page(Bus &bus, Regs &r);
+
 // 0x2182B1: writes `value` (16 bits) as decimal into `buf`, right-aligned in
 // `width` characters (at most 5; leading zeros as blanks), then a 0 byte.
 // `big` picks the digit glyphs: 0x30-0x39 with blank 0x40 (true) or the small

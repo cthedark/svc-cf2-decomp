@@ -27,10 +27,16 @@ public:
 		std::string s;
 		if (m_brief) {
 			char b[160];
-			std::snprintf(b, sizeof b, "%04X:%06X %04X:%06X txt %d menu %s%d cur %d", unsigned(v.scene_task),
-			              unsigned(v.scene_pc), unsigned(v.child_task), unsigned(v.child_pc), v.text_id,
-			              v.menu_up ? "+" : "-", v.menu_id, v.menu_cursor);
+			std::snprintf(b, sizeof b, "txt %d menu %s%d cur %d |", v.text_id, v.menu_up ? "+" : "-", v.menu_id,
+			              v.menu_cursor);
 			s = b;
+			// Every task after the root: record:continuation, and its +0x38 byte (the
+			// cursor of menus outside the story).
+			for (int i = 1; i < v.chain_n; ++i) {
+				std::snprintf(b, sizeof b, " %04X:%06X/%02X", unsigned(v.chain_task[size_t(i)]),
+				              unsigned(v.chain_pc[size_t(i)]), mem.u8(v.chain_task[size_t(i)] + 0x38));
+				s += b;
+			}
 		} else {
 			s = v.summary(m_cards);
 		}
@@ -103,7 +109,13 @@ std::unique_ptr<Bot> make_bot(const std::string &spec, std::FILE *log, std::stri
 			else if (k == "verbose") po.verbose = std::stoi(v);
 			else if (k == "maxduels") po.max_duels = std::stoi(v);
 			else if (k == "after") po.after = std::stoull(v);
-			else if (k == "freeduels") po.free_duels = std::stoi(v) != 0;
+			else if (k == "freeduels") po.free_duels = std::stoi(v);
+			else if (k == "deck") po.build_deck = std::stoi(v) != 0;
+			else if (k == "save") po.save = std::stoi(v) != 0;
+			else if (k == "saveat") po.save_at = std::stoull(v);
+			else if (k == "hints") po.hints = std::stoi(v) != 0;
+			else if (k == "grind") po.grind = std::stoi(v);
+			else if (k == "album") po.album = std::stoi(v) != 0;
 			else if (k == "dumpfrom") po.dump_from = std::stoull(v);
 			else if (k == "dumpto") po.dump_to = std::stoull(v);
 			else if (k == "dumppath") po.dump_path = v;

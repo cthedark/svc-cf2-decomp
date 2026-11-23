@@ -38,7 +38,7 @@ add_library(cf2_game STATIC src/game/text.cpp src/game/text_render.cpp src/game/
 target_include_directories(cf2_game PUBLIC src)
 # game worker: dialogue box, display queue, card list screens
 target_sources(cf2_game PRIVATE src/game/dialogue.cpp src/game/display.cpp src/game/routines_dialogue.cpp
-  src/game/routines_screens.cpp src/game/task.cpp src/game/screens.cpp)
+  src/game/routines_screens.cpp src/game/task.cpp src/game/screens.cpp src/game/layout.cpp)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(cf2_game PRIVATE -Wall -Wextra)
 endif()

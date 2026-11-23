@@ -27,10 +27,6 @@ struct Routine {
 	void (*run)(Regs &r, Bus &bus);
 	RegMask unused;       // left different from the ROM routine; no caller reads these
 	const char *summary;  // one line, for listings
-	// Part of `unused` that cf2-gamecheck --poison leaves alone: bits some ROM
-	// code later stores without using them (a dead store, so the RAM byte would
-	// differ without changing the game). Each use is explained in notes-game.md.
-	RegMask dead_store{};
 };
 
 const std::vector<Routine> &routines();

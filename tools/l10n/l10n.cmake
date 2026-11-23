@@ -6,10 +6,14 @@
 #   cf2-l10n-shot    headless run of the recompiled game with a language, PNG frames (needs CF2_ROM)
 
 # The loader is part of the readable game code: src/game/text*.cpp call its hooks.
-target_sources(cf2_game PRIVATE src/game/l10n.cpp src/game/l10n_json.cpp src/game/l10n_tags.cpp src/game/font.cpp)
+target_sources(cf2_game PRIVATE src/game/l10n.cpp src/game/l10n_json.cpp src/game/l10n_tags.cpp
+  src/game/l10n_layout.cpp src/game/font.cpp)
 
 add_executable(cf2-l10n-probe tools/l10n/probe/main.cpp)
 target_link_libraries(cf2-l10n-probe PRIVATE ngpc)
+
+add_executable(cf2-l10n-ramwatch tools/l10n/ramwatch/main.cpp)
+target_link_libraries(cf2-l10n-ramwatch PRIVATE ngpc)
 
 add_executable(cf2-l10n-tests tests/test_main.cpp tools/l10n/tests/test_l10n.cpp)
 target_link_libraries(cf2-l10n-tests PRIVATE cf2_game)
@@ -17,7 +21,7 @@ target_compile_definitions(cf2-l10n-tests PRIVATE CF2_L10N_TESTDATA="${CMAKE_CUR
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(cf2-l10n-tests PRIVATE -Wall -Wextra)
 endif()
-foreach(_s json tags font layout loader hooks)
+foreach(_s json tags font fit encode loader hooks area ram)
   add_test(NAME l10n_${_s} COMMAND cf2-l10n-tests ${_s})
 endforeach()
 

@@ -10,8 +10,11 @@
 // (docs/l10n.md). A language turns on the readable game routines it needs.
 // --bios-lang sets the BIOS language byte 0x6F87 (CF2 shows Japanese either way).
 // --frames N quits after N frames (for scripted smoke tests).
+// --gfx PACK loads an asset override pack (docs/text-graphics.md); a language
+// file's "graphics" packs are loaded too.
 // Keys: arrows = d-pad, Z = A, X = B, Enter = Option, Esc = quit.
 #include "game/l10n.h"
+#include "gfx/override.h"
 #include "ngpc/machine.h"
 #include "override.h"
 #include "rt.h"
@@ -24,13 +27,16 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
+#include <vector>
 
 extern const cf2rt::GenTable cf2_gen_table;
 
 int main(int argc, char **argv)
 {
 	std::string rom_path, save_path, lang_arg = "ja";  // l10n: --lang
+	std::vector<std::string> gfx_packs;                 // gfx: --gfx PACK (docs/text-graphics.md)
 	int scale = 4;
 	bool use_interpreter = false;
 	long max_frames = -1;
@@ -45,13 +51,14 @@ int main(int argc, char **argv)
 		else if (a == "--bios-lang" && i + 1 < argc) opt.language = std::string(argv[++i]) == "en" ? 1 : 0;
 		else if (a == "--interpreter") use_interpreter = true;
 		else if (a == "--frames" && i + 1 < argc) max_frames = std::atol(argv[++i]);
+		else if (a == "--gfx" && i + 1 < argc) gfx_packs.push_back(argv[++i]);
 		else {
-			std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N]\n");
+			std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N] [--gfx PACK]...\n");
 			return 1;
 		}
 	}
 	if (rom_path.empty()) {
-		std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N]\n");
+		std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N] [--gfx PACK]...\n");
 		return 1;
 	}
 	if (lang_arg != "ja" && use_interpreter) {
@@ -101,6 +108,32 @@ int main(int argc, char **argv)
 			std::fprintf(stderr, "%s\n", err.c_str());
 			return 1;
 		}
+	}
+
+	// gfx: override packs from --gfx and the language file's "graphics" key. They
+	// change only what the renderer draws, never the machine's RAM or VRAM.
+	cf2::gfx::Pack gfx_pack;
+	for (const std::string &p : gfx_packs) {
+		cf2::gfx::Pack one;
+		if (!one.load(p, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+		gfx_pack.merge(one);
+	}
+	if (lang_arg != "ja") {
+		bool found = false;
+		const std::string path = lang_arg.find(".json") != std::string::npos ? lang_arg : "lang/" + lang_arg + ".json";
+		if (!cf2::gfx::load_language_graphics(path, gfx_pack, &found, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+	}
+	std::unique_ptr<cf2::gfx::TileOverrides> gfx_ovr;
+	if (!gfx_pack.items().empty()) {
+		gfx_ovr = std::make_unique<cf2::gfx::TileOverrides>(gfx_pack);
+		gfx_ovr->install(m.video());
+		std::fprintf(stderr, "cf2: override packs: %zu items\n", gfx_pack.items().size());
 	}
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
@@ -190,6 +223,8 @@ int main(int argc, char **argv)
 	}
 	rt.detach();
 	cf2::game::l10n::set_active(nullptr);
+	if (gfx_ovr)
+		gfx_ovr->uninstall(m.video());
 	SDL_DestroyAudioStream(audio);
 	SDL_DestroyTexture(tex);
 	SDL_DestroyRenderer(ren);

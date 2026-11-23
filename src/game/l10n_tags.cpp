@@ -152,6 +152,8 @@ bool parse_tags(const std::string &utf8, std::vector<Token> &out, std::string *e
 			push(Tok::YesNo, 0);
 		} else if (body == "yesno:no") {
 			push(Tok::YesNo, 1);
+		} else if (body == "part") {
+			push(Tok::Part);
 		} else if (name == "speaker" || name == "col") {
 			uint8_t v = 0;
 			if (!numbers(arg, 1, &v, name, err))
@@ -205,88 +207,143 @@ bool parse_tags(const std::string &utf8, std::vector<Token> &out, std::string *e
 	return true;
 }
 
-uint16_t GlyphTable::glyph_for(const font::Font &f, char32_t left, char32_t right)
+uint32_t CharTable::index_of(char32_t c)
 {
-	const auto key = std::make_pair(left, right);
-	const auto it = m_index.find(key);
+	const auto it = m_index.find(c);
 	if (it != m_index.end())
 		return it->second;
-	if (m_tiles.size() >= kLangGlyphCount)
-		return 0;
-	const uint16_t g = uint16_t(kLangGlyphFirst + m_tiles.size());
-	m_tiles.push_back(font::render_cell(f.find(left), right ? f.find(right) : nullptr));
-	m_index[key] = g;
-	return g;
+	const uint32_t i = uint32_t(m_chars.size());
+	m_chars.push_back(c);
+	m_index[c] = i;
+	return i;
 }
 
-const font::Tile *GlyphTable::tile(uint16_t glyph) const
+int nominal_insert_tiles(uint8_t code)
 {
-	if (glyph < kLangGlyphFirst || glyph - kLangGlyphFirst >= m_tiles.size())
-		return nullptr;
-	return &m_tiles[glyph - kLangGlyphFirst];
+	switch (code) {
+	case 0x18:
+		return 5;  // {num}: up to 65535
+	case 0x19:
+		return 8;  // {num:24}
+	default:
+		return 8;  // names (8 bytes in RAM, 16-byte card fields drawn into 7-8 tiles), inserted strings
+	}
+}
+
+namespace {
+
+Piece char_piece(char32_t c)
+{
+	Piece p;
+	p.kind = c == U' ' ? Piece::Space : c == 0x200B ? Piece::Zwsp : Piece::Char;
+	p.cp = c;
+	return p;
+}
+
+} // namespace
+
+std::vector<std::vector<Piece>> lines_of(const std::vector<Token> &toks, int part_tiles)
+{
+	std::vector<std::vector<Piece>> lines(1);
+	for (const Token &t : toks) {
+		Piece p;
+		switch (t.kind) {
+		case Tok::Text:
+			for (char32_t c : t.text)
+				lines.back().push_back(char_piece(c));
+			break;
+		case Tok::Glyph:
+			p.kind = Piece::Tiles;
+			p.tiles = 1;
+			lines.back().push_back(p);
+			break;
+		case Tok::Insert:
+			p.kind = Piece::Tiles;
+			p.tiles = nominal_insert_tiles(uint8_t(t.value));
+			lines.back().push_back(p);
+			break;
+		case Tok::Part:
+			p.kind = Piece::Tiles;
+			p.tiles = part_tiles;
+			lines.back().push_back(p);
+			break;
+		case Tok::Col:
+			p.kind = Piece::Col;
+			p.tiles = t.value;
+			lines.back().push_back(p);
+			break;
+		case Tok::Br:
+		case Tok::Item:
+			if (t.kind == Tok::Br || !lines.back().empty() || lines.size() > 1)
+				lines.emplace_back();
+			break;
+		default:
+			break;
+		}
+	}
+	return lines;
 }
 
 namespace {
 
 class Encoder {
 public:
-	Encoder(const font::Font &f, GlyphTable &g, Encoded &out, std::string *err)
-	    : m_font(f), m_glyphs(g), m_out(out), m_err(err)
+	Encoder(const font::Chain &f, CharTable &chars, Encoded &out, std::string *err)
+	    : m_font(f), m_chars(chars), m_out(out), m_err(err)
 	{
 	}
 
-	bool text(const std::u32string &s)
+	void byte(uint8_t b) { m_out.bytes.push_back(b); }
+	void glyph(uint16_t g)
 	{
-		for (char32_t ch : s) {
-			const font::Glyph *g = glyph(ch);
-			if (g->advance == font::kHalf) {
-				if (!m_pending) {
-					m_pending = ch;
-					continue;
-				}
-				const char32_t left = m_pending;
-				m_pending = 0;
-				if (!cell(left, ch))
-					return false;
-			} else {
-				if (!flush() || !cell(ch, 0))
-					return false;
-			}
+		if (g >= 0x100) {
+			byte(uint8_t(g >> 8));
+			byte(uint8_t(g));
+		} else {
+			byte(uint8_t(g));
 		}
-		return true;
 	}
-	// A lone half-width glyph waiting for a partner takes a tile of its own.
-	bool flush()
+	void text(const std::u32string &s)
 	{
-		if (!m_pending)
-			return true;
-		const char32_t c = m_pending;
-		m_pending = 0;
-		return cell(c, 0);
+		for (char32_t c : s) {
+			if (c != U' ' && c != 0x200B && !m_font.find(c))
+				m_out.missing.push_back(c);
+			const uint32_t i = m_chars.index_of(c);
+			m_out.chars.emplace_back(uint32_t(m_out.bytes.size()), c);
+			glyph(uint16_t(kCharGlyphFirst + i % kCharGlyphCount));
+			m_line.push_back(char_piece(c));
+		}
 	}
-	void rom_glyph(uint16_t g)
+	void tiles_piece(int n)
 	{
-		put_glyph(g);
-		++m_col;
+		Piece p;
+		p.kind = Piece::Tiles;
+		p.tiles = n;
+		m_line.push_back(p);
 	}
 	bool col(int n)
 	{
+		if (n > kMaxCol)
+			return fail("{col:" + std::to_string(n) + "}: at most " + std::to_string(kMaxCol));
 		if (m_open)
 			return fail("{col:" + std::to_string(n) + "} after an insert of unknown width");
-		if (m_col > n)
-			return fail("{col:" + std::to_string(n) + "}: the line is already " + std::to_string(m_col) + " tiles");
-		while (m_col < n)
-			rom_glyph(kBlankGlyph);
+		const int used = measure(m_line, m_font);
+		if (used > n)
+			return fail("{col:" + std::to_string(n) + "}: the line is already " + std::to_string(used) + " tiles");
+		glyph(uint16_t(kColGlyph + n));
+		Piece p;
+		p.kind = Piece::Col;
+		p.tiles = n;
+		m_line.push_back(p);
 		return true;
 	}
-	void byte(uint8_t b) { m_out.bytes.push_back(b); }
 	void new_line()
 	{
-		m_col = 0;
+		m_line.clear();
 		m_open = false;
 	}
 	void opened() { m_open = true; }
-	int tiles() const { return m_tiles; }
+	int line_tiles() const { return measure(m_line, m_font); }
 	bool fail(const std::string &what)
 	{
 		if (m_err)
@@ -295,76 +352,47 @@ public:
 	}
 
 private:
-	const font::Font &m_font;
-	GlyphTable &m_glyphs;
+	const font::Chain &m_font;
+	CharTable &m_chars;
 	Encoded &m_out;
 	std::string *m_err;
-	char32_t m_pending = 0;
-	int m_col = 0;  // tiles since the last line break
-	int m_tiles = 0;
-	bool m_open = false;  // an insert of unknown width is on this line
-
-	const font::Glyph *glyph(char32_t &ch)
-	{
-		if (const font::Glyph *g = m_font.find(ch))
-			return g;
-		m_out.missing.push_back(ch);
-		ch = U'?';
-		if (const font::Glyph *g = m_font.find(ch))
-			return g;
-		static const font::Glyph blank;
-		return &blank;
-	}
-	void put_glyph(uint16_t g)
-	{
-		if (g >= 0x100) {
-			byte(uint8_t(g >> 8));
-			byte(uint8_t(g));
-		} else {
-			byte(uint8_t(g));
-		}
-		++m_tiles;
-	}
-	bool cell(char32_t left, char32_t right)
-	{
-		const font::Tile t = font::render_cell(m_font.find(left), right ? m_font.find(right) : nullptr);
-		static const font::Tile empty = font::render_cell(nullptr, nullptr);
-		uint16_t g = kBlankGlyph;
-		if (t != empty) {
-			g = m_glyphs.glyph_for(m_font, left, right);
-			if (!g)
-				return fail("more than " + std::to_string(kLangGlyphCount) + " distinct tiles: the glyph table is full");
-		}
-		put_glyph(g);
-		++m_col;
-		return true;
-	}
+	std::vector<Piece> m_line;  // the current line so far, to check {col}
+	bool m_open = false;        // an insert of unknown width is on this line
 };
 
 } // namespace
 
-bool encode(const std::vector<Token> &toks, const font::Font &f, GlyphTable &glyphs, Form form, int fixed,
+bool encode(const std::vector<Token> &toks, const font::Chain &f, CharTable &chars, Form form, int fixed,
             Encoded &out, std::string *err)
 {
 	out = Encoded();
-	Encoder e(f, glyphs, out, err);
+	Encoder e(f, chars, out, err);
 	bool in_menu = false, first_item = true;
 	for (const Token &t : toks) {
-		if (t.kind == Tok::Text) {
-			if (!e.text(t.text))
-				return false;
-			continue;
+		if (form == Form::Plain) {
+			const bool ok = t.kind == Tok::Text || t.kind == Tok::Glyph || t.kind == Tok::Col ||
+			                (t.kind == Tok::Insert && t.value == 0x10);
+			if (!ok)
+				return e.fail("only characters, {g:}, {col:} and {name:player} are allowed here");
+		} else if (form == Form::Ram) {
+			const bool ok = t.kind == Tok::Text || t.kind == Tok::Glyph || t.kind == Tok::Col || t.kind == Tok::Part;
+			if (!ok)
+				return e.fail("only characters, {g:}, {col:} and {part} are allowed here");
+		} else if (t.kind == Tok::Part) {
+			return e.fail("{part} is only for ram.* keys");
 		}
-		if (!e.flush())
-			return false;
-		const bool plain_ok = t.kind == Tok::Glyph || (t.kind == Tok::Insert && t.value == 0x10) || t.kind == Tok::Col;
-		if (form == Form::Plain && !plain_ok)
-			return e.fail("only characters, {g:}, {col:} and {name:player} are allowed here");
 		switch (t.kind) {
 		case Tok::Text:
+			e.text(t.text);
 			break;
 		case Tok::Glyph:
-			e.rom_glyph(t.value);
+			e.glyph(t.value);
+			e.tiles_piece(1);
+			break;
+		case Tok::Part:
+			e.glyph(kPartGlyph);
+			e.tiles_piece(8);
+			e.opened();
 			break;
 		case Tok::Col:
 			if (!e.col(t.value))
@@ -409,6 +437,7 @@ bool encode(const std::vector<Token> &toks, const font::Font &f, GlyphTable &gly
 			break;
 		case Tok::Insert:
 			e.byte(uint8_t(t.value));
+			e.tiles_piece(nominal_insert_tiles(uint8_t(t.value)));
 			e.opened();
 			break;
 		case Tok::Code:
@@ -416,17 +445,16 @@ bool encode(const std::vector<Token> &toks, const font::Font &f, GlyphTable &gly
 			break;
 		}
 	}
-	if (!e.flush())
-		return false;
 	if (in_menu)
 		e.byte(0x0B);
+	out.tiles = e.line_tiles();
 	if (fixed > 0) {
-		if (e.tiles() > fixed)
-			return e.fail(std::to_string(e.tiles()) + " tiles; this label has exactly " + std::to_string(fixed));
-		while (e.tiles() < fixed)
-			e.rom_glyph(kBlankGlyph);
+		if (out.tiles > fixed)
+			return e.fail(std::to_string(out.tiles) + " tiles; this label has exactly " + std::to_string(fixed));
+		if (fixed > kMaxCol)
+			return e.fail("a fixed label wider than " + std::to_string(kMaxCol) + " tiles");
+		e.glyph(uint16_t(kColGlyph + fixed));
 	}
-	out.tiles = e.tiles();
 	e.byte(0x00);
 	return true;
 }

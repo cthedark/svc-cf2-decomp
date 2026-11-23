@@ -21,9 +21,17 @@ rm -f $O/deck_save.sav
 "$B" --rom "$ROM" --frames $(end story_duel) --input $I/story_duel.txt --coverage $O/story_duel.cov --quiet &
 "$B" --rom "$ROM" --frames $(end capcom_duel) --input $I/capcom_duel.txt --coverage $O/capcom_duel.cov --quiet &
 if [ "${BOT:-1}" != 0 ]; then
+  # A bot script with a "# save: PATH" header starts from a copy of that save
+  # (written by an earlier bot script, tests/inputs/README.md).
   for f in $I/bot_*.txt; do
     s=$(basename "$f" .txt)
-    "$B" --rom "$ROM" --frames $(end $s) --input $f --coverage $O/$s.cov --quiet &
+    sv=$(sed -n 's/^# save: *\([^ ]*\).*/\1/p' "$f" | head -1)
+    if [ -n "$sv" ]; then
+      cp "$sv" $O/$s.sav
+      "$B" --rom "$ROM" --frames $(end $s) --input $f --coverage $O/$s.cov --save $O/$s.sav --quiet &
+    else
+      "$B" --rom "$ROM" --frames $(end $s) --input $f --coverage $O/$s.cov --quiet &
+    fi
   done
 fi
 "$B" --rom "$ROM" --frames $(end deck_save) --input $I/deck_save.txt --coverage $O/deck_save.cov --save $O/deck_save.sav --quiet

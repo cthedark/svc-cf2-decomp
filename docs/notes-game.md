@@ -641,3 +641,365 @@ Confidence: confirmed.
 5. Task allocation 0x202486/0x2024C4/0x202598 and the 0x4180 fader task.
 6. Scripts that reach the unreached dialogue paths (B held on a page, menus with
    c >= 0x10, the close animation).
+
+## 2026-11-22 (wave 5: screens worker)
+
+Goal of this wave: readable code for the screens whose layout limits block
+translation, with positions and widths from a layout table a language pack can
+change. Build dirs `work/build-screens` (ROM-less: cf2-fntest, cf2-game-tests)
+and `work/build-screens-recomp` (CF2_ROM: cf2-gamecheck). Logs under
+`work/screens/`.
+
+### The register gap is closed (dialogue and window steps leave the ROM's registers)
+
+- **The XHL reader.** `CF2_POISON_REGS=xhl` changed `tutorial` from tick 3,686
+  (RAM 0x4B84-0x4B87). The trace of that tick (`work/game2/trace_tut.txt`, an
+  `ngpc-run --trace` of tutorial frames 3,670-3,690) shows the reader: the duel
+  task step 0x23B4A0 (task record 0x4A80, the tutorial's demo duel) calls
+  0x23B098, which loads BC, QBC and HL from a field slot record (XIX+0x0E,
+  +0x00, +0x02) and jumps to 0x239F59; there 0x239FC6 `cp L,QL` compares L with
+  QL, which nothing on that path loaded, and 0x239FC9-0x239FD9 store the result
+  into 0x4B84-0x4B87. So QL (bits 16-23 of XHL) is a leftover from whatever code
+  last set XHL in register bank 0, a tick or more earlier. Method: trace (lines
+  288,233-288,531 of that file). Confidence: confirmed. A ROM bug (0x23B098
+  passes an unset QL to a routine whose other callers set it), harmless in the
+  ROM because the leftover is deterministic.
+- Why the earlier scan (`work/game2/stale.py`) missed it: it ignored register
+  banks, and the VBlank handler (bank 1, SR 0xB9xx) writes XHL at 0x200871, so
+  the scan took bank 0's XHL as overwritten. The note "XHL is overwritten every
+  tick by 0x200876" (above) is wrong for the same reason: that write is bank 1's
+  XHL. Confidence: confirmed (trace: SR of those lines).
+- So leftovers are live: XDE flows into 0x20270D (`ld (0x4080),XDE`), QL into
+  0x239FC6. Proving every leftover dead is not possible; the steps now leave the
+  ROM's registers instead. `src/game/dialogue.cpp` was rewritten so that every
+  step and the window set-up thread the live CPU registers: each register write
+  the ROM does is made at the same point (register parts named `wa/a/w`, `bc`,
+  `de`, `h/l`), and the routines the ROM calls run through `call_routine` with
+  the registers the ROM sets up (renderer 0x205FE2, name drawer 0x206589, glyph
+  0x2459CC, string lookup, next argument, the display fills) or through
+  `rom::Calls`, which now works on the live registers (`src/game/rom.h`) instead
+  of a copy of the entry registers. Internal helpers model their register
+  effects: 0x2067D5 (tile fill: H = 0, the rest kept), 0x205FB3 (speaker scan:
+  XDE past the codes, C = the last byte), 0x206ABC (backdrop: BC = right/bottom,
+  QWA = BC when stored), 0x205696 (frame glyph: XBC = 0x0020:glyph, A = 2 * set),
+  0x206512 (speaker label: XHL and XDE saved). Only F is left different.
+- New registered routines: `display.fill` 0x2009DB and `display.fill_run`
+  0x200A31 with every register as the ROM leaves it (queued: WA = scrolled map
+  address, XIX = queue pointer after the command, L = high & 0x98, carry set;
+  full: WA = unscrolled address, XIX = pointer, carry clear; drawn at once: XWA =
+  the row after the last, XIX = entry after the last cell, D/E = first/after-last
+  offsets, H = cols, BC = 0, carry clear). Method: disassembly 0x20096A-0x200A79,
+  0x200FA1-0x201008. Confidence: confirmed by cf2-fntest (below).
+- Table: the dialogue steps and window set-up now declare only F as unused; the
+  `dead_store` field of `Routine` is gone, `override.cpp` poisons `unused` only,
+  and `cf2-gamecheck` no longer excludes 0x4080-0x4083 (the "dead-store bytes"
+  line is gone).
+- Checks (2026-11-22, first runs): `cf2-fntest --routines dialogue,window,display`
+  on reload and tutorial, all routines on story_duel and deck_save: every
+  dialogue/window/display entry matches with all registers but F compared
+  (story_duel: idle 38,909, page 241, reveal rows 730/767/449, wait_key 1,024,
+  prompt_input 4,494, fill 11,309, fill_run 2,939 entries ...); only the known
+  `task.run_list` BIOS/flash entries differ (3 and 5). `cf2-gamecheck --game all
+  --poison` with no exclusion: tutorial 8,923 ticks, reload 3,259,
+  glossary_options 10,286: same game (tutorial is the script whose game changed
+  with XHL poisoned). The full table over all scripts is below (Verification).
+
+- Display fill cost: with 0x2009DB/0x200A31 installed as overrides, B got one
+  more busy VBlank than A in 4 scripts (tick 4,810 of story_duel, a 34x34 fill
+  drawn at once) and that one tick differed (scroll plane 2 y, K2GE 0x8035, and
+  RAM 0x6FD8-0x6FD9 change by frame, not by tick). The charge was refitted from
+  `cf2-fntest --cost-report` (new option: the entries whose charge is furthest
+  from the ROM's states): a queued command 152 states, scrolled +81, drawn at
+  once +18 per cell and +18 per row (exact to a state for 22x15, 32x32 and 34x34
+  fills). Confidence: confirmed (the busy VBlanks are equal after it, below).
+- `cf2-gamecheck` counted ticks in 16 bits, so on bot_shop (100,000 frames) B
+  stopped at tick 65,534 and on bot_story nothing past it was compared. Ticks are
+  now counted without wrapping (`TickClock`), and when the busy VBlank counts of A
+  and B differ it lists the first 40 of each (frame:tick). Confidence: confirmed
+  (bot_story: 300,053 ticks compared).
+- Result after both, `tools/game/verify_all.sh gamecheck` (now also runs the
+  bot_*.txt scripts), all routines, poisoned, no exclusion
+  (`work/screens/v2/`): every script the same game, busy VBlanks equal in A and
+  B: story_duel 47,353 ticks, deck_save 51,027, reload 3,259, tutorial 8,923,
+  capcom_duel 47,513, free_battle_win 39,915, glossary_options 10,286,
+  world_map 15,788, story_duel2 41,211, bot_shop 100,053, bot_story 300,053.
+  Confidence: confirmed.
+
+### The layout table (`src/game/layout.*`)
+
+What it is: a list of named integer fields, each with the ROM's value and the
+range the readable code that uses it handles. The readable code asks
+`layout::get(id)`; with no table active (the default) every field is the ROM's
+value, so Japanese play is unchanged (the checks above run that way). A pack
+lists only the fields it changes. `Table::load(json)` takes the pack's
+`"layout"` object, checks every member (known key, integer, in range) and then
+the fields together (`Table::check`: yes left of no; the card name and count
+cells on plane 2 must not overlap; the name must stay on the 20-column
+screen); any error leaves the table unchanged. `layout::load_file(path)` reads
+the `"layout"` object of a language file (or a bare object) for tools; the
+environment variable `CF2_LAYOUT=FILE` (read in `use_game_code_from_env`, so
+`cf2` with `CF2_GAME=all`) and `cf2-gamecheck --layout FILE` (machine B only)
+use it. ROM-free unit tests: `cf2-game-tests` `test_layout`, `test_panel`.
+
+Fields (ROM value, range):
+
+| Key | ROM | Range | Used by | ROM source |
+|---|---|---|---|---|
+| `prompt.yes_no.yes_x` | 5 | 1-17 | dialogue cursor (0x205D1A/0x205E94) for records 0x2061B2/0x2061BE item 0 | record bytes |
+| `prompt.yes_no.no_x` | 10 | 1-17 | the same, item 1 (0x2061B8/0x2061C4) | record bytes |
+| `prompt.yes_no_alt.yes_x` | 2 | 1-17 | second layout (0x412A != 0): 0x2061CA/0x2061D6 | record bytes |
+| `prompt.yes_no_alt.no_x` | 7 | 1-17 | 0x2061D0/0x2061DC | record bytes |
+| `prompt.choice.x` | 2 | 1-17 | 2/3-choice records 0x206356-0x20637A | record bytes |
+| `card_list.top` | 3 | 3 (fixed) | list.page map records | 0x251F1A-0x251F43 |
+| `card_list.kind.x` | 2 | 0-19 | list.page, kind icon column (plane 1) | 0x251F1A |
+| `card_list.name.x` | 3 | 0-19 | list.page, name column (plane 2) | 0x251F28 |
+| `card_list.name.tiles` | 8 | 1-8 | list.page: name capacity, tile stride (0x160 + n * row), map width | 0x251F28, 0x2522B4 |
+| `card_list.count.x` | 13 | 0-15 | list.page, "in deck/owned" column (5 tiles, plane 2) | 0x251F36 |
+
+Why these limits (confirmed by reading the code; "fixed" ones are not done):
+the cursor is drawn one column left of an item's x (`x - 1`, 0x205D45), so x
+>= 1; a yes/no prompt's cursor moves left/right between its two items, so yes
+< no. The card names get 8 tiles per row at 0x160 + 8 * row and the count cells
+start at 0x1A0, so more than 8 name tiles needs the count tiles moved (and the
+album page 0x252548, which shares the name cells and has its own map records,
+rewritten): not done, so the range stops at 8. The list's rows cannot move
+(`card_list.top` fixed) because the cursor bar and the "OPTIONで ならびかえ"
+label under the list are drawn by ROM code at fixed rows: seen when trying
+top = 4 (`work/screens/png/lay/deck-make_B.png`, the 8th row lands on the
+label's row). Confidence: confirmed (frames viewed).
+
+Trying a layout: `cf2-gamecheck --input tests/inputs/deck_save.txt --game all
+--layout work/screens/layout_test.json --png DIR` (name x 4, 7 name tiles,
+count x 12, kind x 3, yes x 4, no x 11). Viewed: `deck-make_B.png` shows the
+rows with the kind icons, names and counts in the new columns and the names
+cut to 7 tiles; the yes/no cursor moves one column (the display queue bytes
+differ from tick 792, the name entry's confirmation). The game goes on the same
+way: all 51,027 ticks are compared (B never loses its place), the busy VBlanks
+are equal, the save flash is the same at the end; the reported differences
+(first 3 shown) are display queue bytes 0x500C-0x5024 and map VRAM. Whether
+every one of the 4,434 differing ticks is only queue/VRAM was not listed
+(likely). Confidence: confirmed for what is listed.
+
+**For the text worker (not edited by me; please wire these in your files):**
+
+1. Pack format: read an optional `"layout"` object from the language file and
+   pass it to `layout::Table::load()` (a `Table` owned by the loaded
+   `Language` is simplest), then `layout::set_active(&table)` when the language
+   becomes active (and `set_active(nullptr)` when none is). `check.py` could
+   check the same keys and ranges (`layout::fields()` lists key, ROM value,
+   min, max and a description; a `--list-layout` dump could feed it).
+   Suggested docs/l10n.md section "Layout": the table above.
+2. The yes/no label (text_render.cpp `yes_no()`) is drawn from the ROM label
+   (5 blanks, はい, 3 blanks, いいえ: "はい" at column 5, "いいえ" at column 10,
+   13 tiles) or its translation. With a layout, the translated label should be
+   placed at `layout::get(YES_X)` / `NO_X` (ALT_* for the second layout), which
+   is where the cursor now goes. Correction to docs/l10n.md ("Room"): the second
+   cursor is at column 9, in front of the label at column 10, not at 12
+   (records 0x2061B8 x = 10, 0x2061C4 x = 10).
+3. The choice lists (`choices()`) draw their labels from tile 12 (column 2) and
+   give each label `width - 2` tiles; with `prompt.choice.x` the labels should
+   start at that column (tile 10 + x) with `width - x` tiles.
+
+### Card list pages (`src/game/screens.cpp`: `list_page`, `album_page`)
+
+- **0x251E76 deck building list page** (`list.page`): calls the screen's ROM
+  set-up helpers (0x253445, 0x25347A, 0x252233, 0x253323, 0x2533FD; not
+  rewritten), blanks the cell tiles (names 0x160.., 8 x name tiles; counts
+  0x1A0.., 40; kind icons 0x1E0.., 8, transparent glyph 0x20), resets the row
+  count, clears the row cards (0x253399), skips to the page's first owned card
+  (0x252286: WA = index in display order, page = XIZ+0x47), then walks the
+  display order table 0x66EC from there: each card the player owns (0x64F6 +
+  card != 0) gets a row (name cell, count cell 0x2522C9, kind cell 0x252326, row
+  card 0x2533B3, row count 0x2533D4) until 8 rows or the end of the tab (tab
+  sizes 0x253462). Then three display command records (0x200919, opcode 8 =
+  0x200DCD "panel": tiles `entry..` on the map at a cell, `cols` per row, rows =
+  tiles / cols; with a text pointer whose top byte is 0x40 it draws no text)
+  put the cells on the map: names (plane 2, 0x90C6 = cell (3, 3), 8 x 8 tiles
+  from entry 0x0360), counts (plane 2, (13, 3), 5 x 8 from 0x03A0), kinds
+  (plane 1, (2, 3), 1 x 8 from 0x21E0); last 0x2533DD keeps the cursor row in
+  range. Method: disassembly 0x251E76-0x251F43, 0x200919-0x200935,
+  0x200DCD-0x200E62, 0x252286-0x2522AC, 0x2533DD-0x2533F4. Confidence:
+  confirmed (cf2-fntest, every register).
+- **0x25253F card album page** (`list.album_page`): the same frame, but every
+  card index of the tab is a row (8 per page from page * 8, 0x252647); the card
+  number cell (0x2526A1: tab letter glyph + number, 4 tiles at 0x140 + 4 * row)
+  on every row; name, copies owned (0x252672: 2 tiles at 0x1A0 + 2 * row) and
+  kind only for a card the player has seen (0x550E + card, bit 7; 0x252650).
+  Records 0x2525FC names (8, 3), 0x2525E0 numbers (2, 3), 0x25260A counts
+  (17, 3), 0x2525EE kinds (7, 3, plane 1). Method: disassembly
+  0x25253F-0x2526F2. Confidence: confirmed (cf2-fntest).
+- In both, the readable code builds the map commands from the layout table
+  instead of the ROM records (the queued bytes are the same with the ROM's
+  layout; XIY is left past the ROM record each call read, as 0x200919 leaves
+  it, though 0x2533DD overwrites it right after), and draws the names through
+  its own name cell (0x2522AD's code with the name tile count from the table:
+  tiles 0x160 + n * row, capacity n), so 0x2522AD itself stays the ROM's (other
+  callers keep 8 tiles). Card names go through `text::draw_card_name` ->
+  `draw_name` and the l10n remap, so a pack's names are drawn into the layout's
+  tiles.
+- Costs: fit to `cf2-fntest --cost-report` per page (tile copy 118 per tile on
+  the list page, 84 on the album page, 40 per card index looked at; they also
+  absorb the cells' estimate errors): list.page 42,277 vs ROM 42,289 states per
+  entry, album 27,565 vs 27,523.
+- Card record lookup (`cards::record_address`) now forms 4 * card in 16 bits and
+  adds it as a signed offset, as the ROM (`ld XHL,(XHL+WA)`): bot_story calls
+  0x2183CD with card 0x6565 from 0x21AE08 (frame 280,672), where the old 32-bit
+  sum read another word (cf2-fntest failure, now gone). Confidence: confirmed.
+
+### Verification (wave 5, 2026-11-22)
+
+Method: `tools/game/verify_all.sh both` with `BUILD=work/build-screens
+BUILD_RECOMP=work/build-screens-recomp OUT=work/screens/v4` over all eleven
+scripts (the nine .steps scripts plus bot_shop and bot_story); the table is
+`tools/game/fn_table.py work/screens/v4` (new: sums the logs). Captured entries
+and game-level calls sum all eleven scripts. Confidence: confirmed.
+
+| Routine | Address | Captured entries | Failed | Synthetic | ROM states/entry | Charged/entry | Game-level calls |
+|---|---|---|---|---|---|---|---|
+| text.string_address | 0x2067FF | 11,789 | 0 | 6,250 (0 failed) | 30.0 | 29.0 | 34 |
+| text.draw_glyph | 0x2459CC | 287,749 | 0 | 2,256 (0 failed) | 201.2 | 202.2 | 45,096 |
+| text.next_arg | 0x206882 | 572,728 | 0 | - | 21.5 | 20.6 | 0 |
+| text.draw_text | 0x205FE2 | 11,113 | 0 | 2,184 (0 failed) | 2149.6 | 2041.9 | 1,358 |
+| text.draw_text_id | 0x205FDD | 1,353 | 0 | - | 4183.1 | 4095.5 | 2,771 |
+| text.draw_plain | 0x206425 | 341 | 0 | 2,184 (0 failed) | 363.4 | 267.0 | 177 |
+| text.draw_name | 0x206589 | 85,731 | 0 | 2,184 (0 failed) | 894.1 | 872.8 | 0 |
+| text.draw_card_name | 0x206651 | 11,677 | 0 | 425 (0 failed) | 1343.5 | 1216.8 | 5,427 |
+| text.draw_card_ability | 0x206686 | 102 | 0 | 425 (0 failed) | 997.7 | 827.4 | 30 |
+| text.draw_player_name | 0x2066B7 | 1,727 | 0 | - | 4829.4 | 4800.0 | 840 |
+| text.draw_opponent_name | 0x2066E1 | 1,337 | 0 | - | 2706.3 | 2632.3 | 482 |
+| card.record | 0x2518B1 | 1,213 | 0 | 425 (0 failed) | 29.0 | 30.0 | 250 |
+| card.record_b | 0x24CD53 | 2 | 0 | 425 (0 failed) | 29.0 | 30.0 | 0 |
+| card.record_or_first | 0x2183CD | 41,516 | 0 | 425 (0 failed) | 51.0 | 50.0 | 7,660 |
+| card.rarity2 | 0x211D6F | 0 | 0 | 425 (0 failed) | - | - | 0 |
+| card.rarity | 0x211D83 | 0 | 0 | 425 (0 failed) | - | - | 0 |
+| dialogue.start | 0x205728 | 11 | 0 | - | 1071555.0 | 1071533.0 | 11 |
+| dialogue.idle | 0x20573D | 568,033 | 0 | - | 71.5 | 67.3 | 568,772 |
+| dialogue.wait_open | 0x2057C8 | 16 | 0 | - | 706.5 | 572.2 | 12 |
+| dialogue.page | 0x205875 | 5,382 | 0 | - | 4034.0 | 4207.8 | 5,596 |
+| dialogue.reveal_row0 | 0x20599F | 9,080 | 0 | - | 344.9 | 386.7 | 3,390 |
+| dialogue.reveal_row1 | 0x2059E0 | 8,001 | 0 | - | 336.5 | 376.5 | 3,410 |
+| dialogue.reveal_row2 | 0x205A2D | 3,689 | 0 | - | 297.8 | 335.3 | 1,817 |
+| dialogue.wait_key_only | 0x205AD1 | 0 | 0 | - | - | - | 0 |
+| dialogue.wait_key | 0x205ADC | 11,062 | 0 | - | 596.4 | 566.5 | 4,994 |
+| dialogue.fast_delay | 0x205B04 | 0 | 0 | - | - | - | 0 |
+| dialogue.next_page | 0x205B09 | 553 | 0 | - | 5167.1 | 4279.0 | 1 |
+| dialogue.end_blink | 0x205BBA | 7,298 | 0 | - | 369.8 | 398.3 | 3,663 |
+| dialogue.end_wait | 0x205BC9 | 0 | 0 | - | - | - | 0 |
+| dialogue.close | 0x205BD9 | 1,571 | 0 | - | 67.0 | 25.0 | 749 |
+| dialogue.close_erased | 0x205C13 | 0 | 0 | - | - | - | 0 |
+| dialogue.wait_close | 0x205C34 | 0 | 0 | - | - | - | 0 |
+| dialogue.prompt_input | 0x205C72 | 52,025 | 0 | - | 734.8 | 857.3 | 72,618 |
+| dialogue.cancel_menu | 0x205DFD | 0 | 0 | - | - | - | 0 |
+| dialogue.answer_delay | 0x205E1D | 3,171 | 0 | - | 23.3 | 26.7 | 348 |
+| dialogue.after_answer | 0x205E38 | 122 | 0 | - | 104.2 | 68.1 | 0 |
+| dialogue.say | 0x20680F | 5,910 | 0 | - | 98.9 | 69.9 | 3 |
+| dialogue.say_mode | 0x206842 | 5,903 | 0 | - | 184.0 | 129.8 | 5,615 |
+| dialogue.answered_yes | 0x2068A4 | 13 | 0 | - | 45.0 | 25.0 | 11 |
+| dialogue.answered_no | 0x2068BA | 850 | 0 | - | 22.4 | 25.0 | 850 |
+| dialogue.close_box | 0x20570A | 1,207 | 0 | - | 56.0 | 40.0 | 749 |
+| dialogue.init | 0x205596 | 11 | 0 | - | 5306.0 | 5317.0 | 11 |
+| dialogue.setup_window | 0x2055E9 | 3,271 | 0 | - | 508.9 | 545.5 | 1,381 |
+| dialogue.frame_glyphs | 0x205504 | 883 | 0 | - | 878.0 | 570.0 | 507 |
+| display.fill | 0x2009DB | 177,061 | 0 | - | 541.5 | 539.3 | 27,754 |
+| display.fill_run | 0x200A31 | 56,779 | 0 | - | 194.0 | 192.5 | 11,908 |
+| task.run_list | 0x200158 | 665,322 | 21 | - | 3791.8 | 3614.4 | 665,381 |
+| task.free_record | 0x2025BB | 64,022 | 0 | - | 91.3 | 120.0 | 5,260 |
+| list.number_text | 0x2182B1 | 378 | 0 | 272 (0 failed) | 499.6 | 560.0 | 189 |
+| list.name_cell | 0x2522AD | 82 | 0 | 464 (0 failed) | 854.8 | 641.2 | 4 |
+| list.in_deck_count | 0x252315 | 48 | 0 | 464 (0 failed) | 32.0 | 40.0 | 0 |
+| list.count_cell | 0x2522C9 | 48 | 0 | 464 (0 failed) | 1946.0 | 1860.0 | 4 |
+| list.kind_cell | 0x252326 | 82 | 0 | 464 (0 failed) | 328.7 | 117.1 | 4 |
+| list.row_item | 0x2533B3 | 52 | 0 | 464 (0 failed) | 46.0 | 60.0 | 0 |
+| list.rows_reset | 0x2533CA | 31 | 0 | 464 (0 failed) | 24.0 | 30.0 | 6 |
+| list.rows_add | 0x2533D4 | 165 | 0 | 464 (0 failed) | 25.0 | 30.0 | 18 |
+| list.page | 0x251E76 | 8 | 0 | - | 42289.1 | 42276.9 | 8 |
+| list.album_page | 0x25253F | 10 | 0 | - | 27522.9 | 27564.8 | 10 |
+
+- `task.run_list` fails 21 of 665,322 captured entries (1-5 per script), all
+  the known BIOS/flash-state limit of cf2-fntest's ROM calls (bytes 0x6C28,
+  0x6E94, 0x4288, 0x64C3, 0x6557-0x6565, flash addresses); every other routine
+  0 failures, now with every register but F compared for the dialogue steps,
+  window set-up, display fills and list pages.
+- Game level (`--game all --poison`, no RAM exclusion left besides the stack and
+  DAC timing bytes): every script the same game, save flash the same, busy
+  VBlanks equal: story_duel 47,353 ticks, deck_save 51,027, reload 3,259,
+  tutorial 8,923, capcom_duel 47,513, free_battle_win 39,915, glossary_options
+  10,286, world_map 15,788, story_duel2 41,211, bot_shop 100,053, bot_story
+  300,053; single-tick tearing 14 ticks in total.
+- `cf2-verify` (no overrides), story_duel, 47,400 frames: LOCKSTEP OK.
+  `ctest`: 34/34 in work/build-screens and in work/build-screens-recomp.
+  `cf2-game-tests`: 94 checks (new: `test_layout`, `test_panel`).
+- Never reached by any script (read only): dialogue wait_key_only, fast_delay,
+  end_wait, close_erased, wait_close, cancel_menu (as before); the backdrop
+  store 0x206AC3 (0x5AEF is never set: no `I 206AC3` in any coverage file of
+  work/game/cov/); card.rarity/rarity2.
+
+### Mutation check (wave 5)
+
+`MUT_TREE=work/screens/mut/tree MUT_BUILD=work/build-screens/mut
+tools/game/mutate.py` (new: `MUT_TREE`/`MUT_BUILD` pick the scratch tree and
+build). The dialogue mutations were rewritten for the register-exact code, and
+new ones target the registers the steps leave, the display fill registers and
+the list page. 54 mutations: 50 caught (12 by the ROM-free unit tests, 38 by
+cf2-fntest), 4 missed, none showable with the game's data:
+
+| Missed | Why |
+|---|---|
+| reveal speed (4 -> 3 frames per tile) | the slow reveal is never used (every script runs style 1, mode 0x2F) |
+| scan code 17 quirk | no main-table text has code 17 before its first glyph (`work/game2/scan17.py`) |
+| backdrop: C (right column) | the backdrop rectangle is only stored when 0x5AEF != 0, never in any script |
+| page: XIY past the record | equivalent: 0x2533DD loads XIY right after the last record |
+
+Register-only mutations caught: the tile fill's H = 0, `done`'s W, the
+after-page A, the continuation address in XIX, frame glyphs' XIX, the fill's L,
+H (drawn at once), E (drawn at once) and carry. Confidence: confirmed.
+
+### ROM bugs and quirks found (wave 5)
+
+- 0x23B098 (duel field-slot task 0x23B4A0) jumps to 0x239F59 with QL not set;
+  0x239FC6 `cp L,QL` reads a leftover XHL (above). Kept (the readable code
+  leaves XHL as the ROM).
+- 0x21AE08 passes card number 0x6565 to 0x2183CD in bot_story (frame 280,672):
+  a garbage card number; the 16-bit signed index reads a word below the card
+  table. Kept.
+- The display command records hold map addresses with the plane bit applied by
+  the handler (0x200DF5), not in the address.
+
+### Edits to shared files (wave 5)
+
+- `src/recomp/recomp.cmake`: `src/game/layout.cpp` added to `cf2_game`.
+- No edit to `CMakeLists.txt` or `src/recomp/main.cpp`; no file of the text,
+  gfx or bot workers edited.
+
+### Open issues and next systems
+
+1. Text worker: read the pack's `"layout"` object and draw the yes/no label and
+   choice labels at the layout's columns (requests above).
+2. Wider card names (more than 8 tiles): move the count cells' tiles after the
+   names (readable count cells taking a tile base), then lift the 8-tile limit
+   of `card_list.name.tiles` / `card_album.name.tiles`.
+3. The list's cursor bar and the label row under it (ROM code with fixed rows),
+   so `card_list.top` can move; sorting, paging and the SNK/CAP/AC/RE tab row
+   (0x2533FD, 0x253445, 0x25347A, 0x252233, 0x253323 are still ROM).
+4. The card detail screen (0x24DE7D/0x24E233: labels "キャラクターテキスト" 10
+   tiles, "能力なし" 8, "◼援護してくれるキャラ" 11, the card text area 3 x 18),
+   the duel hand list (0x2195C9, names in 8 tiles at 0x60 + 8 * row) and the
+   deck building button bar (text 51 "けってい　　やめる　　　くずす", 16 tiles with
+   the cursor columns fixed in code at 0x24935C): fixed areas that need layout
+   fields the same way.
+5. The display command list runner 0x200919 and its other opcodes (text
+   panels, opcode 8 with text, used by 0x200E59 for 33 draws) as readable code:
+   then every panel's position and tiles can come from the layout table.
+
+### Later bot scripts (wave 5, after the table above)
+
+The bot worker added `bot_rooftop` (fresh cart, 135,600 frames, reaches deck
+make) and `bot_grind` (starts from the save `bot_rooftop` writes, named by its
+`# save:` header; 569,000 frames, deck make, many free battles).
+`tools/game/verify_all.sh` now starts a bot script from the save its `# save:`
+header names (as `run_cov.sh` does). Run 2026-11-22 (`work/screens/v5/`), all
+routines: cf2-fntest every routine 0 failures but `task.run_list` (3 and 7, the
+known BIOS/flash entries); list.page 14 + 136 more entries, all matching.
+cf2-gamecheck `--game all --poison`: bot_rooftop 135,653 ticks and bot_grind
+569,054 ticks, the same game, busy VBlanks equal (5/5, 4/4), save flash the
+same. Confidence: confirmed.

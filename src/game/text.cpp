@@ -10,8 +10,9 @@ namespace cf2::game::text {
 uint32_t string_address(Bus &bus, uint16_t id)
 {
 	bus.charge(29);
-	// l10n hook 1: a translated string lives in the overlay (no-op without a language)
-	return l10n::remap(bus.read32(kStringTable + 4u * id));
+	// l10n hook 1: a translated string lives in the overlay (no-op without a
+	// language); names the game copies into saved RAM keep their ROM address.
+	return l10n::remap_lookup(bus.read32(kStringTable + 4u * id));
 }
 
 // The ROM computes 16n in 16 bits and adds it as a signed offset; every glyph
@@ -38,19 +39,53 @@ uint16_t recolour_row(uint16_t row, Colours c)
 	return out;
 }
 
+// A language's character glyph (0x300-0x6FF) read from a copy outside the
+// overlay: the character alone in a tile, from the pack's fonts.
+bool char_tile(uint16_t glyph, font::Tile &out)
+{
+	const l10n::Language *lang = l10n::active();
+	if (!lang || glyph < l10n::kCharGlyphFirst)
+		return false;
+	const char32_t c = lang->char_of_glyph(glyph);
+	if (!c) {
+		out = font::render_cell(nullptr, nullptr);  // a layout code (07 xx) drawn as a glyph: blank
+		return true;
+	}
+	std::vector<font::Tile> cells;
+	font::Strip s;
+	s.draw(lang->fonts().glyph_or_fallback(c), cells);
+	s.flush(cells);
+	out = cells.empty() ? font::render_cell(nullptr, nullptr) : cells[0];
+	return true;
+}
+
 } // namespace
+
+void draw_tile(Bus &bus, uint32_t dest, const font::Tile &tile, Colours colours)
+{
+	colours.paper &= 3;
+	colours.ink &= 3;
+	const bool as_is = colours.paper == 1 && colours.ink == 3;
+	for (uint32_t row = 0; row < 8; ++row) {
+		const uint16_t bits = uint16_t(tile[2 * row] | tile[2 * row + 1] << 8);
+		bus.write16(dest + 2 * row, as_is ? bits : recolour_row(bits, colours));
+	}
+	bus.charge(as_is ? 95 : 915);
+}
 
 void draw_glyph(Bus &bus, uint32_t dest, uint16_t glyph, Colours colours)
 {
+	// l10n hook 3: a language's character code met outside the overlay (no-op without a language)
+	font::Tile own;
+	if (glyph >= l10n::kCharGlyphFirst && char_tile(glyph, own))
+		return draw_tile(bus, dest, own, colours);
 	const uint32_t src = glyph_address(glyph);
-	// l10n hook 3: glyphs 0x300+ of a translation come from its font (no-op without a language)
-	const font::Tile *own = l10n::glyph_tile(glyph);
 	colours.paper &= 3;
 	colours.ink &= 3;
 	// The font is drawn in paper 1 / ink 3; those colours copy the glyph as it is.
 	const bool as_is = colours.paper == 1 && colours.ink == 3;
 	for (uint32_t row = 0; row < 8; ++row) {
-		const uint16_t bits = own ? uint16_t((*own)[2 * row] | (*own)[2 * row + 1] << 8) : bus.read16(src + 2 * row);
+		const uint16_t bits = bus.read16(src + 2 * row);
 		bus.write16(dest + 2 * row, as_is ? bits : recolour_row(bits, colours));
 	}
 	bus.charge(as_is ? 95 : 915);
@@ -66,6 +101,16 @@ bool TextArgs::next(uint16_t &value)
 	count = uint8_t(count - 1);
 	read_offset = uint16_t((read_offset + 2) & 0x0F);
 	m_bus.charge(60);
+	return true;
+}
+
+bool TextArgs::peek(int ahead, uint16_t &value) const
+{
+	const uint8_t left = m_bus.read8(0x411C);
+	if (ahead >= left)
+		return false;
+	const uint16_t off = uint16_t((m_bus.read16(0x4118) + 2 * ahead) & 0x0F);
+	value = m_bus.read16(uint16_t(kRing + off));
 	return true;
 }
 
