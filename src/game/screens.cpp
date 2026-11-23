@@ -35,12 +35,12 @@ enum : uint32_t {
 	ALBUM_NUMBER_CELL = 0x2526A1,  // tab letter + number (4 tiles at 0x140 + 4 * row)
 };
 constexpr uint16_t kAlbumNumberTiles = 0x140;
-constexpr uint8_t kAlbumNumberWidth = 4, kAlbumCountWidth = 2;
+constexpr uint8_t kAlbumNumberWidth = 4;
+constexpr uint32_t kTextColours = 0x01030000;  // QWA = paper 1, ink 3
+constexpr uint32_t NUMBER_TEXT = 0x2182B1, IN_DECK_COUNT = 0x252315, DRAW_TEXT = 0x205FE2;
 
 constexpr uint32_t kDisplayOrder = 0x66EC;  // u8 per index: card offset within the tab
 constexpr uint32_t kTabSizes = 0x253462;    // u16 per tab: cards in the tab
-constexpr uint16_t kNameTiles = 0x160, kCountTiles = 0x1A0, kKindTiles = 0x1E0;
-constexpr uint8_t kRows = 8, kCountWidth = 5;
 // a tile copied, a card index looked at: fit to cf2-fntest --cost-report per page
 // (they also absorb the cells' estimate errors)
 constexpr int kTileCopyCost = 118, kAlbumTileCost = 84, kIndexCost = 40;
@@ -93,7 +93,158 @@ void put_cells(Bus &bus, Regs &r, uint8_t flags, uint8_t x, uint8_t y, uint8_t c
 	r.xiy = record + (queued ? kRecordSize : 8);
 }
 
+// Where a page's count cells go: the ROM's tiles, or the moved ones when the
+// names take more than the ROM's 8 tiles per row.
+uint16_t count_tiles(uint8_t name_tiles, uint16_t moved) { return name_tiles > 8 ? moved : kCountTiles; }
+
 } // namespace
+
+void fill_glyph(Bus &bus, Regs &r, uint16_t glyph, int tile_cost) { fill_tiles(bus, r, glyph, tile_cost); }
+
+void put_panel(Bus &bus, Regs &r, uint8_t flags, uint8_t x, uint8_t y, uint8_t cols, uint8_t tiles, uint16_t entry,
+               uint32_t record)
+{
+	put_cells(bus, r, flags, x, y, cols, tiles, entry, record);
+}
+
+void count_cell(Bus &bus, Regs &r, uint16_t tiles)
+{
+	const uint32_t row_bc = r.xbc, de = r.xde;
+	call_routine(IN_DECK_COUNT, r, bus);  // WA = copies in the deck
+	bc(r, 0xFF02);                        // width 2, big digits
+	r.xhl = kScratch;
+	call_routine(NUMBER_TEXT, r, bus);
+	bus.write8(r.xhl, 0x2F);  // '/'
+	r.xhl += 1;
+	r.xix = uint16_t(kOwned + ListScreen(bus, r.xiz).first_card);
+	wa(r, uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0x7F));
+	bc(r, 0xFF02);
+	call_routine(NUMBER_TEXT, r, bus);
+	bc(r, uint16_t(byte0(row_bc) * kCountWidth + tiles));
+	r.xde = kScratch;
+	r.xwa = kTextColours | lo16(r.xwa);
+	set_lo16(r.xhl, kCountWidth << 8 | kCountWidth);  // 5 tiles, rows of 5
+	call_routine(DRAW_TEXT, r, bus);
+	set_lo16(r.xde, lo16(de));  // 16-bit pops
+	bc(r, lo16(row_bc));
+}
+
+void album_count_cell(Bus &bus, Regs &r, uint16_t tiles)
+{
+	const uint32_t row_bc = r.xbc, de = r.xde;
+	// 0x252661: A = copies owned of the row's card, XIY = its byte
+	wa(r, 0);
+	r.xiy = kSeen;
+	set_lo16(r.xiy, uint16_t(lo16(r.xiy) + lo16(r.xde) + ListScreen(bus, r.xiz).first_card));
+	wa(r, uint8_t(bus.read8(r.xiy) & 0x7F));
+	bus.charge(40);
+	bc(r, 0xFF02);  // width 2, big digits
+	r.xhl = kScratch;
+	call_routine(NUMBER_TEXT, r, bus);
+	bc(r, uint16_t(byte0(row_bc) * kAlbumCountWidth + tiles));
+	r.xde = kScratch;
+	r.xwa = kTextColours | lo16(r.xwa);
+	set_lo16(r.xhl, kAlbumCountWidth << 8 | kAlbumCountWidth);
+	call_routine(DRAW_TEXT, r, bus);
+	set_lo16(r.xde, lo16(de));
+	bc(r, lo16(row_bc));
+}
+
+void count_step(Bus &bus, Regs &r)
+{
+	enum : uint32_t {
+		PAD_B = 0x2008FB, PAD_A = 0x200900, PAD_LEFT_RIGHT = 0x2008C5,  // Z clear / carry set: pressed
+		DECK_ROOM = 0x25250F,     // A = 0: the deck can take the change C
+		CURSOR_CARD = 0x249053,   // WA = the card under the cursor
+		SOUND = 0x207A09, DECK_TOTAL = 0x252368, BLINK_RECORD = 0x249CE3,
+	};
+	ListScreen s(bus, r.xiz);
+	Ref<uint8_t> blink_timer(bus, r.xiz + 0x0E), blink_off(bus, r.xiz + 0x0F);
+	bus.charge(60);
+	// B: back to the list (the row is drawn again), A: set the count to the one
+	// kept at +0x51, LEFT/RIGHT: one copy more or less
+	enum { NONE, SET, REDRAW } act = NONE;
+	call_routine(PAD_B, r, bus);
+	if (!(r.f & FLAG_Z)) {
+		blink_timer = 0;
+		blink_off = 0;
+		act = REDRAW;
+	} else {
+		call_routine(PAD_A, r, bus);
+		if (!(r.f & FLAG_Z)) {
+			call_routine(CURSOR_CARD, r, bus);
+			set_lo16(r.xde, lo16(r.xwa));
+			set_byte0(r.xhl, bus.read8(r.xiz + 0x51));
+			blink_timer = 0;
+			blink_off = 0;
+			act = SET;
+		} else {
+			call_routine(PAD_LEFT_RIGHT, r, bus);  // C = +1 / -1
+			if (r.carry()) {
+				call_routine(DECK_ROOM, r, bus);
+				if (byte0(r.xwa) == 0) {
+					call_routine(CURSOR_CARD, r, bus);
+					set_lo16(r.xde, lo16(r.xwa));
+					r.xix = kInDeck;
+					uint8_t l = uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) + byte0(r.xbc));
+					set_byte0(r.xhl, l);
+					if (l == 0xFF || l > 3)
+						return;
+					r.xix = kOwned;
+					set_byte1(r.xhl, uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0x7F));
+					if (l > byte1(r.xhl))
+						return;
+					wa(r, 0x4005);
+					call_routine(SOUND, r, bus);
+					act = SET;
+				}
+			}
+		}
+	}
+	if (act == SET) {
+		r.xix = kInDeck;
+		bus.write8(r.xix + int16_t(lo16(r.xde)), byte0(r.xhl));
+		call_routine(DECK_TOTAL, r, bus);
+		r.xiy = BLINK_RECORD;
+		call_routine(0x200919, r, bus);
+		blink_timer = 0;
+		blink_off = 0;
+		act = REDRAW;
+	}
+	// the cursor's row blinks: drawn for 17 ticks, blank for 17
+	if (act == REDRAW || blink_timer == 0) {
+		const uint8_t name_tiles = uint8_t(layout::get(layout::LIST_NAME_TILES));
+		call_routine(CURSOR_CARD, r, bus);
+		set_lo16(r.xde, uint16_t(lo16(r.xwa) - s.first_card));
+		bc(r, bus.read8(r.xiz + 0x38));
+		const uint16_t row_bc = lo16(r.xbc), de = lo16(r.xde);
+		if (blink_off == 0) {
+			count_cell(bus, r, count_tiles(name_tiles, kListCountTilesMoved));
+			name_cell(bus, r, name_tiles);
+			call_routine(KIND_CELL, r, bus);
+		} else {
+			bc(r, uint16_t(byte0(row_bc) * kCountWidth + count_tiles(name_tiles, kListCountTilesMoved)));
+			h(r, kCountWidth);
+			fill_tiles(bus, r, 0x40);
+			set_lo16(r.xde, de);
+			bc(r, uint16_t(byte0(row_bc) * name_tiles + kNameTiles));
+			h(r, name_tiles);
+			fill_tiles(bus, r, 0x40);
+			set_lo16(r.xde, de);
+			bc(r, uint16_t(byte0(row_bc) + kKindTiles));
+			wa(r, 0x20);
+			h(r, 1);
+			fill_tiles(bus, r, 0x20);
+			set_lo16(r.xde, de);
+			bc(r, row_bc);
+		}
+	}
+	blink_timer = uint8_t(blink_timer + 1);
+	if (blink_timer <= 0x10)
+		return;
+	blink_timer = 0;
+	blink_off = uint8_t(blink_off ^ 1);
+}
 
 void list_page(Bus &bus, Regs &r)
 {
@@ -101,11 +252,12 @@ void list_page(Bus &bus, Regs &r)
 	for (uint32_t a : { LIST_SETUP_1, LIST_SETUP_2, LIST_SETUP_3, LIST_SETUP_4, LIST_SETUP_5 })
 		call_routine(a, r, bus);
 	const uint8_t name_tiles = uint8_t(layout::get(layout::LIST_NAME_TILES));
+	const uint16_t counts = count_tiles(name_tiles, kListCountTilesMoved);
 	// blank the cells: names, counts (opaque blank), kind icons (transparent)
 	bc(r, kNameTiles);
 	h(r, uint8_t(name_tiles * kRows));
 	fill_tiles(bus, r, 0x40);
-	bc(r, kCountTiles);
+	bc(r, counts);
 	h(r, kCountWidth * kRows);
 	fill_tiles(bus, r, 0x40);
 	wa(r, 0x20);
@@ -130,7 +282,8 @@ void list_page(Bus &bus, Regs &r)
 			bus.charge(120);
 			const uint16_t index = lo16(r.xwa);
 			name_cell(bus, r, name_tiles);
-			for (uint32_t a : { COUNT_CELL, KIND_CELL, ROW_ITEM, ROWS_ADD })
+			count_cell(bus, r, counts);
+			for (uint32_t a : { KIND_CELL, ROW_ITEM, ROWS_ADD })
 				call_routine(a, r, bus);
 			wa(r, index);
 			bc(r, uint16_t(lo16(r.xbc) + 1));
@@ -149,7 +302,7 @@ void list_page(Bus &bus, Regs &r)
 	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::LIST_NAME_X)), top, name_tiles,
 	          uint8_t(name_tiles * kRows), 0x0200 | kNameTiles, kKindRecord + kRecordSize);
 	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::LIST_COUNT_X)), top, kCountWidth,
-	          kCountWidth * kRows, 0x0200 | kCountTiles, kKindRecord + 2 * kRecordSize);
+	          kCountWidth * kRows, uint16_t(0x0200 | counts), kKindRecord + 2 * kRecordSize);
 	put_cells(bus, r, 0, uint8_t(layout::get(layout::LIST_KIND_X)), top, 1, kRows, 0x2000 | kKindTiles, kKindRecord);
 	call_routine(FIX_CURSOR, r, bus);
 }
@@ -160,6 +313,7 @@ void album_page(Bus &bus, Regs &r)
 	for (uint32_t a : { LIST_SETUP_1, LIST_SETUP_2, ALBUM_SETUP, LIST_SETUP_5 })
 		call_routine(a, r, bus);
 	const uint8_t name_tiles = uint8_t(layout::get(layout::ALBUM_NAME_TILES));
+	const uint16_t counts = count_tiles(name_tiles, kAlbumCountTilesMoved);
 	// blank the cells: names, numbers, counts (opaque blank), kind icons (transparent)
 	bc(r, kNameTiles);
 	h(r, uint8_t(name_tiles * kRows));
@@ -167,7 +321,7 @@ void album_page(Bus &bus, Regs &r)
 	bc(r, kAlbumNumberTiles);
 	h(r, kAlbumNumberWidth * kRows);
 	fill_tiles(bus, r, 0x40, kAlbumTileCost);
-	bc(r, kCountTiles);
+	bc(r, counts);
 	h(r, kAlbumCountWidth * kRows);
 	fill_tiles(bus, r, 0x40, kAlbumTileCost);
 	wa(r, 0x20);
@@ -189,7 +343,7 @@ void album_page(Bus &bus, Regs &r)
 		call_routine(ALBUM_SEEN, r, bus);                     // A = 0x550E + card, bit 7: seen
 		if (byte0(r.xwa) & 0x80) {
 			name_cell(bus, r, name_tiles);
-			call_routine(ALBUM_COUNT_CELL, r, bus);
+			album_count_cell(bus, r, counts);
 			call_routine(KIND_CELL, r, bus);
 		}
 		call_routine(ALBUM_NUMBER_CELL, r, bus);
@@ -213,7 +367,7 @@ void album_page(Bus &bus, Regs &r)
 	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::ALBUM_NUMBER_X)), top, kAlbumNumberWidth,
 	          kAlbumNumberWidth * kRows, 0x0200 | kAlbumNumberTiles, 0x2525E0);
 	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::ALBUM_COUNT_X)), top, kAlbumCountWidth,
-	          kAlbumCountWidth * kRows, 0x0200 | kCountTiles, 0x25260A);
+	          kAlbumCountWidth * kRows, uint16_t(0x0200 | counts), 0x25260A);
 	put_cells(bus, r, 0, uint8_t(layout::get(layout::ALBUM_KIND_X)), top, 1, kRows, 0x2000 | kKindTiles, 0x2525EE);
 	call_routine(FIX_CURSOR, r, bus);
 }

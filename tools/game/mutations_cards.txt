@@ -1,0 +1,33 @@
+# Mutations of the card screens (cards worker, wave 6) for tools/game/mutate.py:
+#   tools/game/mutate.py --muts tools/game/mutations_cards.txt [--only NAME ...]
+# One per line: path|old|new|name|script|routines (docs/notes-game.md, wave 6).
+src/game/screens.cpp|return name_tiles > 8 ? moved : kCountTiles;|return name_tiles >= 8 ? moved : kCountTiles;|cards: counts moved at 8 tiles|deck_save|list
+src/game/screens.cpp|bc(r, uint16_t(byte0(row_bc) * kCountWidth + tiles));|bc(r, uint16_t(byte0(row_bc) * 4 + tiles));|cards: count cell stride|deck_save|list
+src/game/screens.cpp|bus.write8(r.xhl, 0x2F);  // '/'|bus.write8(r.xhl, 0x2E);  // '/'|cards: count cell slash|deck_save|list
+src/game/screens.cpp|wa(r, uint8_t(bus.read8(r.xiy) & 0x7F));|wa(r, uint8_t(bus.read8(r.xiy) & 0xFF));|cards: album count seen bit|deck_save|list
+src/game/screens.cpp|bc(r, uint16_t(byte0(row_bc) * kAlbumCountWidth + tiles));|bc(r, uint16_t(byte0(row_bc) * kAlbumCountWidth + tiles + 1));|cards: album count tiles|deck_save|list
+src/game/screens.cpp|if (blink_timer <= 0x10)|if (blink_timer < 0x10)|cards: count mode blink period|deck_save|list
+src/game/screens.cpp|if (l > byte1(r.xhl))|if (l >= byte1(r.xhl))|cards: count mode at most owned|deck_save|list
+src/game/screens.cpp|wa(r, 0x4005);|wa(r, 0x4006);|cards: count mode sound|deck_save|list
+src/game/screens.cpp|bc(r, uint16_t(byte0(row_bc) * name_tiles + kNameTiles));|bc(r, uint16_t(byte0(row_bc) * name_tiles + kNameTiles + 1));|cards: count mode blank name|deck_save|list
+src/game/screens.cpp|set_byte1(r.xhl, uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0x7F));|set_byte1(r.xhl, uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0xFF));|cards: count mode owned limit|deck_save|list
+src/game/card_screens.cpp|bus.read8(r.xix) - bus.read8(r.xix + 2)|bus.read8(r.xix) - bus.read8(r.xix + 1)|cards: hand first shown|story_duel|cards
+src/game/card_screens.cpp|set_hi16(r.xwa, 3);  // paper 0, ink 3|set_hi16(r.xwa, 2);  // paper 0, ink 3|cards: hand colours|story_duel|cards
+src/game/card_screens.cpp|set_byte0(r.xde, kHandRows);|set_byte0(r.xde, kHandRows - 1);|cards: hand 5 rows|story_duel|cards
+src/game/card_screens.cpp|if (byte0(r.xwa) == 0) {|if (byte0(r.xwa) != 0) {|cards: viewer no-ability label|deck_save|cards
+src/game/card_screens.cpp|bus.write16(r.xix, 0x0103);|bus.write16(r.xix, 0x0102);|cards: viewer text colours|deck_save|cards
+src/game/card_screens.cpp|wa(r, bus.read16(r.xhl + 0x26));|wa(r, bus.read16(r.xhl + 0x24));|cards: viewer profile text id|cards_screens|cards
+src/game/card_screens.cpp|bus.write16(kViewTimerCopy, lo16(r.xwa));|bus.write16(kViewTimerCopy, uint16_t(lo16(r.xwa) + 1));|cards: viewer timer copy|deck_save|cards
+src/game/card_screens.cpp|wa(r, card >= kFirstReaction ? kTextReaction : kTextAction);|wa(r, card >= kFirstReaction ? kTextAction : kTextReaction);|cards: viewer AC/RE label|deck_save|cards
+src/game/card_sort.cpp|if (bus.read8(r.xhl + field) == byte0(r.xbc))|if (bus.read8(r.xhl + field) >= byte0(r.xbc))|sort: field match|reload|list,text.draw_text
+src/game/card_sort.cpp|seen_then_unseen(bus, r);|by_number(bus, r);|sort: BP on the AC/RE tabs|reload|list,text.draw_text
+src/game/card_sort.cpp|t == 2 ? 15 : t == 3 ? 10 : 6|t == 2 ? 15 : t == 3 ? 10 : 5|sort: SP from 6|reload|list,text.draw_text
+src/game/card_sort.cpp|} while (to_zero ? !(byte0(r.xbc) & 0x80) : byte0(r.xbc) != 0);|} while (to_zero ? !(byte0(r.xbc) & 0x80) : byte0(r.xbc) != 1);|sort: BP down to 1|reload|list,text.draw_text
+src/game/card_sort.cpp|if (!seen)|if (seen)|sort: unseen after|reload|list,text.draw_text
+src/game/card_sort.cpp|if (m > 4)|if (m > 3)|sort: mode range|reload|list,text.draw_text
+src/game/card_sort.cpp|set_byte0(r.xde, 8);|set_byte0(r.xde, 7);|pages: E left 8|reload|list,text.draw_text
+src/game/card_sort.cpp|const uint16_t n = bus.read16(r.xix + int16_t(lo16(r.xwa)));|const uint16_t n = bus.read16(r.xix + int16_t(lo16(r.xwa)) + 2);|pages: album tab size|reload|list,text.draw_text
+src/game/card_sort.cpp|set_lo16(r.xwa, uint8_t(bus.read8(r.xiz + 0x47) + 1));|set_lo16(r.xwa, uint8_t(bus.read8(r.xiz + 0x47) + 2));|pages: page number|deck_save|list
+src/game/card_sort.cpp|r.xiy = kTabFirst;|r.xiy = kTabFirst + 2;|tabs: first card|deck_save|list
+src/game/layout_cards.cpp|if (v(VIEW_TEXT_COLS) * v(VIEW_TEXT_ROWS) > kTextTiles)|if (v(VIEW_TEXT_COLS) * v(VIEW_TEXT_ROWS) >= kTextTiles)|layout: text area tiles|reload|list
+src/game/layout_cards.cpp|{ Id(HAND_TOP), "hand.top", 3,|{ Id(HAND_TOP), "hand.top", 4,|layout: hand.top ROM value|reload|list

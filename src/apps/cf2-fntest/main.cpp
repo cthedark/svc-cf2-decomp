@@ -629,6 +629,56 @@ struct Tester {
 					run_case(*r, in, "list card " + std::to_string(card));
 				}
 		}
+		// card list order and pages (cards worker, wave 6): every tab, every sort
+		// mode, seen / owned flags in several patterns, pages 0, 1, 0xFF, 30
+		for (uint32_t a : { 0x25347Au, 0x25353Au, 0x253558u, 0x25359Eu, 0x253619u, 0x253698u, 0x25377Eu, 0x252233u, 0x253445u, 0x2533FDu,
+		                    0x252626u }) {
+			const Routine *r = selected(a);
+			if (!r)
+				continue;
+			const uint16_t firsts[] = { 1, 161, 321, 385 };
+			for (uint8_t tab = 0; tab < 4; ++tab)
+				for (uint8_t pattern = 0; pattern < 6; ++pattern)
+					for (uint8_t mode : { 0x80, 0x81, 0x82, 0x83, 0x84, 0x8F, 0x02 }) {
+						if (a != 0x25347A && mode != 0x80)
+							continue;
+						snap_mem = base_mem;
+						const uint32_t rec = 0x6100;
+						poke16(snap_mem, rec + 0x44, firsts[tab]);
+						poke(snap_mem, rec + 0x46, tab);
+						poke(snap_mem, rec + 0x4B, mode);
+						const uint8_t pages[] = { 0, 1, 0xFF, 30, 2, 0 };
+						poke(snap_mem, rec + 0x47, pages[pattern]);
+						for (uint16_t card = 1; card <= 424; ++card) {
+							const uint32_t h = (card * 2654435761u) >> (pattern * 3 + 7);
+							const bool seen = pattern == 0 ? true : pattern == 1 ? false : (h & 3) != 0;
+							poke(snap_mem, 0x550E + card, uint8_t((seen ? 0x80 : 0) | (h & 3)));
+							poke(snap_mem, 0x64F6 + card, uint8_t(pattern == 5 ? 0 : (h >> 2) % 5 ? 0x80 | (h & 3) : 0));
+						}
+						CpuState in = base_cpu;
+						in.xiz = rec;
+						char lb[80];
+						std::snprintf(lb, sizeof(lb), "order tab %u pattern %u mode %02X", tab, pattern, mode);
+						run_case(*r, in, lb);
+					}
+		}
+		// card viewer pages (cards worker, wave 6): every card, so the AC/RE and
+		// no-ability paths run too; +0x70 = the card's record as the viewer keeps it
+		for (uint32_t a : { 0x24DE7Du, 0x24DFEBu }) {
+			const Routine *r = selected(a);
+			if (!r)
+				continue;
+			for (uint16_t card = 1; card <= 424; ++card) {
+				snap_mem = base_mem;
+				const uint32_t rec = 0x6100, ptr = 0x80000 + 4u * card;
+				poke16(snap_mem, rec + 0x42, card);
+				for (uint32_t i = 0; i < 4; ++i)
+					poke(snap_mem, rec + 0x70 + i, rom[ptr + i]);
+				CpuState in = base_cpu;
+				in.xiz = rec;
+				run_case(*r, in, "viewer card " + std::to_string(card));
+			}
+		}
 		if (const Routine *r = selected(0x2459CC)) {
 			for (uint32_t g = 0; g < 0x2F0; ++g)
 				for (const auto &col : colours) {

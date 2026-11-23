@@ -33,6 +33,16 @@ OPTION menu instead of a fixed frame. The same scripts work with and without
 | `glossary_options` | the `deck_save` save | every glossary entry (2 pages), town map OPTION MENU, CARD MENU (deck list, build options), CARD ALBUM, SAVE prompt | about 10,200 frames |
 | `world_map` | the `deck_save` save | the town map (background 16): CF SCHOOL and its rooms, then a long walk | about 15,700 frames |
 | `story_duel2` | the `deck_save` save | walk to JOYFUL PARK, story scene, story duel 2 against Fuwa (lost), the rematch starts | about 41,200 frames |
+| `name_entry_rom` | fresh cart | the player's name entry: delete, type, voicing marks (one with no such form, は→ば→ぱ), page line both ways, typing when full, END, yes; then the story intro | about 2,330 frames; name "あぱ" + 3 katakana |
+| `name_entry_deck` | the `deck_save` save | CARD MENU -> DECK NAME -> deck 1: B on an empty name ("stop entering?" no), voicing marks, typing past 10, delete, page line both ways, OPTION, END, yes | about 3,630 frames; ends on CARD MENU |
+| `name_entry_latin` | fresh cart, `--lang lang/names-latin.json` | `name_entry_rom`'s start on the pack's grid: the name "Ann", then the rest of `story_duel` (`name_entry_story_tail.steps`): the name in dialogue, duel plates, save | about 47,700 frames |
+| `name_entry_hangul` | fresh cart, `--lang lang/names-ko.json` | the same with jamo composed into "한별" (a jamo deleted and typed again) | about 48,300 frames |
+| `name_entry_deck_latin` | the `deck_save` save, `--lang lang/names-latin.json` | deck 1 renamed "CF2" on the pack's grid, the deck list and deck building | about 2,400 frames |
+| `cards_screens` | the `deck_save` save | CONTINUE, deck building, count mode, tab row, button bar, card album, card viewer pages 1 and 2, album page 2 (long waits after every press) | about 7,370 frames |
+
+The `name_entry_*` scripts' frames were checked by viewing `cf2-l10n-shot` frames
+(2026-11-22, `--pin`); the pack scripts are timed for their own pack (text lengths change
+the dialogue's timing).
 
 Bot-recorded scripts (`bot_*.txt`, no `.steps` source): pads chosen by the duel/story
 bot (`ngpc-run --bot story`, `src/bot/`, `docs/notes-duel.md`) and written by
@@ -49,6 +59,9 @@ bot is the robust path; re-record with it after a timing change.
 | `bot_grind` | `--save` a copy of `work/bot/rooftop1.sav` | wave 5 bot, `grind=6,save=1,deck=1`, seed 11 | the rooftop duel lost, BACK TO MAIN MENU, many FREE BATTLEs (CARD GET after each win), DECK WORK deck builds, STORY again; the rooftop duel **won** (564,991); saved (568,761), CLUB VANGUARD opens; ends at 569,000. Writes `work/bot/vanguard1.sav` |
 | `bot_vanguard` | a copy of `work/bot/vanguard1.sav` | same, seed 26 | CLUB VANGUARD: シン **won** (51,387), place 7 opens, its duel **won** (90,122), saved (93,937), trade machine prompts; ends at 94,000. Writes `work/bot/place7_1.sav` |
 | `bot_place8` | a copy of `work/bot/place7_1.sav` | same with `album=1`, seed 41 | main menu, DECK WORK, CARD ALBUM tour (both viewer pages of 95 cards), CLUB VANGUARD: opponent 11 **won** (39,119), saved (43,861); ends at 44,000. Writes `work/bot/place8b_1.sav` |
+| `bot_trade` | a copy of `work/bot/place8b_1.sav` | same, seed 55 | card shop, the trade machine (a card out, 16,051), opponents 14, 7, 13, 15 won, places 10-12 and 14 (MUランド) open, opponent 21 lost (572,133), free battles; ends at 681,300. Writes `work/bot/place14_1.sav` |
+| `bot_fresh_grind` | fresh cart (no save) | wave 6 bot, `deck=1,save=1,grind=3,freeup=1`, seed 7 (`work/build-bot6`) | duel 1 won (10,747; a replay reports 10,733), deck built and saved from the town map, Fuwa lost (55,528; replay 55,524), OPTION -> BACK TO MAIN MENU, three FREE BATTLEs won (CARD GET after each), DECK WORK deck build (162,662), STORY, saved (162,934); ends at 163,000. `cf2-verify`: LOCKSTEP OK for all 163,000 frames (2026-11-22) |
+| `bot_zett` | a copy of `work/bot/place14_1.sav` | wave 5 bot, `grind=8,save=1,deck=1`, seed 61 (2026-11-22, `work/build-bot6`) | CF SCHOOL 理事長室: ゼット (opponent 21, 3000 HP each) **won** (35,552), story scenes, deck rebuilt (44,385), saved (44,528), place 9 opens; ends at 44,700. Writes `work/bot/zett1.sav` |
 
 The `bot_*` scripts after `bot_story` chain: each starts from the save the one before it
 writes. Their header has a line `# save: work/bot/NAME.sav`, which

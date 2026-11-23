@@ -1,0 +1,24 @@
+# Run with --lang lang/names-latin.json (fresh cart): the name entry screen of a
+# Latin-letters pack, the name "Ann" (a ROM capital and two pack codes), then the
+# rest of story_duel: the name in dialogue, on the duel's name plates, the save.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 170
+tap A                 # NEW GAME
+wait 100
+tap A x7 g36          # intro dialogue up to the name screen
+wait 40
+mark name-screen      # the default name: the pack's text.3001 ("Riku")
+tap B x5 g16          # delete it (4), B on an empty name
+tap A g16             # A (page ABC, row 0, column 0)
+tap down x4 g16       # the page line: "next page"
+tap A g24             # page abc
+tap up x3 g16         # row 1, column 0: n
+tap A g16
+tap A g16             # "Ann"
+mark typed
+tap down x3 g16       # the page line
+tap right x2 g16      # END
+tap A g60
+tap A g60             # "is this OK?" yes
+include name_entry_story_tail.steps

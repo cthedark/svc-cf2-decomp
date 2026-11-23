@@ -1,0 +1,88 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# DECK WORK -> CARD MENU -> deck building (list, card detail, the tab row, the
+# button bar) -> CARD ALBUM (list, pages, card viewer both pages). For screenshots
+# of the card screens with a language pack or a layout (no story dialogue on the way,
+# so a pack's longer text does not move the timing; the menus' help boxes type
+# their text out, so every menu gets a long wait). Cards worker, wave 6.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 240
+wait 100
+tap A g80             # CONTINUE
+wait 240
+wait 200
+mark main-menu
+tap down g30          # STORY, BATTLE, DECK WORK
+tap down g30
+wait 30
+tap A g60             # DECK WORK
+wait 240
+wait 120
+tap A g80             # CARD MENU
+wait 240
+wait 60
+mark card-menu
+tap A g60             # BUILD DECK
+wait 240
+wait 30
+tap A g60             # deck 1
+wait 240
+wait 60
+mark deck-make
+tap down x3 g16
+wait 40
+mark deck-list
+tap A g60             # card detail
+wait 240
+wait 60
+mark deck-detail
+tap B g60
+wait 240
+wait 60
+tap B g60             # cursor to the tab row
+wait 240
+wait 40
+mark tab-row
+tap right g30         # CAP tab
+wait 40
+mark cap-tab
+tap left g30
+tap B g60             # button bar: DECIDE / CANCEL / BREAK UP
+wait 240
+wait 40
+mark button-bar
+tap A g80             # DECIDE
+wait 240
+wait 40
+tap down g30          # CARD ALBUM
+tap A g80
+wait 240
+wait 60
+mark album
+tap down x4 g16
+wait 40
+mark album-list
+tap A g80             # card viewer, page 1 (ability)
+wait 240
+wait 60
+mark viewer-ability
+tap A g80             # page 2
+wait 240
+wait 60
+mark viewer-profile
+tap A g80             # close
+wait 240
+wait 40
+tap right g40         # next page
+wait 40
+mark album-page2
+tap B g60
+wait 240
+wait 30
+tap B g60
+wait 240
+wait 30
+tap B g60
+wait 240
+wait 60
+mark end

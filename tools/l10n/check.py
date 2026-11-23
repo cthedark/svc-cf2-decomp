@@ -15,6 +15,11 @@ CJK, names and labels clipped to their room. Reports, per key:
   warning  the same overflow where the room is only a guess (kind default) or only because
            of an insert's assumed width, characters the fonts do not have (drawn as '?'),
            menu labels longer than the room up to the next item
+The "layout" object is checked against tools/l10n/layout_schema.json (the game's own
+ranges and constraints, written from src/game/layout.cpp): a layout the game would refuse
+is an error. Menus the layout lays out ("menu.auto": 1, "menu.<text id>") are laid out by
+the game's rules (menu_layout.py = src/game/menu.cpp): a menu the game cannot lay out and a
+label cut to its width are errors (warnings when only an insert's assumed width cuts it).
 and the totals: translated / empty / untranslated keys and the distinct characters used.
 Exit code 1 if there is any error.
 """
@@ -25,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cf2text  # noqa: E402
+import menu_layout  # noqa: E402
 from cf2text import ROOT, TagError  # noqa: E402
 
 PLAIN_KINDS = ("card_name", "card_ability", "prompt_label", "ui_label", "debug")
@@ -62,7 +68,34 @@ def load_chain(lang_path, doc, override=None):
     return cf2text.Chain(cf2text.Font(p) for p in paths)
 
 
-def check_entry(key, target, src, chain, charmap):
+def check_menu(key, toks, lay, layout):
+    """-> (errors, warnings, laid out?) for a translated menu under the pack's layout."""
+    values, menus = layout
+    if not key.startswith("text."):
+        return [], [], False
+    head = next((t for t in toks if t[0] == "menu"), None)
+    items = [t for t in toks if t[0] == "item"]
+    if head is None or not items or len(items) != len(lay["items"]):
+        return [], [], False
+    mid = int(key[5:])
+    m = {"count": head[1], "cursor": head[2], "c": head[3],
+         "items": [dict(zip(("x", "y", "up", "down", "left", "right"), t[1:7]), width=0) for t in items]}
+    tiles = [n for (_, _, n, _) in lay["items"]]
+    err, t = menu_layout.lay_out(m, menus.get(mid), values.get("menu.auto", 0) == 1, tiles)
+    if err:
+        return ["menu.%d: %s (the game keeps the translation's own numbers)" % (mid, err)], [], False
+    if t is None:
+        return [], [], False
+    errs, warns = [], []
+    for i, ((_, _, n, opened), it) in enumerate(zip(lay["items"], t["items"])):
+        if n > it["width"]:
+            msg = "menu item %d is %d tiles; the layout gives it %d (x %d, row %d): the game cuts it" % (
+                i + 1, n, it["width"], it["x"], it["y"])
+            (warns if opened else errs).append(msg + (" (with an insert's assumed width)" if opened else ""))
+    return errs, warns, True
+
+
+def check_entry(key, target, src, chain, charmap, layout=({}, {})):
     """-> (errors, warnings, characters) for one translated key."""
     errs, warns = [], []
     try:
@@ -101,9 +134,15 @@ def check_entry(key, target, src, chain, charmap):
         lay = cf2text.analyse(toks, chain, fixed or tiles, "clip", fixed=fixed)
     else:
         lay = cf2text.analyse(toks, chain, line, "wrap", fixed=fixed)
-    errs += lay["errors"]
     if lay["missing"]:
         warns.append("not in the fonts (drawn as '?'): %s" % "".join(sorted(lay["missing"])))
+    cl = menu_layout.column_list(int(key[5:])) if key.startswith("text.") and key[5:].isdigit() else None
+    if cl:  # a list with fixed columns: the loader puts each entry in its column and cuts it
+        for r, k, n, room_k in menu_layout.column_cells(toks, cl, chain):
+            if n > room_k:
+                errs.append("row %d, entry %d is %d tiles; its column has %d: the game cuts it" % (r + 1, k + 1, n, room_k))
+        return errs, warns, lay["chars"]
+    errs += lay["errors"]
 
     def over(msg, opened):
         (errs if sure and not opened else warns).append(msg + note + (" (with an insert's assumed width)" if opened else ""))
@@ -118,7 +157,10 @@ def check_entry(key, target, src, chain, charmap):
         any_open = any(o for _, o, _ in lay["lines"])
         if used * line > tiles:
             over("%d rows of %d tiles, the area has %d rows: the rest is cut" % (used, line, tiles // line), any_open)
-    items = src.get("menu_items") or []
+    m_errs, m_warns, laid_out = check_menu(key, toks, lay, layout)
+    errs += m_errs
+    warns += m_warns
+    items = [] if laid_out else (src.get("menu_items") or [])
     for i, (x, y, n, _) in enumerate(lay["items"]):
         if i < len(items) and items[i].get("room") is not None and n > items[i]["room"]:
             warns.append("menu item %d is %d tiles, about %d fit before the next item or the row's end"
@@ -156,6 +198,18 @@ def main():
                 not 1 <= int(nf.get("group_size", 3)) <= 8:
             print('error   "numbers": "digits" must be 10 characters and "group_size" 1-8')
             n_err += 1
+    layout = ({}, {})
+    if "layout" in doc:
+        lerr, values, menus = menu_layout.validate_layout(doc["layout"])
+        if lerr:
+            print("error   %s (the game does not use the layout)" % lerr)
+            n_err += 1
+        else:
+            layout = (values, menus)
+            for mid in menus:
+                if "text.%d" % mid not in doc.get("strings", {}):
+                    print("warning layout: menu.%d: the menu is not translated, so the game keeps the ROM's layout" % mid)
+                    n_warn += 1
     strings = doc.get("strings", {})
     chars = set()
     for key, target in strings.items():
@@ -171,7 +225,7 @@ def main():
             empty += 1
             continue
         translated += 1
-        errs, warns, c = check_entry(key, target, source[key], chain, charmap)
+        errs, warns, c = check_entry(key, target, source[key], chain, charmap, layout)
         chars |= c
         for e in errs:
             print("error   %s: %s" % (key, e))

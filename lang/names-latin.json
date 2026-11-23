@@ -1,0 +1,18 @@
+{
+ "format": "cf2-l10n/1",
+ "language": "xx-latn",
+ "name": "Name entry sample, Latin letters (made-up, not a translation)",
+ "font": "cf2mono8",
+ "name_entry": {
+  "compose": "none",
+  "end": "END",
+  "pages": [
+   {"label": "ABC", "rows": ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789", "\u2423-.!?'"]},
+   {"label": "abc", "rows": ["abcdefghijklm", "nopqrstuvwxyz", "0123456789", "\u2423-.!?'"]}
+  ]
+ },
+ "strings": {
+  "text.3001": "Riku",
+  "text.3002": "Hana"
+ }
+}

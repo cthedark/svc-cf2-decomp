@@ -312,4 +312,97 @@ std::vector<uint8_t> Editor::bytes() const
 	return b;
 }
 
+void Editor::set_text(const std::u32string &text)
+{
+	m_keys.clear();
+	for (char32_t c : text)
+		m_keys += m_abc.compose() == Compose::Hangul ? decompose_hangul(c) : std::u32string(1, c);
+	m_text = render(m_keys, m_abc.compose());
+}
+
+std::u32string decompose_hangul(char32_t c)
+{
+	if (c < kSyllableFirst || c >= kSyllableFirst + kSyllableCount)
+		return std::u32string(1, c);
+	const int s = int(c - kSyllableFirst);
+	const int li = s / (21 * 28), vi = s / 28 % 21, ti = s % 28;
+	std::u32string keys;
+	// a jamo made of two typed ones comes back as those two
+	auto add = [&](char32_t j) {
+		for (char32_t a = kConsFirst; a <= kVowelLast; ++a)
+			for (char32_t b = kConsFirst; b <= kVowelLast; ++b)
+				if (combine(a, b) == j) {
+					keys += a;
+					keys += b;
+					return;
+				}
+		keys += j;
+	};
+	for (int k = 0; k < 30; ++k)
+		if (kInitial[k] == li) {
+			keys += kConsFirst + char32_t(k);
+			break;
+		}
+	add(kVowelFirst + char32_t(vi));
+	if (ti)
+		for (int k = 0; k < 30; ++k)
+			if (kFinal[k] == ti) {
+				add(kConsFirst + char32_t(k));
+				break;
+			}
+	return keys;
+}
+
+bool Pack::parse(const l10n::Json &obj, std::string *err)
+{
+	if (obj.type != l10n::Json::Object) {
+		*err = "name_entry must be an object";
+		return false;
+	}
+	if (!alphabet.parse(obj, err))
+		return false;
+	for (const Page &p : alphabet.pages()) {
+		if (p.rows.size() > size_t(kGridRows)) {
+			*err = "name_entry: a page has at most 4 rows (the ROM grid)";
+			return false;
+		}
+		for (const std::u32string &r : p.rows)
+			if (r.size() > size_t(kGridCols)) {
+				*err = "name_entry: a row has at most 17 cells (the ROM grid)";
+				return false;
+			}
+	}
+	end_label = l10n::utf8_to_u32(obj.get_string("end", "END"));
+	return true;
+}
+
+char32_t Pack::cell(int page, int cell) const
+{
+	const auto &pages = alphabet.pages();
+	if (page < 0 || page >= int(pages.size()) || cell < 0)
+		return 0;
+	const size_t row = size_t(cell / kGridCols), col = size_t(cell % kGridCols);
+	const Page &p = pages[size_t(page)];
+	if (row >= p.rows.size() || col >= p.rows[row].size())
+		return 0;
+	return p.rows[row][col];
+}
+
+uint8_t Pack::tag(const uint8_t *name, size_t n) const
+{
+	uint32_t h = 2166136261u;  // FNV-1a over the alphabet's cells, then the name bytes
+	auto mix = [&h](uint32_t v) {
+		h ^= v;
+		h *= 16777619u;
+	};
+	for (const Page &p : alphabet.pages())
+		for (const std::u32string &r : p.rows)
+			for (char32_t c : r)
+				mix(uint32_t(c));
+	mix(uint32_t(alphabet.compose()));
+	for (size_t i = 0; i < n; ++i)
+		mix(name[i]);
+	return uint8_t(1 + (h ^ (h >> 8) ^ (h >> 16) ^ (h >> 24)) % 255);
+}
+
 } // namespace cf2::game::name_entry

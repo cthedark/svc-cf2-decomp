@@ -31,6 +31,9 @@
 #include "font.h"
 #include "l10n_json.h"
 #include "l10n_tags.h"
+#include "layout.h"
+#include "menu.h"
+#include "name_entry.h"
 
 #include <cstdint>
 #include <map>
@@ -111,7 +114,40 @@ public:
 	// from a translated ROM string, or a RamFormat. False when there is none.
 	bool ram_lookup(Bus &bus, uint32_t addr, RamMatch &out) const;
 
+	// --- layout (docs/l10n.md "Layout") ---------------------------------------
+	// The pack's "layout" object (all ROM values when it has none or it was
+	// refused: the reason is in report().messages). set_active() makes it the
+	// active layout table.
+	const layout::Table &layout() const { return m_layout; }
+	bool has_layout() const { return m_layout.any_changed(); }
+	// The label widths of a translated menu that the layout laid out, by the
+	// overlay address of its first item record (RAM 0x4174 holds it while the
+	// menu is up); nullptr for any other menu.
+	const std::vector<uint8_t> *menu_widths(uint32_t first_item) const;
+	// Menus the layout changed (text id), for tools and check output.
+	const std::vector<int> &laid_out_menus() const { return m_laid_out; }
+
+	// The pack's "name_entry" object (docs/l10n.md "Name entry"), or nullptr:
+	// then the ROM's name entry grid and the game's own name bytes.
+	const name_entry::Pack *names() const { return m_has_names ? &m_names : nullptr; }
+
 private:
+	// A translated string with a menu record: where its items are in the overlay.
+	struct MenuString {
+		int id = 0;
+		uint32_t at = 0;                 // overlay address of the string
+		std::vector<uint32_t> label;     // offset of each item's label
+		menu::Menu record;               // as the translation gives it
+		std::vector<int> tiles;          // each label's tiles (inserts at their nominal width)
+	};
+	layout::Table m_layout;
+	std::vector<MenuString> m_menu_strings;
+	std::unordered_map<uint32_t, std::vector<uint8_t>> m_menu_width;
+	std::vector<int> m_laid_out;
+	void read_layout(const Json &doc);
+	void note_menu(int id, uint32_t at, const std::vector<Token> &toks, const Encoded &enc);
+	void lay_out_menus();
+
 	std::string m_code, m_name;
 	font::Chain m_fonts;
 	CharTable m_chars;
@@ -123,6 +159,8 @@ private:
 	std::unordered_map<std::string, uint32_t> m_by_bytes;  // ROM bytes of a translated string -> translation
 	std::vector<std::pair<const RamFormat *, uint32_t>> m_formats;  // translated RamFormats
 	Report m_report;
+	name_entry::Pack m_names;  // name entry (names worker)
+	bool m_has_names = false;
 
 	bool add(const std::string &key, const std::string &text, const std::vector<uint8_t> &rom);
 	bool read_numbers(const Json &doc, std::string *err);

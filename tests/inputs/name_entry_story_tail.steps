@@ -1,0 +1,79 @@
+# The rest of story_duel after its name entry (story_prefix.steps from the 12th
+# tap of its intro run, then story_duel.steps): for the name_entry_* scripts,
+# which do their own name entry and end on the "is this OK?" yes.
+tap A x71 g36         # the rest of story_prefix's 82 intro taps
+wait 20
+tap B g56             # tutorial step menu: B leaves the tutorial
+wait 60
+mark duel-start
+tap A x40 g36         # battle intro, set-up, draw; places the first character
+wait 40
+tap B g56             # back out of a "support which character?" prompt
+wait 60
+tap B g56
+wait 60
+mark turn1-menu
+tap down g20          # battle menu: down, right, right = END TURN
+tap right g20
+tap right g20
+tap A g40
+wait 30
+tap A x10 g56         # opponent's turn
+wait 40
+mark turn2-menu
+tap A g40             # HAND
+tap A g40             # first card
+tap A g50             # USE
+tap right g30         # move the place arrow to the free slot
+tap A g60             # place it
+wait 60
+tap A g50
+wait 30
+mark turn2-attack
+tap down g30          # ATTACK
+tap A g60
+wait 30
+tap A g60             # attacker
+wait 60
+tap A g60             # "attack?" yes
+mark turn2-battle
+tap A x30 g56
+mark cycles
+
+# The rest of the duel: a fixed cycle (duel_cycle.steps, about 2,190 frames) that
+# plays the first hand card, attacks and ends the turn, with B presses to back out
+# of whatever prompt is open. 17 cycles outlast the duel whichever way the cards
+# fall (it ended about frame 27,100 in a plain run and 33,700 with --pin-reads);
+# the same presses then carry the story on to the town map.
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+include duel_cycle.steps
+mark map
+# On the town map: OPTION MENU -> BACK TO MAIN MENU, which first asks to save (yes).
+wait 60
+tap B x3 g30
+tap O g80
+tap down g40          # CARD MENU / SAVE / BACK TO MAIN MENU
+tap down g40
+tap left g40
+tap A g80             # BACK TO MAIN MENU
+tap left g40          # "save?" yes
+tap A g80
+wait 300
+tap A g80             # "saved"
+wait 150
+mark main-menu        # cursor on STORY

@@ -1,0 +1,42 @@
+# Run with --lang lang/names-latin.json and --save PATH holding the save made by
+# deck_save: deck 1 renamed "CF2" on the pack's grid (stored as the ROM's own bytes), then the deck list (CARD MENU) and the deck building screen show it.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 100
+tap A g80             # CONTINUE
+wait 200
+tap down x2 g30       # DECK WORK
+tap A g60
+wait 120
+tap A g80             # CARD MENU
+wait 60
+tap right g30         # the menu: BUILD DECK, DECK IN USE / CARD ALBUM, DECK NAME
+tap down g30
+tap A g80             # DECK NAME
+wait 30
+tap A g80             # deck 1 (SNK deck)
+wait 60
+mark deck-name        # SNK, decoded with the pack's letters
+tap B x3 g16          # delete it
+tap right x2 g12      # C (row 0, column 2)
+tap A g16
+tap right x3 g12      # F
+tap A g16
+tap down x2 g12
+tap left x3 g12       # 2 (row 2, column 2)
+tap A g16
+mark typed
+tap down x2 g16       # the page line
+tap right x2 g16      # END
+tap A g60
+tap A g60             # "is this OK?" yes
+wait 120
+mark deck-list
+tap left g30          # BUILD DECK
+tap up g30
+tap A g60
+wait 30
+tap A g80             # deck 1
+wait 120
+mark deck-make
+wait 200

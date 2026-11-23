@@ -14,9 +14,9 @@ namespace {
 
 constexpr int kScreenCols = 20;
 constexpr int kCountTiles = 5, kAlbumNumberTiles = 4, kAlbumCountTiles = 2;
-// Card names are drawn into 8 tiles per row at 0x160 + 8 * row, followed by
-// the count cells at 0x1A0: more would need the cells moved (not done yet).
-constexpr int kMaxNameTiles = 8;
+// Card names: up to 16 tiles per row at 0x160 + n * row; more than 8 moves the
+// count cells to other tiles (screens.h, wave 6 cards worker).
+constexpr int kMaxNameTiles = 16;
 
 const Table *g_active = nullptr;
 
@@ -42,8 +42,15 @@ const std::vector<Field> &fields()
 		{ ALBUM_NAME_X, "card_album.name.x", 8, 0, kScreenCols - 1, "card album: column of the card name" },
 		{ ALBUM_NAME_TILES, "card_album.name.tiles", 8, 1, kMaxNameTiles, "card album: tiles for the card name" },
 		{ ALBUM_COUNT_X, "card_album.count.x", 17, 0, kScreenCols - kAlbumCountTiles, "card album: column of the copies owned (2 tiles)" },
+		{ MENU_AUTO, "menu.auto", 0, 0, 1, "1 = lay out every translated menu automatically (menu.h auto_layout)" },
 	};
-	return f;
+	// (cards worker, wave 6) fields other files register follow, ids from COUNT
+	static const std::vector<Field> all = [] {
+		std::vector<Field> v = f;
+		v.insert(v.end(), card_fields().begin(), card_fields().end());
+		return v;
+	}();
+	return all;
 }
 
 const Field *find(const std::string &key)
@@ -60,12 +67,91 @@ void Table::reset()
 {
 	for (const Field &f : fields())
 		m_v[f.id] = f.rom;
+	m_menus.clear();
+}
+
+const menu::Override *Table::menu(int id) const
+{
+	const auto it = m_menus.find(id);
+	return it == m_menus.end() ? nullptr : &it->second;
+}
+
+bool Table::read_menu(const std::string &key, const l10n::Json &v, int &id, menu::Override &out, std::string *err)
+{
+	auto fail = [&](const std::string &m) {
+		if (err)
+			*err = "layout: " + key + ": " + m;
+		return false;
+	};
+	const std::string digits = key.substr(5);
+	if (digits.empty() || digits.size() > 4 || digits.find_first_not_of("0123456789") != std::string::npos)
+		return fail("a menu key is menu.<text id>");
+	id = std::stoi(digits);
+	if (id > kMenuIdMax)
+		return fail("text id must be 0-" + std::to_string(kMenuIdMax));
+	out = menu::Override();
+	if (v.type == l10n::Json::String) {
+		if (v.string != "auto")
+			return fail("must be \"auto\" or an object");
+		out.automatic = true;
+		return true;
+	}
+	if (v.type != l10n::Json::Object)
+		return fail("must be \"auto\" or an object");
+	for (const auto &[name, m] : v.object) {
+		if (name == "auto") {
+			if (m.type != l10n::Json::Bool)
+				return fail("\"auto\" must be true or false");
+			out.automatic = m.boolean;
+		} else if (name == "links") {
+			if (m.type != l10n::Json::String || (m.string != "auto" && m.string != "record"))
+				return fail("\"links\" must be \"auto\" or \"record\"");
+			out.links_auto = m.string == "auto";
+		} else if (name == "items") {
+			if (m.type != l10n::Json::Array || m.array.size() > 255)
+				return fail("\"items\" must be a list of item objects");
+			for (const l10n::Json &item : m.array) {
+				if (item.type != l10n::Json::Object)
+					return fail("every item must be an object");
+				menu::ItemOverride io;
+				struct F {
+					const char *name;
+					int *dst, min, max;
+				};
+				const F fs[] = {
+					{ "x", &io.x, 0, menu::kWindowCols - 1 },  { "y", &io.y, 0, menu::kRows - 1 },
+					{ "width", &io.width, 0, menu::kWindowCols }, { "up", &io.up, 0, kMenuLinkMax },
+					{ "down", &io.down, 0, kMenuLinkMax },      { "left", &io.left, 0, kMenuLinkMax },
+					{ "right", &io.right, 0, kMenuLinkMax },
+				};
+				for (const auto &[iname, iv] : item.object) {
+					const F *f = nullptr;
+					for (const F &c : fs)
+						if (iname == c.name)
+							f = &c;
+					if (!f)
+						return fail("unknown item field '" + iname + "'");
+					if (iv.type != l10n::Json::Number || iv.number != std::floor(iv.number) || iv.number < f->min ||
+					    iv.number > f->max)
+						return fail(std::string("item ") + f->name + " must be an integer " + std::to_string(f->min) + "-" +
+						            std::to_string(f->max));
+					*f->dst = int(iv.number);
+				}
+				out.items.push_back(io);
+			}
+		} else {
+			return fail("unknown member '" + name + "' (auto, links, items)");
+		}
+	}
+	return true;
 }
 
 bool Table::changed(Id id) const { return m_v[id] != fields()[id].rom; }
 
 bool Table::any_changed() const
 {
+	if (!m_menus.empty())
+		return true;
 	for (const Field &f : fields())
 		if (changed(f.id))
 			return true;
@@ -99,6 +185,14 @@ bool Table::load(const l10n::Json &obj, std::string *err)
 	}
 	Table t = *this;
 	for (const auto &[key, v] : obj.object) {
+		if (key.rfind("menu.", 0) == 0 && key != "menu.auto") {
+			int id = 0;
+			menu::Override o;
+			if (!read_menu(key, v, id, o, err))
+				return false;
+			t.m_menus[id] = o;
+			continue;
+		}
 		if (v.type != l10n::Json::Number || v.number != std::floor(v.number)) {
 			if (err)
 				*err = "layout: " + key + " must be an integer";
@@ -113,40 +207,123 @@ bool Table::load(const l10n::Json &obj, std::string *err)
 	return true;
 }
 
+const std::vector<Constraint> &constraints()
+{
+	static const std::vector<Constraint> c = {
+		{ Constraint::Less, { { "prompt.yes_no.yes_x", nullptr, 0 }, { "prompt.yes_no.no_x", nullptr, 0 } }, 0,
+		  "prompt.yes_no.yes_x must be left of prompt.yes_no.no_x (the cursor moves left/right)" },
+		{ Constraint::Less, { { "prompt.yes_no_alt.yes_x", nullptr, 0 }, { "prompt.yes_no_alt.no_x", nullptr, 0 } }, 0,
+		  "prompt.yes_no_alt.yes_x must be left of prompt.yes_no_alt.no_x" },
+		{ Constraint::Within, { { "card_list.name.x", "card_list.name.tiles", 0 } }, kScreenCols,
+		  "card_list.name.x + card_list.name.tiles runs off the screen (20 columns)" },
+		{ Constraint::Disjoint, { { "card_list.name.x", "card_list.name.tiles", 0 }, { "card_list.count.x", nullptr, kCountTiles } }, 0,
+		  "card_list: the name and the count overlap (both on scroll plane 2)" },
+		{ Constraint::Within, { { "card_album.name.x", "card_album.name.tiles", 0 } }, kScreenCols,
+		  "card_album.name.x + card_album.name.tiles runs off the screen (20 columns)" },
+		{ Constraint::Disjoint,
+		  { { "card_album.number.x", nullptr, kAlbumNumberTiles },
+		    { "card_album.name.x", "card_album.name.tiles", 0 },
+		    { "card_album.count.x", nullptr, kAlbumCountTiles } },
+		  0, "card_album: the number, the name and the count must not overlap (all on scroll plane 2)" },
+	};
+	return c;
+}
+
+bool Constraint::holds(const Table &t) const
+{
+	auto value = [&](const char *key) {
+		const Field *f = find(key);
+		return f ? t.get(f->id) : 0;
+	};
+	auto x0 = [&](const Span &s) { return value(s.x); };
+	auto x1 = [&](const Span &s) { return value(s.x) + (s.w ? value(s.w) : s.tiles); };
+	switch (kind) {
+	case Less:
+		return x0(spans[0]) < x0(spans[1]);
+	case Within:
+		for (const Span &s : spans)
+			if (x1(s) > max)
+				return false;
+		return true;
+	case Disjoint:
+		for (size_t i = 0; i < spans.size(); ++i)
+			for (size_t j = i + 1; j < spans.size(); ++j)
+				if (x0(spans[i]) < x1(spans[j]) && x0(spans[j]) < x1(spans[i]))
+					return false;
+		return true;
+	}
+	return true;
+}
+
+std::string schema_json()
+{
+	auto q = [](const std::string &s) {
+		std::string o = "\"";
+		for (char c : s) {
+			if (c == '"' || c == '\\')
+				o += '\\';
+			o += c;
+		}
+		return o + "\"";
+	};
+	std::string j = "{\n \"format\": \"cf2-layout-schema/1\",\n";
+	j += " \"note\": \"generated from src/game/layout.cpp by cf2-menu-tests --write-schema; do not edit\",\n";
+	j += " \"fields\": [\n";
+	const std::vector<Field> &fs = fields();
+	for (size_t i = 0; i < fs.size(); ++i) {
+		const Field &f = fs[i];
+		j += "  {\"key\": " + q(f.key) + ", \"rom\": " + std::to_string(f.rom) + ", \"min\": " + std::to_string(f.min) +
+		     ", \"max\": " + std::to_string(f.max) + ", \"what\": " + q(f.what) + "}" + (i + 1 < fs.size() ? ",\n" : "\n");
+	}
+	j += " ],\n \"constraints\": [\n";
+	const std::vector<Constraint> &cs = constraints();
+	for (size_t i = 0; i < cs.size(); ++i) {
+		const Constraint &c = cs[i];
+		static const char *kinds[] = { "less", "within", "disjoint" };
+		j += std::string("  {\"kind\": \"") + kinds[c.kind] + "\", ";
+		if (c.kind == Constraint::Within)
+			j += "\"max\": " + std::to_string(c.max) + ", ";
+		j += "\"spans\": [";
+		for (size_t k = 0; k < c.spans.size(); ++k) {
+			const Constraint::Span &s = c.spans[k];
+			j += "{\"x\": " + q(s.x);
+			if (s.w)
+				j += ", \"w\": " + q(s.w);
+			else if (c.kind != Constraint::Less)
+				j += ", \"tiles\": " + std::to_string(s.tiles);
+			j += std::string("}") + (k + 1 < c.spans.size() ? ", " : "");
+		}
+		j += "], \"message\": " + q(c.message) + "}" + (i + 1 < cs.size() ? ",\n" : "\n");
+	}
+	j += " ],\n";
+	j += " \"menu\": {\"key\": \"menu.<text id>\", \"id_max\": " + std::to_string(kMenuIdMax) +
+	     ", \"window_cols\": " + std::to_string(menu::kWindowCols) + ", \"rows\": " + std::to_string(menu::kRows) +
+	     ", \"members\": [\"auto\", \"links\", \"items\"], \"links\": [\"auto\", \"record\"],\n";
+	j += "  \"item\": {\"x\": [0, " + std::to_string(menu::kWindowCols - 1) + "], \"y\": [0, " +
+	     std::to_string(menu::kRows - 1) + "], \"width\": [0, " + std::to_string(menu::kWindowCols) + "], \"up\": [0, " +
+	     std::to_string(kMenuLinkMax) + "], \"down\": [0, " + std::to_string(kMenuLinkMax) + "], \"left\": [0, " +
+	     std::to_string(kMenuLinkMax) + "], \"right\": [0, " + std::to_string(kMenuLinkMax) + "]}},\n";
+	j += " \"column_lists\": [";
+	for (size_t i = 0; i < column_lists().size(); ++i) {
+		const ColumnList &c = column_lists()[i];
+		j += std::string(i ? ", " : "") + "{\"first_id\": " + std::to_string(c.first_id) + ", \"last_id\": " +
+		     std::to_string(c.last_id) + ", \"row_tiles\": " + std::to_string(c.row_tiles) + ", \"col\": [" +
+		     std::to_string(c.col[0]) + ", " + std::to_string(c.col[1]) + "]}";
+	}
+	j += "],\n";
+	j += " \"checked_in_code_only\": \"check_card_fields (layout_cards.cpp): the card screens' fields together\"\n}\n";
+	return j;
+}
+
 bool Table::check(std::string *err) const
 {
-	auto fail = [&](const std::string &m) {
-		if (err)
-			*err = "layout: " + m;
-		return false;
-	};
-	if (get(YES_X) >= get(NO_X))
-		return fail("prompt.yes_no.yes_x must be left of prompt.yes_no.no_x (the cursor moves left/right)");
-	if (get(ALT_YES_X) >= get(ALT_NO_X))
-		return fail("prompt.yes_no_alt.yes_x must be left of prompt.yes_no_alt.no_x");
-	const int name0 = get(LIST_NAME_X), name1 = name0 + get(LIST_NAME_TILES);
-	const int count0 = get(LIST_COUNT_X), count1 = count0 + kCountTiles;
-	if (name1 > kScreenCols)
-		return fail("card_list.name.x + card_list.name.tiles runs off the screen (20 columns)");
-	if (name0 < count1 && count0 < name1)
-		return fail("card_list: the name and the count overlap (both on scroll plane 2)");
-	// the album's number, name and count cells are all on plane 2
-	struct Span {
-		int x0, x1;
-		const char *what;
-	};
-	const Span album[] = {
-		{ get(ALBUM_NUMBER_X), get(ALBUM_NUMBER_X) + kAlbumNumberTiles, "card_album.number" },
-		{ get(ALBUM_NAME_X), get(ALBUM_NAME_X) + get(ALBUM_NAME_TILES), "card_album.name" },
-		{ get(ALBUM_COUNT_X), get(ALBUM_COUNT_X) + kAlbumCountTiles, "card_album.count" },
-	};
-	if (album[1].x1 > kScreenCols)
-		return fail("card_album.name.x + card_album.name.tiles runs off the screen (20 columns)");
-	for (int i = 0; i < 3; ++i)
-		for (int j = i + 1; j < 3; ++j)
-			if (album[i].x0 < album[j].x1 && album[j].x0 < album[i].x1)
-				return fail(std::string(album[i].what) + " and " + album[j].what + " overlap (both on scroll plane 2)");
-	return true;
+	for (const Constraint &c : constraints())
+		if (!c.holds(*this)) {
+			if (err)
+				*err = std::string("layout: ") + c.message;
+			return false;
+		}
+	return check_card_fields(*this, err);  // (cards worker, wave 6)
 }
 
 bool load_file(const std::string &path, Table &t, std::string *err)
@@ -166,6 +343,31 @@ bool load_file(const std::string &path, Table &t, std::string *err)
 	if (!obj && doc.get("strings"))
 		return true;  // a language file that keeps the ROM's layout
 	return t.load(obj ? *obj : doc, err);
+}
+
+const std::vector<ColumnList> &column_lists()
+{
+	// 0x247DFE: id = 0x15F + page (XIZ+0x59, 0 or 1); 0x247E0A: HL = 0x5B0D
+	// (91 tiles, rows of 13). Second column: text column 7 (its cursor at 6),
+	// seen on the glossary page (work/l10n/shots/wave5/glossary_options.png).
+	// Text 41 (CARD MENU: 4 entries) and 44 (the deck build choice: 3 entries)
+	// are drawn in the dialogue box (rows of 18) with the entries lined up by
+	// U+3000 at columns 1 / 11 and 2 / 12; their cursors (drawn by the screens'
+	// own code, 0x248BC0 and the build menu) stand one column left of each.
+	static const std::vector<ColumnList> c = {
+		{ 351, 352, 13, { 0, 7 } },
+		{ 41, 41, 18, { 1, 11 } },
+		{ 44, 44, 18, { 2, 12 } },
+	};
+	return c;
+}
+
+const ColumnList *column_list(int text_id)
+{
+	for (const ColumnList &c : column_lists())
+		if (text_id >= c.first_id && text_id <= c.last_id)
+			return &c;
+	return nullptr;
 }
 
 const Table *active() { return g_active; }

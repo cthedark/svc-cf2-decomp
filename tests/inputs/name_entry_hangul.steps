@@ -1,0 +1,39 @@
+# Run with --lang lang/names-ko.json (fresh cart): the name entry screen of a
+# Hangul pack: jamo typed into syllables, the name "한별" (two syllables, 4 of the
+# 5 bytes), one jamo taken back and typed again, then the rest of story_duel:
+# the name in dialogue, on the duel's name plates, the save.
+# Page 0: row 0 consonants ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ, row 1 vowels ㅏㅑㅓㅕ...
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 170
+tap A                 # NEW GAME
+wait 100
+tap A x7 g36          # intro dialogue up to the name screen
+wait 40
+mark name-screen      # the default name: the pack's text.3001 ("리쿠")
+tap B x5 g16          # delete it one jamo at a time (4), B on an empty name
+tap right x13 g12     # row 0, column 13: ㅎ
+tap A g16
+tap down g12
+tap left x13 g12      # row 1, column 0: ㅏ
+tap A g16             # 하
+tap up g12
+tap right g12         # ㄴ
+tap A g16             # 한
+tap right x4 g12      # ㅂ
+tap A g16             # 한ㅂ
+tap down g12
+tap left x2 g12       # ㅕ
+tap A g16             # 한벼
+tap up g12            # ㄹ
+tap A g16             # 한별
+tap B g16             # 한벼: one jamo back
+tap A g16             # 한별
+mark typed
+tap down x4 g16       # the page line: "next page"
+tap A g24             # page ABC
+mark abc
+tap right x2 g16      # END
+tap A g60
+tap A g60             # "is this OK?" yes
+include name_entry_story_tail.steps

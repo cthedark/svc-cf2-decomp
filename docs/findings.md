@@ -162,3 +162,24 @@ A dated evidence log. Every entry names the method used and a confidence level
     `tests/inputs/bot_*.txt` scripts. Measured string room: 1,525 strings (was 350 at the
     start of wave 4); 347 still never drawn (321 support hints, 24 debug labels, 2 prompt
     labels).
+- Wave 6 (closing translatability gaps, 2026-11-22). Parent re-check: ctest 46/46 with and
+  without ROM; LOCKSTEP OK story_duel 47,400 frames; with every readable routine on, poisoned,
+  no pack, no exclusions: story_duel 47,353 ticks and reload 3,259 ticks, 0 differing.
+  - Menus (`docs/l10n.md` Layout): a pack's `"layout"` is loaded and validated by check.py
+    from one schema (`tools/l10n/layout_schema.json`, generated from the C++). Menu records
+    can be laid out per menu (`menu.<id>`) or automatically (`menu.auto`); the renderer and
+    cursor were already readable, so a laid-out menu is a record with new numbers in the
+    overlay. Stress pseudo-locale: no overlaps on glossary, option, battle and place menus;
+    `cf2-menu-walk` reached 123/123 items. Main menu is pictures, not text.
+  - Name entry (`docs/notes-gfx.md`): readable screen routines (select 0x2508AB, page
+    0x247931, place, length, default, store), pack grids incl. Hangul jamo composition,
+    typed names decoded wherever drawn. Player name stays 5 bytes (saved, checksummed at
+    0x20ABD1). Saves load both ways; a tag byte at 0x42C6 marks pack-typed names.
+  - Card screens (`docs/notes-game.md`): count cells, count mode, sorting (7 modes), paging,
+    tabs, duel hand list 0x2195C9 and card viewer pages rewritten; names up to 16 tiles in
+    the deck list and album. No sort mode uses names, so translation cannot change order.
+    Still fixed: card data panel name, hand list box (8 tiles), button bar, list top row.
+  - Bot (`docs/notes-duel.md`): ゼット beaten (`bot_zett`), then opponent 12 at place 9 lost
+    ~74 of 74. Support hints are shown in the club room only when story flag 100 is set
+    (menu 5035), which no run reached. The debug menu (24 labels) is very likely
+    unreachable by input. Measured string room 1,539; never drawn still 347.

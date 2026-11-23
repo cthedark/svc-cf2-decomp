@@ -1,0 +1,22 @@
+{
+ "format": "cf2-l10n/1",
+ "language": "xx-hang",
+ "name": "Name entry sample, Hangul (made-up, not a translation)",
+ "font": "cf2mono8",
+ "name_entry": {
+  "compose": "hangul",
+  "end": "끝",
+  "pages": [
+   {"label": "한글", "rows": [
+    "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ",
+    "ㅏㅑㅓㅕㅗㅛㅜㅠㅡㅣㅐㅔ",
+    "ㄲㄸㅃㅆㅉ ㅒㅖ",
+    "\u2423-.!?"]},
+   {"label": "ABC", "rows": ["ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "0123456789", "\u2423-.!?"]}
+  ]
+ },
+ "strings": {
+  "text.3001": "리쿠",
+  "text.3002": "하나"
+ }
+}

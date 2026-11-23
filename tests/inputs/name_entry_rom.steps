@@ -1,0 +1,51 @@
+# The name entry screen without a pack: title -> NEW GAME -> intro -> the name
+# screen, then delete, type, the voicing marks (one with no such form), page
+# switching both ways, typing past the limit, END and "yes". Grid columns:
+# row 0 a i u e o _ na ni nu ne no _ ra ri ru re ro; the voicing marks are
+# row 3, columns 15 and 16.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 170
+tap A                 # NEW GAME
+wait 100
+tap A x7 g36          # intro dialogue up to the name screen
+wait 40
+mark name-screen
+tap B x4 g16          # delete the default name (3 characters), B on an empty name
+mark typing
+tap A g16             # a (row 0, column 0)
+tap down x3 g12
+tap right x15 g12     # row 3, column 15: the voicing mark
+tap A g16             # a has no voiced form: nothing
+tap up x2 g12
+tap left x9 g12       # row 1, column 6: ha
+tap A g16             # ha
+tap down x2 g12
+tap right x9 g12      # row 3, column 15
+tap A g16             # ha -> ba
+tap right g12
+tap A g16             # semi-voicing on ba's base: pa
+wait 20
+mark pages
+tap down g16          # the page line
+tap left x2 g16       # "next page"
+tap A g24             # katakana
+tap A g24             # ABC
+tap A g24             # hiragana (wraps)
+tap right g16         # "previous page"
+tap A g24             # ABC
+tap A g24             # katakana
+tap up g16            # back to the grid
+tap A g16             # a katakana character (3rd)
+tap A g16             # 4th
+tap A g16             # the 5th: the cursor goes to END
+mark full
+tap up g16            # back to the grid
+tap A g16             # past the limit: replaces the last character
+tap B g16             # delete one
+tap A g16             # type it again (full)
+wait 20
+mark confirm
+tap A g60             # END (the cursor is on it)
+tap A g60             # "is this OK?" yes
+wait 200

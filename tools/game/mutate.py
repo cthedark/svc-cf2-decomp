@@ -28,7 +28,7 @@ SAVES = os.path.join(ROOT, "work", "game", "cov")
 # (file, old, new, name, script, routines)
 MUTS = [
     # text and cards (the first set, 2026-11-21)
-    ("src/game/text_render.cpp", "m_a.count = uint8_t(m_a.count + 2);", "m_a.count = uint8_t(m_a.count + 3);", "choice width +2", "reload", "all"),
+    ("src/game/text_render.cpp", "m_a.count = uint8_t(m_a.count + x);", "m_a.count = uint8_t(m_a.count + x + 1);", "choice width +2", "reload", "all"),
     ("src/game/text_render.cpp", "first_row = m_win.width;", "first_row = 0;", "2 choices one row lower", "reload", "all"),
     ("src/game/text_render.cpp", "kIdsInsert17 + (arg & 0xFF)", "kIdsInsert16 + (arg & 0xFF)", "code 17 base", "reload", "all"),
     ("src/game/text_render.cpp", "number(uint32_t(high) << 16 | arg);", "number(arg);", "24-bit number", "reload", "all"),
@@ -78,7 +78,7 @@ MUTS = [
     # card list cells
     ("src/game/screens.cpp", "bus.write8(p++, blank);", "bus.write8(p++, digit0);", "leading blank", "reload", "list,text"),
     ("src/game/screens.cpp", "for (uint32_t i = 0; i <= w; ++i)", "for (uint32_t i = 0; i < w; ++i)", "number terminator", "reload", "list,text"),
-    ("src/game/routines_screens.cpp", "uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0x7F)", "uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0xFF)", "owned flag bit", "reload", "list,text"),
+    ("src/game/screens.cpp", "uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0x7F)", "uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0xFF)", "owned flag bit", "reload", "list,text"),
     ("src/game/routines_screens.cpp", "set_byte0(r.xwa, uint8_t(bus.read8(r.xhl) & 3));", "set_byte0(r.xwa, uint8_t(bus.read8(r.xhl) & 1));", "kind icon index", "reload", "list,text"),
     # card list page (wave 5)
     ("src/game/screens.cpp", "set_lo16(r.xde, bus.read8(r.xix + int16_t(lo16(r.xwa))));", "set_lo16(r.xde, bus.read8(r.xix + int16_t(lo16(r.xwa)) + 1));", "page: display order", "deck_save", "list.page"),
@@ -116,7 +116,8 @@ def bump(path):
 def build():
     if not os.path.exists(os.path.join(BUILD, "CMakeCache.txt")):
         subprocess.run(["cmake", "-S", TREE, "-B", BUILD, "-DCMAKE_PREFIX_PATH=/opt/homebrew"], capture_output=True)
-    b = subprocess.run(["cmake", "--build", BUILD, "--target", "cf2-fntest", "cf2-game-tests", "-j10"], capture_output=True, text=True)
+    b = subprocess.run(["cmake", "--build", BUILD, "--target", "cf2-fntest", "cf2-game-tests", "cf2-menu-tests", "-j10"],
+                       capture_output=True, text=True)
     return b.returncode == 0
 
 
@@ -125,7 +126,7 @@ def run(rom, script, routines):
             "--routines", routines, "--quiet", "--max-report", "0"]
     # as tools/game/verify_all.sh: the later scripts start from deck_save's save
     sav = os.path.join(SAVES, "deck_save.sav")
-    if script not in ("story_duel", "deck_save", "capcom_duel"):
+    if script not in ("story_duel", "deck_save", "capcom_duel", "name_entry_rom"):  # (name_entry_rom: names worker)
         args += ["--save", sav]
     if script == "free_battle_win":
         args += ["--pin-reads", "2006e3,2006e7,200712,200716,20293f,202945"]
@@ -169,7 +170,8 @@ def main():
                 print(f"{name}: does not build", flush=True)
                 continue
             # the ROM-free unit tests first (cheap), then the differential test
-            unit = subprocess.run([os.path.join(BUILD, "cf2-game-tests")], capture_output=True).returncode != 0
+            unit = any(subprocess.run([os.path.join(BUILD, t)], capture_output=True).returncode != 0
+                       for t in ("cf2-game-tests", "cf2-menu-tests"))  # (cf2-menu-tests: menus worker, wave 6)
             rc = 0 if unit else run(a.rom, script, routines)
             ok = unit or rc == 3
             caught += ok

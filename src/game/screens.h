@@ -3,8 +3,9 @@
 // list that shares its cells).
 //
 // The list shows 8 rows of the cards the player owns, in a display order, one
-// tab (SNK / Capcom / AC / RE) at a time. Each row has cells drawn into fixed
-// tile ranges, one tile per glyph, and the screen's tilemap shows them:
+// tab (SNK / Capcom / AC / RE) at a time. Each row has cells drawn into tile
+// ranges, one tile per glyph, and the screen's tilemap shows them (the ROM's
+// tiles; a layout with wider names moves them, see kListCountTilesMoved):
 //   name   tiles 0x160 + 8 * row (8 tiles)   card name (text::draw_card_name)
 //   count  tiles 0x1A0 + 5 * row (5 tiles)   "in deck/owned", e.g. " 1/ 3"
 //   kind   tile  0x1E0 + row                 ability kind icon (■ ● ▲ or blank)
@@ -26,6 +27,18 @@ constexpr uint32_t kOwned = 0x64F6;       // u8 per card: copies owned (& 0x7F)
 constexpr uint32_t kInDeck = 0x510E;      // u8 per card: copies in the deck being built
 constexpr uint32_t kScratch = 0x64D6;     // string buffer for the cells
 constexpr uint32_t kKindGlyphs = 0x253476;  // u8 per ability kind (0-3): its icon glyph
+constexpr uint32_t kSeen = 0x550E;        // u8 per card: bit 7 = seen (album), & 0x7F = copies owned
+
+// Cell tiles of the list pages. The ROM's: names at 0x160 + 8 * row, counts at
+// 0x1A0 + 5 * row (album: 2 * row), kind icons at 0x1E0 + row, album numbers at
+// 0x140 + 4 * row. A layout with more than 8 name tiles per row moves the counts
+// to tiles that screen leaves unused (deck list 0x134-0x15F, album
+// 0x114-0x13F; frames of deck_save viewed and their maps and sprites read,
+// docs/notes-game.md wave 6), so the names can take 0x160-0x1DF: 16 per row.
+constexpr uint16_t kNameTiles = 0x160, kCountTiles = 0x1A0, kKindTiles = 0x1E0;
+constexpr uint16_t kListCountTilesMoved = 0x134, kAlbumCountTilesMoved = 0x120;
+constexpr uint8_t kMaxNameTiles = 16;
+constexpr uint8_t kRows = 8, kCountWidth = 5, kAlbumCountWidth = 2;
 
 // The list screen's record (task record XIZ) fields the cells use.
 struct ListScreen {
@@ -51,6 +64,31 @@ void list_page(Bus &bus, Regs &r);
 // for the cards the player has seen (0x550E + card, bit 7). Layout:
 // card_album.* (and card_list.top). ROM registers with the ROM's layout.
 void album_page(Bus &bus, Regs &r);
+
+// 0x2067D5 (WA = glyph) / 0x2067D8 (glyph 0x40): H copies of `glyph` into the
+// tiles from BC; leaves H = 0, every other register as it was. `tile_cost`:
+// states charged per tile.
+void fill_glyph(Bus &bus, Regs &r, uint16_t glyph, int tile_cost);
+// 0x200919 run on one opcode-8 record without text (the ROM's at `record`):
+// tiles `entry..` on the map at cell (x, y), `cols` per row. XIY is left past
+// the record as the ROM leaves it; every other register but F is kept.
+void put_panel(Bus &bus, Regs &r, uint8_t flags, uint8_t x, uint8_t y, uint8_t cols, uint8_t tiles, uint16_t entry,
+               uint32_t record);
+
+// 0x251F44: one tick of the deck list's count mode (task step 0x2491AD):
+// LEFT/RIGHT changes the copies of the card under the cursor in the deck
+// (0..3, at most the copies owned, while the deck has room), A sets the count
+// kept at +0x51, B is checked by the caller; the cursor's row blinks (17 ticks
+// drawn, 17 blank: +0x0E timer, +0x0F blank phase). The row's cells use the
+// layout's tiles (card_list.name.tiles), as list_page draws them.
+void count_step(Bus &bus, Regs &r);
+
+// 0x2522C9 with the count tiles at `tiles` + 5 * row (row = C): "in deck/owned"
+// of the row's card (DE = index in the tab) as " n/ m" in the big digits. BC and
+// DE (16 bits) kept; the rest as the text renderer leaves it.
+void count_cell(Bus &bus, Regs &r, uint16_t tiles);
+// 0x252672 with the tiles at `tiles` + 2 * row: copies owned (0x550E + card & 0x7F).
+void album_count_cell(Bus &bus, Regs &r, uint16_t tiles);
 
 // 0x2182B1: writes `value` (16 bits) as decimal into `buf`, right-aligned in
 // `width` characters (at most 5; leading zeros as blanks), then a 0 byte.

@@ -39,6 +39,33 @@ std::vector<MenuItem> read_menu_items(const Memory &mem, uint32_t at, int max_it
 	return items;
 }
 
+std::vector<MenuItem> read_menu_record(const Memory &mem, uint32_t at, int count)
+{
+	std::vector<MenuItem> items;
+	if (at < 0x200000 || at >= 0x400000 || count <= 0 || count > 16)
+		return items;
+	for (int k = 0; k < count; ++k) {
+		MenuItem it;
+		it.x = mem.u8(at);
+		it.y = mem.u8(at + 1);
+		for (int d = 0; d < 4; ++d)
+			it.nav[d] = mem.u8(at + 2 + uint32_t(d));
+		at += 6;
+		int guard = 0;
+		while (mem.u8(at) != 0x0B && mem.u8(at) != 0x00 && guard++ < 64)
+			at += (mem.u8(at) >= 0x01 && mem.u8(at) <= 0x07) ? 2 : 1;
+		if (mem.u8(at) != 0x0B)
+			return {};
+		++at;
+		items.push_back(it);
+	}
+	for (auto &it : items)
+		for (int &n : it.nav)
+			if (n < 0 || n >= int(items.size()))
+				n = -1;
+	return items;
+}
+
 uint8_t menu_step(const std::vector<MenuItem> &items, int from, int to)
 {
 	const int n = int(items.size());

@@ -351,3 +351,172 @@ shop exchange and trade. The collection came from free battles (3 cards per win)
 shop/trade machine: 58 cards at the first rooftop loss, 125 at the rooftop win, 133 at
 CLUB VANGUARD. ■ abilities and list-choice action cards are still not played; the bot
 only closes the lists such cards and abilities open (B/DOWN/A cycle).
+
+## 2026-11-22 (wave 6): ゼット, support hints, the debug menu
+
+Tools (`work/bot6/`, git-ignored): `run.sh` (one bot run from a copy of a save), the
+linear disassembly `work/data-dasm/linear.txt`, `--bot watch:brief` (now also prints the
+scene number 0x4FE6), `dumpfrom/dumpto/dumppath`. Build dirs `work/build-bot6`,
+`work/build-bot6-recomp`.
+
+### ゼット beaten (`bot_zett`)
+
+- From `place14_1.sav` (the save `bot_trade` writes) the wave-5 bot, seed 61, beat ゼット
+  (opponent 21, 3000 HP each) at the first try: frame 35,552, 25 turns, HP 2100 to 0. The
+  duel is in CF SCHOOL's 理事長室 (rooms menu 6201 item 1, the duel starts at 5,023), not at
+  MUランド. Then deck rebuilt (44,385), saved (44,528) and place 9 opens (44,604). Seeds 62
+  and 63 lost to him 2 and 3 times in 400,000 frames. Method: `work/bot6/w/base6{1,2,3}.log`.
+  Confirmed.
+- `tests/inputs/bot_zett.txt` is seed 61's recording cut at 44,700; replayed from a copy of
+  `place14_1.sav` it reports the same win at 35,552 and writes `work/bot/zett1.sav`.
+  Confirmed (replay with `--bot story:after=999999999`).
+
+### Opponent 12 (place 9)
+
+- After ゼット the next story duel is opponent 12 at place 9 (3000 HP each, characters of
+  600-1500 BP: 161 リュウ 1000, 235 ぜろごうき 1500, 246, 254). Lost by every bot run so
+  far: base61 4 times (83,319 ... 658,906), z71-z74 8 times, c81-c86 6 times. Confirmed
+  (logs).
+- What loses: the deck (best 40 of 226 owned copies) is 500-800 BP characters; our counters
+  die to 800-1000 attackers, and SP piles up unused (12-23 SP by turn 9-13 in m95) because
+  the action/reaction rules only fire in narrow cases. Likely.
+- Tried and dropped: making the weakest ready character attack when the field is full and
+  the hand holds a stronger one (frees its slot). 0 of 6 won and the duels got shorter
+  (16-27 turns instead of 20-65). Reverted. Confirmed (c81-c86).
+- Now: ロボットパンチ (387) is played on an attacker whenever its 300 damage lets one of our
+  counters beat an attacker none of them beats now; えんごしゃげき (329) on the single blocker
+  that stops our strongest ready attacker when 300 damage brings it below that attacker.
+  Unit test `bot_reaction`.
+
+### Free battle opponents (`freeup=N`)
+
+- All 41 free battles of base61 were against opponent 1 (ハルナ): the bot took the cursor's
+  default. The opponent list wraps: UP from the first entry goes to the last opponents met.
+  `freeup=1` pressed UP once: cursor (child task +0x38) 14 = opponent 7 (3000 HP); twice:
+  12 = opponent 6; four times: 8 = opponent 4. The cursor stays where it was for the next
+  free battle, so `freeup=1` walks through the list. Confirmed (`work/bot6/w/fu*.log`).
+
+### Club room menus with the prompt in the middle
+
+- Text 5031 (ハルナと対戦 / ゼットと対戦 / prompt / 用はない) has its prompt item (x = 0) third;
+  `read_menu_items` stopped there, so the bot saw 2 items and "leave" became ゼットと対戦,
+  then declined Zett's practice prompt 5050 and came back, forever (`work/bot6/w/h2.log`,
+  frames 334-700). `read_menu_record` reads the record's item count (0x4168); for the revisit
+  talks 5000-6199 "leave" is now the last item that is not a prompt. Confirmed (unit test
+  `bot_menu_nav`, run h2 vs later runs).
+
+### Support hints (texts 3200-3520)
+
+- Who shows them: the story opcode at 0x20E38F pushes text 3200 ("「{card:name}」か…") and
+  then 3200 + (0x424A), the card the player chose (two calls of 0x206842). (0x424A) is set
+  at 0x2087B8 from (0x422D) when the story sub-screen of kind 5 (0x4275 = 5, started by the
+  opcode at 0x20E3B9) ends with a card (0x422C != 0xFF). Method: disassembly
+  (`linear.txt` 0x20E38F-0x20E3C2, 0x208764-0x2087BC). Confirmed by code; not seen running.
+- Where: Zett in the CF SCHOOL club room. The club room script at 0x288DB5 shows 5030, then
+  `06 64 80` (opcode 06: jump when story flag 100 is set; flag n = bit n & 7 of byte
+  0x5A64 + n / 8, handler 0x20D68C) to text 5035 (ハルナと対戦 / ゼットと対戦 / 援護のヒント /
+  用はない), else 5031 (no hint item). Zett's hint talk is 5090 (たのむ / やだね), 5091 "よし、
+  じゃぁカードを出してみな。", the card choice, the hint, 5093 (まだ、知りたいのがあるか? ある /
+  ない), 5095 at the end; 5094 when no card has a "?" support. Method: ROM bytes at
+  0x288D60-0x288E20, the story opcode table at 0x20D50B (u16 offsets). Confirmed (bytes);
+  the flag reading is likely.
+- Reach: before ゼット the club room offers 5001 (ハルナと練習) only; after ゼット 5031
+  (zett1.sav, every run). Flag 100 is not set by a `58 01 64 00` (set flag) anywhere in the
+  ROM; it is likely a duel's win flag (the duel end sets the flag in the duel task +0x3A,
+  code 0x210364, taken from the story's duel opcode). Which duel was not found. Likely.
+- Bot (`hints=1`): CF SCHOOL first while hints are wanted, the club room only, 5035 item 2,
+  5090 たのむ, the card list (a guess, never reached: DOWN then A), 5093 ある until no new
+  card comes four times. A club room without the hint item (5001, 5031) stops asking until
+  the next duel won.
+- One hint per character card; the list most likely offers only owned cards, so at most the
+  owned characters' hints can be measured; the rest would keep the kind default.
+
+### Yes/no prompt labels (code.206199, code.2061A7)
+
+- These are drawn on every yes/no prompt (the name entry confirmation, saves, the shop), but
+  not through draw_text: 0x206163/0x206173 pick the label (0x412A != 0: the second layout)
+  and the loop at 0x206178 writes each byte with 0x2459CC. cf2-l10n-probe hooks only the
+  text routines, so it never records them; measuring them needs a probe hook at 0x206178
+  (tools/l10n, not the bot's files). Method: disassembly 0x206119-0x206191. Confirmed.
+
+### Debug menu ("ISHIBASHI TEST")
+
+- The 24 debug labels (table 0x242EF8: NORMAL, VERSUS, MACHINE1, ...) are drawn by the RATE
+  item (0x242D7A, label at 0x242E3D) of the "ISHIBASHI TEST" menu (items RATE, PRINT1, BGM,
+  SE, VOICE, VS DEMO, VS CARD, LASTER, EXIT; handlers at 0x242CC3), which is scene 5 (scene
+  start table 0x204B5D: 0x204D50 starts task 0x242BDC). Scene 4 (0x204D29, task 0x242AD8)
+  is a card picture viewer (number 1-300 at 0x4C00).
+- Scenes change by exit codes: 0x20494D sets scene = table[scene][(0x4FE7)] (table 0x204A65,
+  rows of scene numbers; 0x20490B uses 0x204982 for a direct start). Scene 2 (task 0x24057F)
+  is a 5-item scene select: A gives exit cursor + 1 -> scenes 3-7 (5 = ISHIBASHI TEST),
+  B exit 0 -> scene 1 (title).
+- Ways into scene 2: the title (scene 1) with exit 2 or 3. The title's exit is its cursor
+  (+0x30), set only from its NEW GAME / CONTINUE child (0x25012E writes 0 or 1, B writes
+  FF), so normal play never gives 2 or 3. The only exit-3 writer found next to a scene
+  start is 0x23CAA7, taken when input bit 7 (0x4FDB bit 7, code 0x200905) is newly pressed;
+  the NGPC pad has 7 buttons (bit 7 is not a button, `src/ngpc/machine.h` Pad) and no
+  pointer to that code was found. So the debug menu is **not reachable by input** in this
+  build. Method: disassembly of 0x204917-0x20497F, 0x24057F-0x24062B, 0x24FC34-0x24FEE0,
+  0x250174-0x2501EF, 0x23CA77-0x23CAAC; scene numbers seen by `watch:brief` on story_duel
+  (scene 1 title at frame 3, 10 at 310, 16 at 321, 21 at 1,122). Likely (no input path
+  found; a path through some other scene's exit code was not ruled out for every scene).
+
+### Kido's want list (text 560)
+
+- The want list is the shop task waiting at 0x20F3DC (B 0x20F4A7 leaves, A 0x20F4AA takes
+  the cursor's card through 0x210053, OPTION 0x20F4D5). Record: +0x32 row (+0x34 rows,
+  moved by 0x20C1D9), +0x33 page (+0x35 pages, 0x20C1D2), +0x38 u16 pointer to the page's
+  cards (0x5ABC + 8 x page, set at 0x20F434), card = u16 at pointer + 2 x row (0x210053).
+  The task waiting at 0x24BDEC/0x24BE59 that follows is the give list's set-up (texts 566
+  rarity label, 567), not the want list. Method: `--bot watch:brief` over bot_trade
+  11,350-11,640, disassembly. Confirmed.
+- The bot used to take the first card (the dialogue A). It now reads every page and takes
+  the strongest D or C character (an exchange costs three cards of the same or a higher
+  rarity). Run wl from zett1.sav: stock 83 バイス (D 400), 253 ルージュ (D 200), 295 エッジ (C
+  500), 417 すけっと (RE): took 295 (5,033), exchange done (5,278). The stock is small and
+  weak here, so this is no route to strong cards. Confirmed (`work/bot6/w/wl.log`).
+
+### ■ abilities (battle menu のうりょく)
+
+- Owned characters with a ■ ability at zett1.sav (deck-make log): 3 4 28 30 43 45 53 68
+  74 101 116 149 158 194 200 201 261 266 271 310. Each ■ effect number belongs to one card
+  (record +0x22, kind 1 at +0x23), so a ■ ability needs its own rule.
+- Added: `choose_ability` for the effects that hit one opponent character: 1 もえろ!しんご
+  (card 74, owned: 300 damage to itself and the target, used when it KOs the target and
+  survives), 2 らいこうけん (500), 3 Sダイナマイト (card 233, KO both, used on a target 300+
+  BP stronger). Battle menu item 4, then text 1021 (the field cursor on the user), then the
+  game's yes/no and target screens through the existing rules; 1020 counts as a refusal.
+  `deck_value` gives these +300 so card 74 is put in the deck. Unit test `bot_ability`.
+  Not yet seen running (a81-a83: no turn met the condition). Guess for the flow after 1021.
+
+### Results of the wave (time box reached)
+
+- Furthest point: `bot_zett` (ゼット won at 35,552; frame 35,600 shows ゼット in 理事長室
+  "思ったより、やるじゃ", 35,735 ハルナ; place 9 opens at 44,604; frames 44,630-44,690 the town
+  map with ALBUM 149/424). Viewed: `work/bot6/furthest.png` from the bot_zett scan samples.
+- Opponent 12 (place 9): **0 won, about 50 lost** over the runs base61 (4), z71-z74 (8),
+  c81-c86 (6), m91-m95 (6), r81-r84 (4), a81-a83 (3), n101-n106 (43 in 1,065,000 frames
+  each, with 14-22 free battle wins each between losses). Free battles in those runs: about
+  150 won, 10 lost. Confirmed (logs).
+- New scripts: `bot_zett` (from place14_1.sav, writes work/bot/zett1.sav; replay save
+  identical: `cmp`), `bot_fresh_grind` (fresh cart, 163,000 frames, cf2-verify LOCKSTEP OK).
+- Measurement (`tools/l10n/probe_all.sh`, 18 scripts, then `tools/l10n/export.py`): measured
+  1,525 -> 1,539 (story +9, card names +3, card ability +1, card text +1), kind default
+  2,010 -> 1,996, never drawn 347 -> 347 (321 support hints, 24 debug labels, 2 prompt
+  labels). `work/bot6/ja_before.json` / `ja_after.json`, `tools/bot/layout_counts.py`.
+- Coverage (`tools/coverage_diff.py`, all scripts before vs. plus bot_zett and
+  bot_fresh_grind): functions 1,961 -> 1,963 of 3,589 (54.6% -> 54.7%), decoded instruction
+  bytes 141,947 -> 142,140 of 286,688 (49.5% -> 49.6%). `config/runtime_functions.txt`
+  475 -> 729 entries (all 475 kept): 253 come from the wave-5 bot scripts the committed
+  file predates, 1 from the new scripts.
+
+### Open issues (wave 6)
+
+- Opponent 12 needs a stronger deck: the collection grows by 3 weak cards per free battle;
+  Kido's stock at this point is weak; the trade machine recipes in text 5094 (つくし: 2 kinds
+  of C x2; ギース&ベガ: 4 kinds of C x1; グランドマスター: 8 of one D) are not used by the bot.
+- Support hints need story flag 100 (not reached); the hint card list handler is a guess.
+- The ■ ability flow after text 1021 is not yet seen running.
+- The two prompt labels need a probe hook at 0x206178 (tools/l10n owner).
+- A free battle lost is replayed at once; the bot cannot leave it (freemin avoids the
+  strongest list positions).

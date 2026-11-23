@@ -1,0 +1,32 @@
+{
+ "note": "A pack's \"layout\" object: accepted or refused (all or nothing). cf2-menu-tests (layout::Table::load) and test_layout.py (check.py's validate_layout) both run them.",
+ "cases": [
+  {"layout": {}, "ok": true},
+  {"layout": {"prompt.yes_no.yes_x": 4, "prompt.yes_no.no_x": 11}, "ok": true},
+  {"layout": {"prompt.yes_no.yes_x": 11, "prompt.yes_no.no_x": 4}, "ok": false},
+  {"layout": {"prompt.yes_no.yes_x": 0}, "ok": false},
+  {"layout": {"prompt.yes_no.yes_x": 4.5}, "ok": false},
+  {"layout": {"prompt.choice.x": "2"}, "ok": false},
+  {"layout": {"no.such.field": 1}, "ok": false},
+  {"layout": {"card_list.name.x": 4, "card_list.name.tiles": 7, "card_list.count.x": 12}, "ok": true},
+  {"layout": {"card_list.count.x": 9}, "ok": false},
+  {"layout": {"card_list.name.x": 15}, "ok": false},
+  {"layout": {"card_album.name.x": 5}, "ok": false},
+  {"layout": {"card_album.count.x": 18}, "ok": true},
+  {"layout": {"menu.auto": 1}, "ok": true},
+  {"layout": {"menu.auto": 2}, "ok": false},
+  {"layout": {"menu.1200": "auto"}, "ok": true},
+  {"layout": {"menu.1200": "fit"}, "ok": false},
+  {"layout": {"menu.1200": {"auto": true, "links": "auto"}}, "ok": true},
+  {"layout": {"menu.1200": {"links": "rom"}}, "ok": false},
+  {"layout": {"menu.1200": {"items": [{"x": 1, "y": 0, "width": 5}, {}, {"up": 3}]}}, "ok": true},
+  {"layout": {"menu.1200": {"items": [{"x": 18}]}}, "ok": false},
+  {"layout": {"menu.1200": {"items": [{"y": 3}]}}, "ok": false},
+  {"layout": {"menu.1200": {"items": [{"z": 1}]}}, "ok": false},
+  {"layout": {"menu.1200": {"items": {"x": 1}}}, "ok": false},
+  {"layout": {"menu.1200": {"color": 1}}, "ok": false},
+  {"layout": {"menu.6250": "auto"}, "ok": false},
+  {"layout": {"menu.12a": "auto"}, "ok": false},
+  {"layout": {"menu.1200": "auto", "prompt.yes_no.no_x": 2}, "ok": false}
+ ]
+}

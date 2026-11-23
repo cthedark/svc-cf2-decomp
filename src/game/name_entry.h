@@ -79,6 +79,11 @@ class Editor {
 public:
 	Editor(const Alphabet &alphabet, size_t max_bytes) : m_abc(alphabet), m_max(max_bytes) {}
 
+	// Starts from a name already entered (decoded from its stored bytes): a
+	// Hangul syllable becomes the jamo keys that type it, so erase() takes
+	// back its last jamo and a following vowel can still take its final.
+	void set_text(const std::u32string &text);
+
 	// Selects a grid cell's character: appends it, or with Hangul composes a
 	// jamo into the last syllable. False (and nothing changes) when the name
 	// would not fit or the character cannot be stored.
@@ -98,8 +103,32 @@ private:
 	bool fits(const std::u32string &keys) const;
 };
 
+// A language pack's name entry screen (the "name_entry" object of a language
+// file, docs/l10n.md): the alphabet laid onto the ROM's grid of 4 rows of 17
+// cells per page, and the label of the "end" key.
+constexpr int kGridRows = 4, kGridCols = 17;
+struct Pack {
+	Alphabet alphabet;
+	std::u32string end_label = U"END";
+	// Checks of the ROM grid's size on top of Alphabet::parse (at most 4 rows of
+	// at most 17 cells per page).
+	bool parse(const l10n::Json &obj, std::string *err);
+	// The character of cell `cell` (row * 17 + column) of page `page`; 0 = empty.
+	char32_t cell(int page, int cell) const;
+	int page_count() const { return int(alphabet.pages().size()); }
+	// A byte that tells this pack's names from other bytes in the player's
+	// name record (RAM 0x42C6, docs/l10n.md "Name entry"): never 0, and it
+	// depends on the alphabet and on the name's own bytes, so a name typed
+	// again without the pack (or with another pack) no longer matches.
+	uint8_t tag(const uint8_t *name, size_t n) const;
+};
+
 // Unicode Hangul helpers (exposed for tests).
 bool is_jamo(char32_t c);           // compatibility jamo U+3131-U+3163
+// The jamo keys that type syllable or character `c` (itself when it is not a
+// syllable): initial, vowel (two keys for a double vowel), final (two for a
+// double final).
+std::u32string decompose_hangul(char32_t c);
 // Composes a jamo sequence (initial, medial, final, as typed) into text: the
 // standard two-set keyboard rules (a final consonant moves to the next
 // syllable when a vowel follows; double finals and double vowels combine).

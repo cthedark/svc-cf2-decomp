@@ -117,6 +117,68 @@ deleted. ROM offsets unless marked as CPU addresses (CPU = offset + 0x200000).
   pack codes for lowercase, length limit, delete; Hangul composition (한글, 값, 갑시, 와),
   syllable 한 stored as A2 7C, delete one jamo, all stored bytes >= 0x20. Confirmed.
 
+### Name entry: the screen (names worker, wave 6, 2026-11-22)
+
+Readable routines: `src/game/routines_names.cpp` (group `names`), the pack's screen and
+typed names: `src/game/names.*`. Per-routine checks: docs/notes-game.md (names worker).
+
+- **Tasks.** 0x2477FA (created by the story at 0x247697 with mode 0 and by DECK NAME at
+  0x24A452 with mode 1) makes three tasks: the grid cursor (code 0x250613, descriptor
+  0x247996: 17 columns x 4 rows), the page line cursor (0x250725, descriptor 0x2479A0: 3
+  items 6 columns apart) and the editor (0x250850, descriptor by mode from 0x2479AA:
+  maximum 5/10/4/5, +0x58 = 0x00 for mode 0, 0xFF otherwise). They report into the name
+  entry task's record: +0x55 = 1 (A on the grid) / 2 (B), +0x56 the cell, +0x57/+0x58
+  the page line's A and item, +0x54 the page. Method: disassembly
+  (`work/names/d_2503.txt`, `d_2479.txt`). Confirmed by the checks.
+- **Page line.** Items 0 and 1 are "next page" and "previous page" (0x247931: item 0
+  increments the page mod 3, item 1 decrements it): text 19/20/21 shows the target pages'
+  names at columns 0 and 6 and おわり at 12. Confirmed (frames, `name_entry_rom`).
+- **Voicing.** The tables 0x247A08 voiced and 0x247A18 semi-voiced are 4 pointers
+  by page; 0x247A28 lists all 7 grid strings (3 per kana page and ABC) for 0x250A46,
+  which finds each character's page (string / 3) and cell offset again when the editor
+  opens. The voicing cell does not update the stored page/offset, so ゛ then ゜ on は
+  gives ぱ (the base is still は). Confirmed (frames: `name_entry_rom` あ+゛ nothing,
+  は→ば→ぱ; `name_entry_deck` か→が, が+゜ nothing).
+- **Full name.** When the editor's cursor reaches the maximum the grid cursor jumps to
+  おわり (0x25066B-0x250674: editor +0x50 against +0x52). Typing again on the grid (after
+  moving up) overwrites the last character (0x250933: L = max - 1). Confirmed (frames).
+- **B on an empty name.** Mode 0: nothing. Mode 1 (bit 4 of +0x58): the name entry
+  task's +0x37 = 2, which asks 入力をやめますか？ (stop entering?). Confirmed (frames,
+  `name_entry_deck` frame 1320).
+- **OPTION** moves the cursor to おわり (the prompt says so; `name_entry_deck`). Likely
+  the grid task's 0x2008FB/0x200900 checks; not rewritten.
+- **Modes 2 and 3** (4 and 5 bytes): no caller of 0x2477FA sets them (two callers, modes
+  0 and 1: grep of `lda XIX,0x2477fa` in the linear listing). Guess: unused.
+
+### Name entry: capacity and saves (names worker, wave 6)
+
+- **0x42C0-0x42C7** is the player's name (5 bytes + 00 at 0x42C5, from 0x2477D9), 0x42C6
+  (written 0 only by 0x206B24, the default-name copy of 7 bytes) and 0x42C7 (the
+  protagonist choice, +0x50 & 1, written at 0x247726). It is followed by the opponent's
+  name at 0x42C8 and copied as part of a 0x60-byte record by the save code (0x20A379
+  `ldirw` 0x30 words between XIY+0x42C0 and XIX+0x42C0); 0x20ABD1 sums 0x42C0-0x42C7 into
+  a checksum record at 0x4300. So the name cannot grow in place. Method: disassembly.
+  Likely (not traced).
+- The screens that draw the name have fixed areas (the duel plates 5 tiles, the save
+  screen 5, dialogue inserts in running text), so a longer name would also need wider
+  areas there. Conclusion: the limit stays 5 bytes; documented for pack authors in
+  docs/l10n.md (Name entry): 5 Latin/Cyrillic/other one-byte characters, 2 Hangul
+  syllables (+1 one-byte character).
+- Considered and not done: a pack-side table of short codes for whole names (useless for a
+  name the player types freely) and one-byte codes for a pack-chosen set of common Hangul
+  syllables (would give 5 syllables from a 90-syllable subset; possible later as a
+  `"short"` list in the name_entry object, not built).
+- **Tag byte 0x42C6.** With a pack, `names.store_player` writes `Pack::tag` (FNV-1a over
+  the alphabet's cells and the name's bytes, 1-255) at 0x42C6. The text renderer draws the
+  player's name with the pack's characters only when the tag matches (`names::typed`).
+  Confirmed (frames, `work/l10n/shots/wave6/names/save_screen_compat.png`): a pack save
+  shows "Ann"/"한별" with its pack and "A" + kana / two kana pairs without it (`--game
+  all`); the ROM save (deck_save, "リクトああ") shows kana with either pack.
+- Deck names (RAM 0x56BC + 0x80k + 2, 10 bytes, 0x2518A2 / 0x24A5E7) have no spare byte
+  found; they are decoded when every byte is defined by the pack (guess at a safe rule:
+  a ROM kana name can decode as other letters with a Hangul pack, whose lead bytes
+  0x60-0xA5 cover most kana).
+
 ### Gates (2026-11-22, tree with the other workers' uncommitted changes)
 
 | Check | Result |
@@ -130,6 +192,7 @@ deleted. ROM offsets unless marked as CPU addresses (CPU = offset + 0x200000).
 ### Open issues
 
 1. Name entry screen not replaced (docs/text-graphics.md, Name entry, Status).
+   Correction (names worker, wave 6): replaced; see "Name entry: the screen" above.
 2. The highlighted forms of the other 9 buttons need their own samples (like
    `btn.story_lit`): only Story's was captured.
 3. 40 ROM-only items have no screen layout; their strips may not be in reading order.
@@ -138,3 +201,44 @@ deleted. ROM offsets unless marked as CPU addresses (CPU = offset + 0x200000).
    out if a language needs it.
 5. The 0x090000 animation record format (kinds 2, 5, 6, 7, 16, 18, 22) is decoded only as
    far as the tile pointers.
+
+### Seen by bot (bot worker, wave 6, 2026-11-22)
+
+Method: `cf2-gfx-scan --scan` over `bot_zett`, `bot_vanguard`, `bot_place8` and `bot_trade`
+(each from the copy of its `# save:` file; runner `work/bot6/gfxscan.sh`, samples in
+`work/bot6/gfxscan/`, 685 / 1,446 / 758 / 10,910 samples), `tools/gfx/survey.py --scan
+work/bot6/gfxscan --out work/bot6/survey4`, then `tools/bot/rom_only_seen.py` (ROM-only items
+of `tools/gfx/text_graphics.json` with at least 75% of their tiles on a sample) and
+`tools/bot/new_pictures.py` (ranges no earlier survey sample showed, with a contact sheet,
+`work/bot6/new4.png`, viewed; the trade machine frames 15,250-16,070 viewed at 3x in
+`work/bot6/trade_frames.png`). Frames are 0-based input frames of the script.
+
+ROM-only items now seen (1 of 40):
+
+| Id | Seen | Box (x0, y0, x1, y1) | Layer | Confidence |
+|---|---|---|---|---|
+| `rom.changer` (CHANGER) | bot_trade 15,250-16,070 (9 samples): the heading of the trade machine screens (rarity prompt RECYCLE, searching, CARD OUT PUT!), 5 of its 6 tiles | 16, 0, 56, 8 | spr | confirmed (viewed) |
+
+`rom.average` matches 3 of its 6 tiles on every duel screen (its last tiles are the start of
+`head.card_battle`), so it is not counted. The other 38 ROM-only items were not on any sample
+of these runs (link play, credits, status screens, NEW GAME/CONTINUE labels and the rest).
+
+Lettering on the trade machine screens that is not in the inventory (English, all bot_trade;
+ROM file offsets, tiles; confirmed by viewing):
+
+| ROM | Tiles | First / largest sample | Box | Layer | Lettering |
+|---|---|---|---|---|---|
+| 0x0DAB19 | 48 | 15,765 / 15,845 | 0, 32, 88, 48 | p1 | SEARCHING |
+| 0x0C6D15 | 20 | 15,845 / 15,960 | 8, 48, 40, 56 | p1 | the dots after SEARCHING |
+| 0x0C71AF | 20 | 15,960 | 0, 64, 40, 80 | p1 | CARD |
+| 0x0C81E5 | 29 | 15,985 / 16,070 | 0, 80, 72, 96 | p1 | OUT PUT ! |
+| 0x0C87CA | 62 | 15,765 | 0, 8, 160, 112 | p2 | the green grid background with VS.NET (twice) |
+| 0x0A7418 | 87 | 15,765 | 96, 32, 152, 104 | p1, spr | the machine; its screen shows small lettering |
+| 0x0BE9BC, 0x0C4EF7 | 6, 11 | 15,765; 15,960 | 104, 40, 144, 56 | spr | the machine's screen (a label, then COMPLETE at 16,070) |
+| 0x0B2654, 0x0B7A55 | 15, 41 | 70,800; 70,775 | 48, 64, 112, 88; 40, 56, 128, 96 | p2 | large VS (white; red banner) of a duel introduction |
+
+Not lettering (viewed): the other new ranges are card art, character portraits and story
+backgrounds (some largest crops are white: samples taken during a fade). The RECYCLE label of
+the rarity prompt (frame 15,250) did not come out as its own new range (likely part of a range
+the earlier survey already had). Picture text on the place-8 background (ヴァンガード sign,
+0x108C3A, bot_zett 1,100) is the inventory's `bg.8`.

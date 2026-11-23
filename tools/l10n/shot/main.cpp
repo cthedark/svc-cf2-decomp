@@ -37,6 +37,7 @@ namespace fs = std::filesystem;
 int main(int argc, char **argv)
 {
 	std::string rom_path, input_path, out_dir, lang_path = "ja", save_path, game;
+	std::string save_out;  // names worker: --save-out PATH writes the save flash at the end
 	long frames = -1, every = 0;
 	std::set<long> at;
 	bool pin = false;
@@ -48,6 +49,7 @@ int main(int argc, char **argv)
 		else if (a == "--out" && i + 1 < argc) out_dir = argv[++i];
 		else if (a == "--lang" && i + 1 < argc) lang_path = argv[++i];
 		else if (a == "--save" && i + 1 < argc) save_path = argv[++i];
+		else if (a == "--save-out" && i + 1 < argc) save_out = argv[++i];
 		else if (a == "--frames" && i + 1 < argc) frames = std::atol(argv[++i]);
 		else if (a == "--png-every" && i + 1 < argc) every = std::atol(argv[++i]);
 		else if (a == "--game" && i + 1 < argc) game = argv[++i];
@@ -61,7 +63,7 @@ int main(int argc, char **argv)
 					at.insert(std::atol(item.c_str()));
 		} else {
 			std::fprintf(stderr, "usage: cf2-l10n-shot --rom PATH --input SCRIPT --out DIR [--lang ja|FILE.json] "
-			                     "[--save PATH] [--frames N] [--png-at F,...] [--png-every N] [--game LIST] [--pin] "
+			                     "[--save PATH] [--save-out PATH] [--frames N] [--png-at F,...] [--png-every N] [--game LIST] [--pin] "
 			                     "[--audit FILE.json]\n");
 			return 1;
 		}
@@ -145,6 +147,10 @@ int main(int argc, char **argv)
 		}
 	}
 	std::printf("cf2-l10n-shot: %ld frames, %ld PNGs in %s\n", frames, written, out_dir.c_str());
+	if (!save_out.empty() && !m.flash(0).save_dirty(save_out)) {
+		std::fprintf(stderr, "cannot write save %s\n", save_out.c_str());
+		return 1;
+	}
 	if (!audit_path.empty()) {
 		const cf2::game::l10n::Audit &au = cf2::game::l10n::audit();
 		FILE *o = std::fopen(audit_path.c_str(), "w");

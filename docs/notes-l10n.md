@@ -411,3 +411,119 @@ to 7-8 tiles, and the 40% longer lines need more dialogue pages.
 6. Fonts are 8 rows: accented capitals of most 8-px fonts do not fit with the baseline on
    row 6.
 7. `tools/l10n/probe_all.sh` was extended by another worker (bot scripts); not reviewed here.
+
+## 2026-11-22 (wave 6: menus worker, pack layout and menu layout)
+
+Goal (worker_rules.md, wave 6): a pack's `"layout"` object is loaded and checked the same
+way by the game and `check.py`; menu items get positions and widths that fit translated
+labels; the glossary / card menu lists keep their columns. Build dirs `work/build-menu`
+(ROM-free) and `work/build-menu-recomp` (CF2_ROM = work/cf2.ngc). Logs under `work/menu/`.
+
+### Pack layout loading
+
+- `Language::build` reads `"layout"` with `layout::Table::load` (all or nothing). A refused
+  layout is reported in `report().messages` ("... (the layout is not used)") and the strings
+  still load; `l10n::set_active(lang)` makes the pack's table the active layout table when
+  it changes anything (`has_layout()`), and `set_active(nullptr)` / another pack takes it
+  off again (a table set by `CF2_LAYOUT` is left alone by a pack without a layout).
+  Method: code + `cf2-menu-tests loader` (refused layout: `menu.auto: 3`). Confirmed.
+- Shared schema: `tools/l10n/layout_schema.json` is generated from the C++
+  (`layout::schema_json()`: fields with key/ROM/min/max/description, the constraints, the
+  `menu.<id>` member ranges, the column lists); `cf2-menu-tests schema` fails when the file
+  is stale (`cf2-menu-tests --write-schema` rewrites it), so it cannot drift from the code.
+  The cross-field checks are now data (`layout::constraints()`: less / within / disjoint),
+  which `Table::check` and `menu_layout.validate_layout` (Python) both interpret;
+  `cf2-menu-tests constraints` compares the data-driven check with the wave-5 hand-written
+  one on 20,000 random tables (same verdict every time). The card screens' own checks
+  (`check_card_fields`, cards worker) stay in code: the schema names them under
+  `checked_in_code_only`, so check.py checks their ranges but not their cross-field rules.
+  Confirmed.
+- `tools/l10n/testdata/layout_cases.json` (27 objects, accepted / refused) gives the same
+  verdicts in C++ (`cf2-menu-tests cases`) and Python (`test_layout.py`). Confirmed.
+
+### Menus: what moves and why the cursor follows
+
+- Every 0E menu is drawn by the renderer's menu handler (0x2061E2, `text_render.cpp`
+  `menu()`) and its cursor is the dialogue box's (0x205CAE move, 0x205D1A draw,
+  `dialogue.cpp`), which reads the same record through RAM 0x4174 (first item) and 0x4178
+  (item offsets). Method: the only readers of 0x4174/0x4178 in the linear disassembly are
+  0x205CBD-0x205EA3 (cursor) and 0x206138-0x2062FB (renderer). Confirmed. So a laid-out
+  menu is a record with other numbers: `Language::lay_out_menus` writes x/y/links into the
+  translation's record in the overlay, and the renderer clips each label to the layout's
+  width (`menu_widths(first item)`). No dialogue code changed. Confirmed (cf2-menu-walk below).
+- 70 strings hold a menu (ja.json); none of the main menu's buttons (pictures, 0x246AA7)
+  or the CARD MENU / deck build choices (text 41 / 44 in the dialogue box, cursors drawn by
+  the screens' own code) is a 0E record. Method: export + `cf2-menu-walk` (it only stops at
+  0E/prompt records; it never stopped on those screens). Confirmed.
+- Automatic layout rules (`menu.h`, docs/l10n.md "Layout"): keep everything when the labels
+  fit; else keep the grid (rows, order, columns by x) and so the links, move the columns by
+  their widest label, share out spare tiles, cut the widest column first when it does not
+  fit; each label then gets its row up to the next cursor. Overrides (`menu.<id>`) set
+  x/y/width/links per item, `"links": "auto"` derives the links (row neighbours, nearest x
+  in the row above/below, wrapping). The 16 cases of `testdata/menu_vectors.json` give the
+  same results in C++ and Python. Confirmed.
+- On the stress pseudo-locale with `"menu.auto": 1` (`work/l10n/pseudo-menu.json`, made by
+  `tools/l10n/with_layout.py`): check.py reports 61 menu labels cut to their width (30 of them
+  are the question lines a menu shows as an item, 19-28 tiles in an 18-tile row) and no menu it
+  could not lay out. Confirmed (check.py output).
+
+### Lists with fixed columns
+
+- Glossary pages: 0x247DF0 draws text 0x15F + page (XIZ+0x59) from tile 0x70 with HL =
+  0x5B0D (91 tiles, rows of 13); the list cursor is 0x250343's (record 0x247FA8), not the
+  dialogue box's. Method: linear disassembly 0x247DF0-0x247E49. Confirmed. Second column at
+  text column 7 with the cursor at 6: read off the Japanese frame (the ▶ before フェイズ3).
+  Likely (the cursor record's bytes were not decoded).
+- Text 41 / 44 columns (1/11 and 2/12): from the Japanese spacing (U+3000 runs) and the
+  stress shots, where the columnized entries start on the same pixels as the Japanese ones
+  (`work/l10n/shots/wave6/glossary_options.png`, bottom rows). Likely.
+- The loader rewrites such a translation (`columnize`, l10n.cpp): indent dropped, split at
+  `{col:}` or the first U+3000 run, `{col:}` to each column, entries cut before the next
+  cursor. The same split is in `menu_layout.column_cells` (check.py reports cut entries).
+  Applied to every pack (a translation with the Japanese spacing keeps its columns); the
+  sync pack still checks clean (0 errors).
+
+### Proof on screen (viewed)
+
+`work/l10n/shots/wave6/` (left Japanese where present, then stress, then stress + layout):
+
+- `glossary_options.png`: glossary pages in two clean columns (entries cut at 6 tiles), the
+  OPTION MENU (text 800: stress overlaps "...한글▶[lïÿ..."; with the layout the second item
+  moves to column 12 and the lone third item gets the whole row), the deck build choice
+  (text 44) in its columns.
+- `walk_battle_1200.png` (cf2-menu-walk frames, cursor on items 1, 3, 4, 5): stress labels run
+  into the next item and over the cursor ("바▶[üs"); with the layout each label stops before
+  the next cursor (5 tiles each, cut).
+- `battle.png`: text 1205 (stress row 2 spills "b 가나[yë..."; with the layout clean).
+- `walk_place_6201.png`: the place menu (text 6201; the second column moves to x 9 so
+  "[oëäapjë dÿÿþfsg]" fits) and a story menu (text 5001; the question line, an item, is cut
+  at the row's end instead of running into row 1).
+
+Audit with the stress + layout pack (`cf2-l10n-shot --audit`, full scripts): story_duel
+27,498 cells, glossary_options 14,864, world_map 405; 0 writes outside the caller's area in
+each. Confirmed.
+
+### Cursor reaches every item (cf2-menu-walk)
+
+`tools/l10n/menu_walk_all.sh` (new tool `cf2-menu-walk`, tools/l10n/menuwalk/): the first time
+each menu or prompt comes up, the pad is taken over and the cursor is walked over every item
+the record's links reach and back; the game's cursor (0x416A) is compared with the record
+after every press. All nine scripts (tutorial reaches no menu), Japanese (readable code)
+and the stress+layout pack (`work/menu/walk2/`): Japanese 47 records walked, 137 of 137
+reachable items reached; pack 40 walked, 123 of 123 reached; 0 mismatches, the cursor back on
+its start every time (docs/notes-game.md, wave 6, verification). Menus reached with the pack: text 800,
+1200, 1201, 1204, 1205, 1206, 1207, 5001, 6201 and the built-in yes/no records 0x2061B2 /
+0x2061BE. A press the box has not taken yet (menu still setting up) leaves the cursor; the
+walker presses again (up to 3 times): seen once per menu at most. Confirmed.
+
+### Open issues (wave 6, menus)
+
+1. The window width (18) is taken as fixed when laying out at load time (every menu string
+   the probe saw is in an 18-tile window); the renderer still clips to the area at draw
+   time, so a narrower window could only cut more, never write outside.
+2. Inserts in menu labels (`{card:name}` in text 896/898) are laid out at their nominal width
+   (8 tiles + brackets), so a short name leaves spare room.
+3. The automatic layout never moves items to other rows (the menu area's height, 2 or 4
+   window rows, is only known at draw time); 2-column menus with very long labels are cut.
+4. The glossary / text 41 / 44 cursor columns are fixed in ROM code (0x250343's record
+   0x247FA8, the screens' cursors): not layout fields yet.

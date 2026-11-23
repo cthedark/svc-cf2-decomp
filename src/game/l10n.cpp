@@ -78,6 +78,130 @@ std::vector<uint32_t> rom_menu_labels(const std::vector<uint8_t> &rom, uint32_t 
 	return labels;
 }
 
+// --- column lists (layout::ColumnList) -------------------------------------------
+
+bool blank(char32_t c) { return c == U' ' || c == 0x3000; }
+
+int cell_tiles(const std::vector<Token> &cell, const font::Chain &fonts)
+{
+	const std::vector<std::vector<Piece>> lines = lines_of(cell);
+	return lines.empty() ? 0 : measure(lines[0], fonts);
+}
+
+// Cuts `cell` from the end until it takes at most `room` tiles.
+void cut(std::vector<Token> &cell, int room, const font::Chain &fonts)
+{
+	while (!cell.empty() && cell_tiles(cell, fonts) > room) {
+		Token &t = cell.back();
+		if (t.kind == Tok::Text && t.text.size() > 1)
+			t.text.pop_back();
+		else
+			cell.pop_back();
+	}
+	while (!cell.empty() && cell.back().kind == Tok::Text && !cell.back().text.empty() && blank(cell.back().text.back())) {
+		cell.back().text.pop_back();
+		if (cell.back().text.empty())
+			cell.pop_back();
+	}
+}
+
+// One row of a column list: its cells, split at the first {col:} or the first
+// run of U+3000 after the row's indent, blanks around the split dropped.
+std::vector<std::vector<Token>> cells_of(const std::vector<Token> &row_in, const layout::ColumnList &cl)
+{
+	// the row's indent: a row indented up to the second column's cursor cell has
+	// only a second-column entry (text 44, row 1)
+	std::vector<Token> row = row_in;
+	int indent = 0;  // in half tiles: U+3000 is a tile, U+0020 half of one
+	while (!row.empty() && row.front().kind == Tok::Text &&
+	       (row.front().text.empty() || blank(row.front().text.front()))) {
+		if (!row.front().text.empty()) {
+			indent += row.front().text.front() == 0x3000 ? 2 : 1;
+			row.front().text.erase(row.front().text.begin());
+		}
+		if (row.front().text.empty())
+			row.erase(row.begin());
+	}
+	std::vector<std::vector<Token>> cells(1);
+	bool split = false;
+	for (const Token &t : row) {
+		if (split) {
+			cells.back().push_back(t);
+			continue;
+		}
+		if (t.kind == Tok::Col) {
+			cells.emplace_back();
+			split = true;
+			continue;
+		}
+		if (t.kind == Tok::Text) {
+			const size_t at = t.text.find(char32_t(0x3000));
+			if (at != std::u32string::npos) {
+				Token left = t, right = t;
+				left.text = t.text.substr(0, at);
+				size_t b = at;
+				while (b < t.text.size() && blank(t.text[b]))
+					++b;
+				right.text = t.text.substr(b);
+				if (!left.text.empty())
+					cells.back().push_back(left);
+				cells.emplace_back();
+				if (!right.text.empty())
+					cells.back().push_back(right);
+				split = true;
+				continue;
+			}
+		}
+		cells.back().push_back(t);
+	}
+	if (cells.size() == 1 && indent >= 2 * (cl.col[1] - 1))
+		cells.insert(cells.begin(), std::vector<Token>());
+	for (auto &c : cells) {  // leading blanks
+		while (!c.empty() && c.front().kind == Tok::Text && !c.front().text.empty() && blank(c.front().text.front())) {
+			c.front().text.erase(c.front().text.begin());
+			if (c.front().text.empty())
+				c.erase(c.begin());
+		}
+	}
+	return cells;
+}
+
+// Rewrites a translation of a column list so that every cell starts at its
+// column and is cut before the next column's cursor cell (layout.h).
+std::vector<Token> columnize(const std::vector<Token> &toks, const layout::ColumnList &cl, const font::Chain &fonts)
+{
+	std::vector<Token> out;
+	std::vector<Token> row;
+	auto flush = [&]() {
+		std::vector<std::vector<Token>> cells = cells_of(row, cl);
+		for (size_t k = 0; k < cells.size() && k < 2; ++k) {
+			const int start = cl.col[k];
+			const int end = k == 0 ? cl.col[1] - 1 : cl.row_tiles;  // the next cursor cell, or the row's end
+			cut(cells[k], end - start, fonts);
+			if (cells[k].empty() && k == 0)
+				continue;  // a row with only a second entry
+			if (k > 0 || start > 0) {
+				Token c;
+				c.kind = Tok::Col;
+				c.value = uint16_t(start);
+				out.push_back(c);
+			}
+			out.insert(out.end(), cells[k].begin(), cells[k].end());
+		}
+		row.clear();
+	};
+	for (const Token &t : toks) {
+		if (t.kind == Tok::Br) {
+			flush();
+			out.push_back(t);
+		} else {
+			row.push_back(t);
+		}
+	}
+	flush();
+	return out;
+}
+
 // The bytes of the ROM string at `off`, without its 00 (at most `max`).
 std::string rom_bytes(const std::vector<uint8_t> &rom, uint32_t off, size_t max = 256)
 {
@@ -128,7 +252,16 @@ std::string find_font(const std::string &lang_path, const std::string &font, std
 } // namespace
 
 const Language *active() { return g_active; }
-void set_active(const Language *lang) { g_active = lang; }
+void set_active(const Language *lang)
+{
+	// A pack's layout becomes the active layout table with it (a table set
+	// some other way, CF2_LAYOUT, is left alone by a pack without one).
+	if (g_active && layout::active() == &g_active->layout())
+		layout::set_active(nullptr);
+	g_active = lang;
+	if (lang && lang->has_layout())
+		layout::set_active(&lang->layout());
+}
 const std::vector<CodeString> &code_strings() { return kCodeStrings; }
 const std::vector<RamFormat> &ram_formats() { return kRamFormats; }
 Audit &audit() { return g_audit; }
@@ -323,6 +456,16 @@ bool Language::build(const Json &doc, const font::Chain &fonts, const std::vecto
 	m_report = Report();
 	if (!read_numbers(doc, err))
 		return false;
+	read_layout(doc);
+	// name entry (names worker): a refused object keeps the ROM's grid
+	m_names = name_entry::Pack();
+	m_has_names = false;
+	if (const Json *ne = doc.get("name_entry")) {
+		std::string e;
+		m_has_names = m_names.parse(*ne, &e);
+		if (!m_has_names)
+			m_report.messages.push_back(e);
+	}
 	for (const auto &[key, value] : strings->object) {
 		if (value.type != Json::String) {
 			++m_report.failed;
@@ -338,7 +481,114 @@ bool Language::build(const Json &doc, const font::Chain &fonts, const std::vecto
 		else
 			++m_report.failed;
 	}
+	lay_out_menus();
 	return true;
+}
+
+// --- layout -------------------------------------------------------------------
+
+// The pack's "layout" object, all or nothing (layout::Table::load): a layout
+// that is refused leaves the ROM's and is reported; the strings still load.
+void Language::read_layout(const Json &doc)
+{
+	m_layout.reset();
+	m_menu_strings.clear();
+	m_menu_width.clear();
+	m_laid_out.clear();
+	const Json *obj = doc.get("layout");
+	if (!obj)
+		return;
+	std::string e;
+	if (!m_layout.load(*obj, &e)) {
+		m_layout.reset();
+		m_report.messages.push_back(e + " (the layout is not used)");
+	}
+}
+
+const std::vector<uint8_t> *Language::menu_widths(uint32_t first_item) const
+{
+	const auto it = m_menu_width.find(first_item & 0xFFFFFF);
+	return it == m_menu_width.end() ? nullptr : &it->second;
+}
+
+// Keeps what the layout needs of a translated menu string: its record as
+// written and each label's width in tiles.
+void Language::note_menu(int id, uint32_t at, const std::vector<Token> &toks, const Encoded &enc)
+{
+	MenuString ms;
+	ms.id = id;
+	ms.at = at;
+	ms.label = enc.item_label_offset;
+	std::vector<size_t> item_tok;
+	for (size_t i = 0; i < toks.size(); ++i) {
+		if (toks[i].kind == Tok::Menu) {
+			ms.record.count = toks[i].v[0];
+			ms.record.cursor = toks[i].v[1];
+			ms.record.c = toks[i].v[2];
+		} else if (toks[i].kind == Tok::Item) {
+			item_tok.push_back(i);
+			menu::Item it;
+			it.x = toks[i].v[0];
+			it.y = toks[i].v[1];
+			it.up = toks[i].v[2];
+			it.down = toks[i].v[3];
+			it.left = toks[i].v[4];
+			it.right = toks[i].v[5];
+			ms.record.items.push_back(it);
+		}
+	}
+	for (size_t k = 0; k < item_tok.size(); ++k) {
+		const size_t end = k + 1 < item_tok.size() ? item_tok[k + 1] : toks.size();
+		const std::vector<Token> sub(toks.begin() + long(item_tok[k]), toks.begin() + long(end));
+		const std::vector<std::vector<Piece>> lines = lines_of(sub);
+		ms.tiles.push_back(lines.empty() ? 0 : measure(lines[0], m_fonts));
+	}
+	if (ms.record.items.size() == ms.label.size() && !ms.label.empty())
+		m_menu_strings.push_back(std::move(ms));
+}
+
+// Lays out the translated menus the layout names ("menu.<id>") or all of them
+// ("menu.auto": 1), writes the new numbers into each record in the overlay
+// and keeps the label widths for the renderer. A menu whose layout fails keeps
+// the translation's numbers and is reported.
+void Language::lay_out_menus()
+{
+	const bool all = m_layout.get(layout::MENU_AUTO) != 0;
+	for (const MenuString &ms : m_menu_strings) {
+		const menu::Override *o = m_layout.menu(ms.id);
+		if (!o && !all)
+			continue;
+		menu::Menu m = ms.record;
+		std::string e;
+		bool ok = false;
+		if (o) {
+			ok = menu::apply(m, *o, ms.tiles, &e);
+		} else {
+			ok = menu::auto_layout(m, ms.tiles) && menu::check(m, &e);
+			if (!ok && e.empty())
+				e = "no item the cursor can reach";
+		}
+		if (!ok) {
+			m_report.messages.push_back("layout: menu." + std::to_string(ms.id) + ": " + e +
+			                            " (the translation's own numbers are used)");
+			continue;
+		}
+		std::vector<uint8_t> widths;
+		for (size_t i = 0; i < m.items.size(); ++i) {
+			const menu::Item &it = m.items[i];
+			uint8_t *rec = &m_overlay[ms.at - kOverlayBase + ms.label[i] - 6];
+			const int v[6] = { it.x, it.y, it.up, it.down, it.left, it.right };
+			for (int k = 0; k < 6; ++k)
+				rec[k] = uint8_t(v[k]);
+			widths.push_back(uint8_t(it.width));
+			if (ms.tiles[i] > it.width)
+				m_report.messages.push_back("layout: menu." + std::to_string(ms.id) + " item " + std::to_string(i) +
+				                            ": " + std::to_string(ms.tiles[i]) + " tiles, cut to " +
+				                            std::to_string(it.width));
+		}
+		m_menu_width[ms.at + ms.label[0] - 6] = std::move(widths);
+		m_laid_out.push_back(ms.id);
+	}
 }
 
 // Encodes one translation into the overlay and maps its ROM source to it.
@@ -408,6 +658,9 @@ bool Language::add(const std::string &key, const std::string &text, const std::v
 	std::string e;
 	if (!parse_tags(text, toks, &e))
 		return fail(e);
+	if (key.rfind("text.", 0) == 0)
+		if (const layout::ColumnList *cl = layout::column_list(int(n)))
+			toks = columnize(toks, *cl, m_fonts);  // a list with fixed columns (layout.h)
 	Encoded enc;
 	if (!encode(toks, m_fonts, m_chars, form, fixed, enc, &e))
 		return fail(e);
@@ -438,6 +691,8 @@ bool Language::add(const std::string &key, const std::string &text, const std::v
 		if (bytes.size() > kOpponentNameCopy)
 			m_by_bytes.emplace(bytes.substr(0, kOpponentNameCopy), at);
 	}
+	if (!enc.item_label_offset.empty() && key.rfind("text.", 0) == 0)
+		note_menu(int(n), at, toks, enc);  // for the layout (lay_out_menus)
 	// Code may point straight at a menu item's label (0x232E5F does), so map those too.
 	if (!enc.item_label_offset.empty()) {
 		const std::vector<uint32_t> labels = rom_menu_labels(rom, src);

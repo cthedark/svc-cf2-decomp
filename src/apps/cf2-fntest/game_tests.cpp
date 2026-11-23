@@ -7,6 +7,7 @@
 #include "game/dialogue.h"
 #include "game/display.h"
 #include "game/layout.h"
+#include "game/layout_cards.h"
 #include "game/regs.h"
 #include "game/screens.h"
 #include "game/task.h"
@@ -161,7 +162,7 @@ void test_layout()
 	CHECK(!t.any_changed() && t.check(nullptr));
 	std::string err;
 	CHECK(!t.set("prompt.yes_no.nope", 3, &err) && !err.empty());
-	CHECK(!t.set("card_list.name.tiles", 9, &err));  // more than the 8 tiles per row the cells have
+	CHECK(!t.set("card_list.name.tiles", 17, &err));  // more than the 16 tiles per row the cells can take
 	CHECK(t.set("card_list.name.tiles", 6, &err) && t.changed(LIST_NAME_TILES));
 	CHECK(t.set("prompt.yes_no.no_x", 4, nullptr) && !t.check(nullptr));  // no left of yes
 	t.reset();
@@ -198,6 +199,30 @@ void test_panel()
 	CHECK(!panel(b, 0, 0x9000, 1, 1, 0) && b.read8(kCount) == 3);
 }
 
+// The card screens' fields (layout_cards.h, cards worker wave 6): ROM values
+// from the records 0x21961F (hand list) and 0x24E67C-0x24E6B4 (card viewer).
+void test_card_layout()
+{
+	using namespace layout;
+	CHECK(get(HAND_NAME_X) == 3 && get(HAND_TOP) == 3 && get(HAND_NAME_TILES) == 8);
+	CHECK(get(VIEW_KIND_X) == 1 && get(VIEW_ABILITY_X) == 2 && get(VIEW_ABILITY_Y) == 13 &&
+	      get(VIEW_ABILITY_TILES) == 8);
+	CHECK(get(VIEW_TEXT_X) == 1 && get(VIEW_TEXT_Y) == 15 && get(VIEW_TEXT_COLS) == 18 && get(VIEW_TEXT_ROWS) == 3);
+	CHECK(fields().size() == size_t(CARD_FIELDS_END));
+	Table t;
+	CHECK(t.check(nullptr));
+	CHECK(t.set("card_view.text.rows", 4, nullptr) && !t.check(nullptr));  // 72 tiles: the area has 54
+	CHECK(t.set("card_view.text.cols", 13, nullptr) && t.check(nullptr));  // 52
+	t.reset();
+	CHECK(t.set("card_view.ability.tiles", 11, nullptr) && t.check(nullptr));
+	CHECK(!t.set("card_view.ability.tiles", 12, nullptr));  // tile 0xAC is the kind icon
+	CHECK(t.set("hand.name.x", 13, nullptr) && !t.check(nullptr));  // 13 + 8 > 20
+	t.reset();
+	// wide card names: 12 tiles fit between the kind icon and the count
+	CHECK(t.set("card_list.name.tiles", 12, nullptr) && t.set("card_list.count.x", 15, nullptr) && t.check(nullptr));
+	CHECK(t.set("card_list.count.x", 14, nullptr) && !t.check(nullptr));
+}
+
 } // namespace
 
 int main()
@@ -210,6 +235,7 @@ int main()
 	test_free_record();
 	test_layout();
 	test_panel();
+	test_card_layout();
 	std::printf("cf2-game-tests: %d checks, %d failed\n", g_run, g_failed);
 	return g_failed ? 1 : 0;
 }

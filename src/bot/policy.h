@@ -35,6 +35,10 @@ struct PolicyOptions {
 	// After a story duel lost: back to the main menu (saving on the way), free battles
 	// until this many are won (at most 3 x grind + 2 tried), then the story again.
 	int grind = 0;
+	// Free battle opponent: UP this many times in the opponent list before A (0 =
+	// the first opponent, Haruna; the list wraps to the opponents met last).
+	int free_up = 0;
+	int free_min = 0;  // with free_up: skip list positions (cursor values) below this
 	// After each deck build, view every owned card in the card album (both pages).
 	bool album = false;
 	// Debugging: append work RAM 0x4000-0x6FFF (0x3000 bytes) per frame from

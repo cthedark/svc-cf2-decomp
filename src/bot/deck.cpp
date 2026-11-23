@@ -40,6 +40,9 @@ int deck_value(int card, const CardTable &cards)
 		// Passive (●) abilities always work for us; others are not used by the bot.
 		if (c.ability_kind == 2)
 			v += 50;
+		// ■ abilities the duel code plays (choose_ability: effects 1-3 hit a character).
+		if (c.ability_kind == 1 && c.ability_effect >= 1 && c.ability_effect <= 3)
+			v += 300;
 		return std::max(v, 1);
 	}
 	for (const Known &k : kKnownCards)

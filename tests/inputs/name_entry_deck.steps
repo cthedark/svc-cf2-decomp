@@ -1,0 +1,68 @@
+# Run with --save PATH holding the save made by deck_save (with or without a
+# pack). Title -> CONTINUE -> DECK WORK -> CARD MENU -> DECK NAME -> deck 1
+# -> the deck name entry (mode 1, 10 characters): B on the empty name asks
+# "stop entering?" (answered no), then the voicing marks, typing past the limit,
+# delete, the page line both ways, OPTION (to END), END and yes. The comments below are the
+# intent; what each press did is in the frames (docs/notes-game.md, names).
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 100
+tap A g80             # CONTINUE
+wait 200
+mark main-menu
+tap down x2 g30       # DECK WORK
+tap A g60
+wait 120
+tap A g80             # CARD MENU
+wait 60
+tap right g30         # the menu: BUILD DECK, DECK IN USE / CARD ALBUM, DECK NAME
+tap down g30
+tap A g80             # DECK NAME
+wait 30
+tap A g80             # deck 1 (SNK deck)
+wait 60
+mark deck-name        # SNK, 10 cells, then "deck"
+tap B x4 g16          # delete SNK; B on the empty name: "stop entering?" (no is the default)
+wait 60
+mark cancelled
+tap A g80             # no
+wait 30
+tap A g80             # a
+wait 60
+mark deck-name-again  # SNK again, the cursor on row 0, column 0
+tap A g16             # a
+tap down x3 g12
+tap right x15 g12     # row 3, column 15: the voicing mark
+tap A g16             # a has no voiced form: nothing
+tap up x2 g12
+tap left x15 g12      # row 1, column 0: ka
+tap A g16
+tap down x2 g12
+tap right x15 g12
+tap A g16             # ka -> ga
+tap right g12
+tap A g16             # semi-voicing on ga's base ka: none, nothing
+tap left x16 g12
+tap up x3 g12         # row 0, column 0
+tap A x5 g16          # 10 characters: the cursor goes to END
+mark full
+tap up g16            # back to the grid
+tap A g16             # past the limit: replaces the last character
+tap B g16             # delete one
+mark pages
+tap down g16          # the page line
+tap left x2 g16       # "next page"
+tap A g24             # katakana
+tap A g24             # ABC
+tap A g24             # hiragana (wraps)
+tap right g16         # "previous page"
+tap A g24             # ABC
+tap A g24             # katakana
+tap up g16            # the grid
+tap A g16             # a katakana character (10th)
+wait 20
+mark deck-end
+tap O g40             # OPTION: the cursor to END
+tap A g60             # END
+tap A g60             # "is this OK?" yes
+wait 300

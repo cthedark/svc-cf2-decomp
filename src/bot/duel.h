@@ -23,9 +23,9 @@ namespace cf2bot {
 
 // What the bot wants to do next in its own main phase.
 struct OwnAction {
-	enum Kind { None, Place, Support, UseAction, Attack, EndTurn } kind = None;
-	int card = 0;               // Place / Support / UseAction
-	int slot = -1;              // Place / Support: own slot 0-2
+	enum Kind { None, Place, Support, UseAction, Attack, EndTurn, Ability } kind = None;
+	int card = 0;               // Place / Support / UseAction / Ability (the user)
+	int slot = -1;              // Place / Support / Ability: own slot 0-2
 	std::vector<int> attackers; // Attack: own slots, in order
 	bool united = false;        // Attack: the attackers attack together (2 or 3)
 	int target = -1;            // UseAction with a target: field index (0-2 own, 3-5 opponent's)
@@ -45,6 +45,15 @@ struct TurnMemory {
 bool action_card_useful(int card, const GameView &v, const CardTable &cards);
 
 OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnMemory &mem);
+
+// A ■ (activated) ability worth using now: the user's own slot and the target as a
+// field index (3-5 = the opponent's slots), or slot -1. Only abilities that hit one
+// opponent character are known (Sダイナマイト, もえろ!しんご, らいこうけん).
+struct AbilityUse {
+	int slot = -1;
+	int target = -1;
+};
+AbilityUse choose_ability(const GameView &v, const CardTable &cards, const TurnMemory &mem);
 
 // One battle: an attack of attack_bp (united: the members' sum) countered by a
 // character of block_bp, or not countered (block_bp < 0).

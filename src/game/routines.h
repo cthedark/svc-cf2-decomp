@@ -35,6 +35,7 @@ const Routine *find_routine(uint32_t addr);
 // The parts of the table, by source file (routines.cpp holds text and card).
 const std::vector<Routine> &dialogue_routines();  // routines_dialogue.cpp
 const std::vector<Routine> &screen_routines();    // routines_screens.cpp
+const std::vector<Routine> &name_routines();      // routines_names.cpp
 
 // Selects routines by a comma-separated list of "all", group names, routine
 // names or hex addresses (with or without 0x). Returns false with a message

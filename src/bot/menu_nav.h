@@ -16,6 +16,9 @@ struct MenuItem {
 	int nav[4] = { -1, -1, -1, -1 };  // up, down, left, right: item index or -1
 };
 std::vector<MenuItem> read_menu_items(const Memory &mem, uint32_t items, int max_items = 16);
+// The same for exactly `count` items (RAM 0x4168), including a prompt item placed
+// at x = 0 in the middle of the record (texts 5031, 5090), where read_menu_items stops.
+std::vector<MenuItem> read_menu_record(const Memory &mem, uint32_t items, int count);
 
 // The pad bit that moves the cursor from `from` one step closer to `to` along the
 // items' navigation links (breadth-first), or 0 if `to` cannot be reached.

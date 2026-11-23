@@ -179,6 +179,42 @@ TEST_SUITE(menu_nav)
 	CHECK_EQ(menu_step(items, 3, 3), uint8_t(0));
 	CHECK_EQ(ring_step(0, 2, 3, 0x08, 0x04), uint8_t(0x04));
 	CHECK_EQ(ring_step(0, 1, 3, 0x08, 0x04), uint8_t(0x08));
+
+	// Text 5031's layout: two choices, the prompt item (x = 0), then 用はない.
+	// read_menu_items stops at the prompt; read_menu_record reads all 4 items.
+	FakeMem p;
+	const uint8_t rec2[] = {
+		1, 1, 3, 3, 1, 1, 0x60, 0x0B,  10, 1, 1, 1, 0, 0, 0x60, 0x0B,
+		0, 0, 4, 4, 4, 4, 0x60, 0x0B,  1, 2, 0, 0, 1, 1, 0x60, 0x0B, 0,
+	};
+	for (uint32_t i = 0; i < sizeof rec2; ++i)
+		p.u8(0x2E8000 + i, rec2[i]);
+	CHECK_EQ(read_menu_items(p.view(), 0x2E8000).size(), size_t(2));
+	const auto all = read_menu_record(p.view(), 0x2E8000, 4);
+	CHECK_EQ(all.size(), size_t(4));
+	CHECK_EQ(all[3].x, 1);
+	CHECK_EQ(menu_step(all, 0, 3), uint8_t(0x01));  // up from ハルナと対戦 reaches 用はない
+	CHECK(read_menu_record(p.view(), 0x2E8000, 9).empty());  // past the record's end
+}
+
+TEST_SUITE(reaction)
+{
+	using namespace cf2bot;
+	// A 1000-BP attacker; our best counter has 800. ロボットパンチ (387, 300 damage)
+	// on the attacker lets the 800 beat it: play it.
+	CardTable cards;
+	GameView v = field({ slot(1, 800, SLOT_READY), E, E }, { slot(4, 1000, SLOT_ATTACKING), E, E }, 2000, 2000);
+	v.me.hand = { 387 };
+	v.me.sp = 20;
+	ReactionPlan rp = plan_reaction(v, cards, {});
+	CHECK_EQ(rp.card, 387);
+	CHECK_EQ(rp.target, 3);
+	// Our 1100 already beats it: keep the card.
+	v.me.slots[0].bp = 1100;
+	CHECK_EQ(plan_reaction(v, cards, {}).card, 0);
+	// 300 damage cannot bring 1000 below 600: keep it too.
+	v.me.slots[0].bp = 600;
+	CHECK_EQ(plan_reaction(v, cards, {}).card, 0);
 }
 
 TEST_SUITE(town_walker)
@@ -266,4 +302,32 @@ TEST_SUITE(deck_plan)
 	const CardCounts f = plan_deck(few, cards);
 	CHECK_EQ(f[1], 2);
 	CHECK_EQ(f[360], 1);
+}
+
+TEST_SUITE(ability)
+{
+	using namespace cf2bot;
+	// Card 74: 400 BP, ■ effect 1 (300 damage to itself and one character); card 5: 600
+	// BP, no ability. Records as in deck_plan (+0x22 effect, +0x23 kind, +0x28 BP / 100).
+	FakeMem m;
+	for (int n = 0; n < 425; ++n)
+		m.u32(0x280000 + 4 * uint32_t(n), 0x281000 + 0x40 * uint32_t(n));
+	m.u8(0x281000 + 0x40 * 74 + 0x22, 1);
+	m.u8(0x281000 + 0x40 * 74 + 0x23, 1);
+	m.u8(0x281000 + 0x40 * 74 + 0x28, 4);
+	m.u8(0x281000 + 0x40 * 5 + 0x28, 6);
+	CardTable cards;
+	cards.load(m.view());
+	// A 300-BP opponent character: the ability KOs it and ours keeps 100.
+	GameView v = field({ slot(5, 600, SLOT_READY), slot(74, 400, SLOT_READY), E },
+	                   { slot(9, 800, SLOT_READY), slot(8, 300, SLOT_READY), E }, 2000, 2000);
+	AbilityUse u = choose_ability(v, cards, TurnMemory{});
+	CHECK_EQ(u.slot, 1);
+	CHECK_EQ(u.target, 4);
+	// Nothing it can KO: not used. A just-played user cannot use it either.
+	v.opp.slots[1].bp = 500;
+	CHECK_EQ(choose_ability(v, cards, TurnMemory{}).slot, -1);
+	v.opp.slots[1].bp = 300;
+	v.me.slots[1].state = SLOT_NEW;
+	CHECK_EQ(choose_ability(v, cards, TurnMemory{}).slot, -1);
 }

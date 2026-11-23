@@ -1003,3 +1003,631 @@ known BIOS/flash entries); list.page 14 + 136 more entries, all matching.
 cf2-gamecheck `--game all --poison`: bot_rooftop 135,653 ticks and bot_grind
 569,054 ticks, the same game, busy VBlanks equal (5/5, 4/4), save flash the
 same. Confidence: confirmed.
+
+## 2026-11-22 (wave 6: cards worker)
+
+Goal: every card screen draws its card text through the text path with
+positions and tile counts from the layout table, so a pack's card names,
+ability names, card texts and profiles get the room the screen has. Build dirs
+`work/build-cards` (ROM-less) and `work/build-cards-recomp` (CF2_ROM). Both were
+configured on a snapshot (`work/cards/tree`: git HEAD plus only this worker's
+files and its edits to the shared files), because other workers' files were
+mid-edit in the shared tree (a link error in `text_render.cpp` -> `names::`).
+Logs and frames under `work/cards/`, screenshots under
+`work/l10n/shots/wave6/cards/`.
+
+### Which tiles the card screens leave free (method for the wider cells)
+
+- Method: `cf2-gfx-shot --dump-at` every 10 frames of `deck_save` frames
+  47,950-50,050 (deck building, the count mode, the tab row, the button bar,
+  the album, the card viewer), then `tools/game/tiles_used.py` (new: the union
+  of the tile numbers both scroll-plane maps and the shown sprites reference).
+- Deck building list (frames 48,290-48,870, 59 dumps): tiles 0x114-0x15F and
+  0x1C8-0x1DF are never referenced; the button bar (けってい/やめる/くずす,
+  frames 48,880-48,990) uses 0x114-0x133. So 0x134-0x15F and 0x1C8-0x1DF are
+  free on the list. Confidence: confirmed for this script (likely in general:
+  the other deck-make states the scripts reach use the same set).
+- Card album list (frames 49,350-49,830, 49 dumps): 0x114-0x13F and
+  0x1B0-0x1DF are never referenced. Confidence: confirmed for this script.
+- Card viewer (frames 49,270-49,340): the ability row uses 0xA0-0xA8 (plane 2)
+  and 0xAC (plane 1); 0xA9-0xAB are unused, 0xB0-0xBA belong to the support
+  panel. Confidence: confirmed for this script.
+- Design that follows: with more than 8 name tiles per row, the deck list's
+  count cells move to 0x134 (40 tiles) and the album's to 0x120 (16 tiles);
+  the names then take 0x160 + n * row, n at most 16 (0x160-0x1DF). With 8 or
+  fewer the ROM's tiles are used, so the ROM layout is byte-exact. The card
+  viewer's ability name gets at most 11 tiles (0xA1-0xAB).
+
+### Routines rewritten (all register-exact with the ROM's layout)
+
+| Routine | Address | What it does (from the disassembly) |
+|---|---|---|
+| list.count_cell | 0x2522C9 | (moved into `screens.cpp` as `count_cell(base)`) "in deck/owned" cell at `base` + 5 * row; the table entry keeps base 0x1A0 for the ROM's other callers (0x2532F7) |
+| list.album_count_cell | 0x252672 | new: album copies owned (0x550E + card & 0x7F, via 0x252661) at `base` + 2 * row |
+| list.count_step | 0x251F44 | new: one tick of the deck list's count mode (task step 0x2491AD): B (0x2008FB) redraws the row, A (0x200900) sets the count kept at +0x51, LEFT/RIGHT (0x2008C5, C = +-1) changes the copies in the deck (0x510E + card) when the deck has room (0x25250F: A = 0), the result is 0-3 and at most the copies owned; sound 0x4005, the deck total 0x252368 and record 0x249CE3. The cursor's row blinks: drawn (count 0x2522C9, name 0x2522AD, kind 0x252326) while +0x0F = 0, blank (0x25200A/0x25201C/0x25202E) while 1; +0x0E counts to 0x10 and flips +0x0F. The row's cells use the layout's tiles (that is why it had to be rewritten: it drew the ROM's 8-tile names over the moved counts, seen in `stresswide` frame 3,770 before the rewrite) |
+| list.sort | 0x25347A | returns unless +0x4B bit 7 is set; clears 0x66EC (200 bytes), keeps the mode (+0x4B & 0x0F, above 4 -> 0), calls the mode from the table 0x2537ED, then runs the ROM code from 0x2534AF (sort label and mode icon: 0x2048F8, 0x2033D2, 0x206B30, 0x200AFB, 0x2009DB) in its own frame |
+| list.by_number | 0x25353A | mode 0: positions 0..n-1 |
+| list.seen_then_unseen | 0x253558 | seen cards (0x550E + card bit 7) in number order, then the unseen |
+| list.by_bp | 0x25359E | mode 1: AC/RE tabs -> 0x253558; else seen cards by record +0x28 from 15 down to 1, then the unseen |
+| list.by_sp | 0x253619 | mode 2: +0x29 from 6 (SNK, Capcom) / 15 (AC) / 10 (RE) down to 0 |
+| list.by_kind | 0x253698 | mode 3: +0x23 from 3 down to 0 |
+| list.by_rarity | 0x25377E | mode 4: +0x20 from 4 down to 0 |
+| list.pages | 0x252233 | deck list: owned cards of the tab (0x64F6 + card != 0) -> +0x48 = pages - 1 (`div WA,E`), then 0x252273 clamps +0x47 |
+| list.album_pages | 0x252626 | album: the tab size -> +0x48, then 0x252273 |
+| list.tab_first | 0x253445 | +0x44 = the tab's first card (table 0x25345A: 1, 161, 321, 385) |
+| list.page_number | 0x2533FD | page + 1 in small digits in tiles 0x1E8.., record 0x253437 at (18, 2) |
+| cards.hand_list | 0x2195C9 | duel hand list: 5 names from index +0 - +2 of the list record XIX (+1 = count, +4 = card list), 8 tiles each at 0x60 + 8 * row (table 0x21962D), colours 0/3, record 0x21961F at (3, 3) plane 1 |
+| cards.view_ability | 0x24DE7D | card viewer page 1 (see the next section) |
+| cards.view_profile | 0x24DFEB | card viewer page 2: heading text 0x49 (0x4A for AC/RE) in 10 tiles at 0xA0 (record 0x24E6A6), the profile (text id at +0x26 of the record XIZ+0x70 points to) in the text area |
+
+- Card viewer page 1 (0x24DE7D-0x24DFBF): an AC/RE card (card >= 0x141)
+  blanks the kind tile 0xAC and draws text 0x46 (ACTION) or 0x47 (REACTION,
+  card >= 0x181) into 10 tiles at 0xA0 (record 0x24E698, (1, 13)); a
+  character card copies the u16 at the pointer 0x27F010 to 0x647A, draws the
+  kind icon (glyph table 0x253476 by record +0x23 & 3) into 0xAC (record
+  0x24E67C, (1, 13) plane 1), then the ability name (0x206686, 8 tiles at
+  0xA1) or text 0x48 (能力なし) when the kind is 0 (record 0x24E68A, (2, 13)).
+  The text (record +0x24, none when 0) is drawn by building a command record
+  at 0x64D6 (the first 8 bytes of 0x24E6B4: (1, 15), 18 columns, 54 tiles from
+  0x60; then 0x80000000 | text id; colours 0x0103) and running 0x200919 on it,
+  whose opcode 8 draws the text with `draw_text_id` (so the l10n layer lays it
+  out). Method: disassembly; confirmed by cf2-fntest (every register).
+- Readable code calls ROM routines that have no readable version through
+  `call_routine` (falls back to `Bus::call_rom`): 0x200919 for records with
+  text, the pad tests, 0x25250F, 0x252368, 0x252273, 0x207A09 (sound). With
+  the ROM's layout the ROM's own records are used; with a changed layout the
+  readable code puts the cells on the map itself (`screens::put_panel`, the
+  opcode-8 panel without text) or patches the copy at 0x64D6 (text records).
+- `list.sort`'s tail (0x2534AF-0x253539) is ROM code inside the routine with
+  no pushes of its own, so it is run with `Bus::call_rom` at the routine's own
+  stack depth: XSP is raised past the routine's return address, whose slot the
+  call's return address borrows and gets back. First tried as an ordinary call:
+  cf2-fntest then flagged 4 dead-stack bytes (0x6BD8-0x6BDB) the callee's
+  deeper frame wrote below the ROM's lowest SP. Confidence: confirmed.
+
+### Sort order and translation (decision)
+
+- No sort mode looks at a card's name: number order, BP, SP, ability kind and
+  rarity, each with the cards seen before the unseen and ties in number order
+  (above; checked against the ROM on 168 synthetic cases of `list.sort` and 24
+  per mode: every tab, six seen/owned patterns, modes 0-4, 0x8F and an unset
+  bit 7). So a pack that translates the names cannot change the order.
+  Decision: the order stays the ROM's; there is no pack option to sort by name
+  (nothing asks for it yet). Confidence: confirmed.
+- Found while reading: 0x253707 is a sixth sort routine that is not in the
+  mode table 0x2537ED and has no caller (byte scan for calls, calr and
+  pointers): it places each card at the position given by record byte +0x33,
+  and +0x33 is 0 for all 425 cards (`docs/formats.md`). A name order the
+  developers did not finish (guess). It is the natural hook if a pack ever
+  wants its own order: a per-card rank table from the pack in place of +0x33.
+- The BP sort would leave out a seen character card whose BP is 0 or above
+  15, and the SP sort one whose SP is above its start value; none exists:
+  every character's BP is 1-15 and the SP ranges are 0-5 (SNK), 0-6 (Capcom),
+  0-15 (AC), 0-10 (RE). Method: reading the 424 records; confidence:
+  confirmed.
+
+### Layout fields added
+
+Through a small registration API in `layout.*` (announced edit, below): the
+card fields are defined in `src/game/layout_cards.{h,cpp}` with ids from
+`layout::COUNT` up (`kMaxFields` = 128), `layout::fields()` lists them after
+the core fields, and `Table::check()` also runs `check_card_fields()`. A pack
+sets them like any other field.
+
+| Key | ROM | Range | Used by | ROM source |
+|---|---|---|---|---|
+| `card_list.name.tiles` (widened) | 8 | 1-16 | list.page, count_step: > 8 moves the count cells to 0x134 | 0x2522B4 |
+| `card_album.name.tiles` (widened) | 8 | 1-16 | list.album_page: > 8 moves the count cells to 0x120 | 0x2522B4 |
+| `hand.name.x` | 3 | 0-19 | cards.hand_list | record 0x21961F |
+| `hand.top` | 3 | 0-14 | cards.hand_list (5 rows) | record 0x21961F |
+| `hand.name.tiles` | 8 | 1-8 | cards.hand_list | table 0x21962D, H = 8 |
+| `card_view.kind.x` | 1 | 0-19 | view_ability (kind icon, plane 1) | record 0x24E67C |
+| `card_view.ability.x` | 2 | 0-19 (>= 1) | view_ability; the AC/RE label and the page-2 heading sit one column left | records 0x24E68A, 0x24E698, 0x24E6A6 |
+| `card_view.ability.y` | 13 | 0-18 | the same, and the kind icon's row | the same |
+| `card_view.ability.tiles` | 8 | 1-11 | ability name / 能力なし; the label and heading get 2 more (at most 12) | 0x24DF6B (H = 8), 0x24DEAB (HL = 0x0A0A) |
+| `card_view.text.x` / `.y` | 1 / 15 | 0-19 / 0-18 | ability text (page 1) and profile (page 2) | record 0x24E6B4 |
+| `card_view.text.cols` / `.rows` | 18 / 3 | cols x rows <= 54 | the same (tiles 0x60-0x95) | record 0x24E6B4 |
+
+Checks between fields (`check_card_fields`): every area on the 20 x 19 screen,
+the text area at most 54 tiles, the label column >= 0. The existing card list
+checks (no overlap of name and count on plane 2) cover the wider names.
+ROM-free unit test `test_card_layout` in `cf2-game-tests` (ROM values from the
+records, the checks, a 12-tile name that fits and one that overlaps).
+
+### Proof under the stress pseudo-locale (frames viewed)
+
+- The stress pack (`work/l10n/pseudo.json`) makes the menus' help boxes type
+  longer text, so A presses land on help pages instead of menu items and the
+  deck building screen is never entered (frames 1,258-2,698 of the first try
+  show the card menu). For the card screens a mixed pack keeps the sync
+  pseudo-locale's widths for every string but the card texts:
+  `tools/l10n/mix_pack.py work/l10n/pseudo-sync.json work/l10n/pseudo.json
+  work/l10n/stress-cards.json --keys card. --ids 2000-2999` (new tool: card
+  names and ability names, ability texts 2000+ and profiles 2500+ from the
+  stress pack; 1,494 strings).
+- New script `tests/inputs/cards_screens` (from deck_save's save: CONTINUE ->
+  deck building -> count mode -> tab row -> button bar -> album -> card viewer
+  both pages -> album page 2; 7,372 frames; long waits after every press).
+- Runs (`CF2_GAME=all`, `cf2-gfx-shot --pin --lang PACK`, `CF2_LAYOUT=FILE`):
+  `ja` (no pack), `stress` (stress-cards pack), `stresswide` (stress-cards and
+  `work/cards/layout_wide.json`: list kind x 1, name x 2, 13 name tiles, count
+  x 15; album number x 0, kind x 4, name x 5, 13 tiles, count x 18; ability 11
+  tiles), `jawide`; story_duel: `duel_ja`, `duel_stress`, `duel_stresshand`
+  (`hand.name.x` 2). Viewed:
+  - `stress/f_002698`: deck list names cut at 8 tiles ("[ÿöøtz bätpm"),
+    counts in place. `stresswide/f_002698`: the same names in 13 tiles,
+    complete with their closing bracket ("[ÿöøtz bätpm äam]"), counts at
+    column 15 correct (1/1, 2/2, 0/1 ...), kind icons at column 1.
+  - `stresswide/f_003062`: count mode, the cursor row blank in its blink
+    phase, the other rows intact; `f_003770` (after the count mode): every
+    row intact (before the count_step rewrite this frame showed names drawn
+    over counts).
+  - `stresswide/f_005124`, `f_006340`: album rows "S004■[üälnfhl] 1",
+    "S016●[ÿöøtz bätpm äam] 2" with 13-tile names and the count at column 18.
+  - `stresswide/f_005508`: viewer page 1, ability name "[eät btighu
+    øsïÿhük]" complete in 11 tiles, ability text wrapped over 3 rows of 18;
+    `f_005892`: page 2 heading and profile text (3 rows, cut after row 3).
+  - `duel_stress/f_005290`, `f_007210`: the hand list's 5 names in 8 tiles,
+    cut; the frames are the same screens as `duel_ja` (the pack keeps the
+    timing).
+  Confidence: confirmed (frames viewed).
+- Not changed by this work and still fixed (seen in the same frames): the
+  card data panel's name under the picture (7 tiles, 0x24256B: "[pdø ää
+  buxwrö"), the support label and names (0x24E0FD-0x24E28D: 11 and 8 tiles,
+  already at the screen's right edge), the hand list box (its frame is 8
+  tiles wide, so `hand.name.tiles` cannot usefully grow: `duel_stresshand`
+  shows names moved one column left over the icon column), the sort label
+  under the lists (0x2534AF, ROM).
+
+### A changed layout keeps the game (wide layout, game level)
+
+`cf2-gamecheck --game all --layout work/cards/layout_wide.json` (machine B
+draws with the wide layout): `cards_screens` 7,429 ticks and `deck_save`
+51,027 ticks compared, B never loses its place (the same tick count as the
+run with no layout), busy VBlanks equal (1/1, 9/9), the save flash the same.
+The differing ticks are the layout's own effect: in `deck_save` the first one
+is tick 36,475, the CARD GET viewer after the won duel drawing its ability name
+into tile 0xAA (K2GE 0xAAA0, `card_view.ability.tiles` 11), then the deck list
+and album from deck-make on. Confidence: confirmed for what is listed (the
+first reports); that every differing byte is display state was not listed
+(likely).
+
+## 2026-11-22 (wave 6: menus worker)
+
+Goal: a language pack's `"layout"` object is loaded by the game (and checked by check.py
+with the same rules), menu items get positions and widths that fit translated labels
+(per-menu overrides or an automatic layout), and the yes/no and choice labels follow the
+layout's columns. ROM layout exactly when no pack is loaded. Build dirs `work/build-menu`
+(ROM-free) and `work/build-menu-recomp`; logs under `work/menu/`. Evidence for the l10n side
+(rules, shots, walks): docs/notes-l10n.md, wave 6.
+
+### Where the menu code is (no new ROM routine to rewrite)
+
+- Every 0E menu record is drawn by the renderer's menu handler 0x2061E2 (inside
+  `text.draw_text` 0x205FE2, reached by `jrl Z,0x2061E2` at 0x20602B; readable since wave 2
+  as `text_render.cpp` `menu()`), and moved over by the dialogue box's cursor code: 0x205CAE
+  (move: the lowest pressed direction indexes the item's 4 link bytes), 0x205D1A / 0x205E94
+  (draw / erase the cursor tile at (x - 1, 2y)), readable since wave 4 as
+  `dialogue.cpp` `move_cursor` / `draw_cursor_at` / `erase_cursor`, run by the registered
+  step `dialogue.prompt_input` 0x205C72. Method: the linear disassembly's only readers of
+  0x4174 / 0x4178 are 0x205CBD-0x205EA3 and 0x206138-0x2062FB (the yes/no handler 0x206106,
+  menu 0x2061E2, choices 0x2062A4). Confirmed. The menus of the main menu (pictures, task
+  0x246AA7), the CARD MENU (text 41) and the deck build choice (text 44) are not 0E records:
+  their cursors are the screens' own (record +0x38). Confirmed (cf2-menu-walk never stops
+  there).
+- So this wave adds no ROM routine override: `src/game/menu.*` is the menu record as data and
+  the layout rules (pure functions, ROM-free tests), the loader writes a laid-out menu's
+  numbers into its record in the overlay, and the existing readable renderer and cursor code
+  read them. No `routines_menu.cpp` (nothing to register); `routines.{h,cpp}` untouched.
+
+### What changed in the readable code (all pack-only but the choice column)
+
+- `text_render.cpp` `choices()` (0x2062A4): the labels' column is `layout::get(CHOICE_X)`
+  (ROM 2, the old constant), labels get `width - x` tiles, each reports `x + tiles`.
+- `yes_no()` (0x206106): with a layout whose `prompt.yes_no*` differs from the ROM's, the
+  label's two words are drawn at the layout's columns (`yes_no_words`, ROM label split at
+  its 0x40 blanks, a pack label at its `{col:}`); otherwise as before.
+- `menu()` (0x2061E2): for a translated menu the layout laid out, each label is clipped to
+  `min(area - pos, width)`; ROM menus and menus no layout touched: unchanged.
+- `layout.*`: `menu.auto`, `menu.<id>` overrides, constraints as data, `schema_json()`,
+  column lists; `l10n.*` (layout part): `read_layout`, `note_menu`, `lay_out_menus`,
+  `columnize`, the pack's table becomes active with the pack.
+
+### Verification (wave 6, 2026-11-22, tree with the other workers' changes)
+
+| Check | Result |
+|---|---|
+| `ctest` work/build-menu, work/build-menu-recomp | 44/44, 44/44 at 18:08; work/build-menu 46/46 at 19:40 (two new tests of other workers) (new here: menu_schema, menu_constraints, menu_cases, menu_vectors, menu_loader, menu_columns, menu_prompt, layout_python) |
+| `cf2-verify` story_duel.txt, no overrides | LOCKSTEP OK, 47,400 frames |
+| `cf2-gamecheck --game all --poison`, no pack, no exclusion (`tools/game/verify_all.sh gamecheck`, work/menu/v3) | same game, 0 differing ticks, busy VBlanks equal: story_duel 47,353 ticks, deck_save 51,027, reload 3,259, tutorial 8,923, capcom_duel 47,513, free_battle_win 39,915, glossary_options 10,286, world_map 15,788, story_duel2 41,211 |
+| `cf2-fntest` all routines, the nine scripts (work/menu/v2) | 0 failures but the known `task.run_list` BIOS/flash entries (17 of 265,289) |
+| `cf2-menu-walk`, nine scripts, Japanese (readable code) | 47 menu/prompt records walked (13 distinct), 137 of 137 reachable items reached, 170 presses, 0 mismatches |
+| `cf2-menu-walk`, nine scripts, stress + `menu.auto` | 40 walked (11 distinct: text 800, 1200, 1201, 1204-1207, 5001, 6201, yes/no 0x2061B2 / 0x2061BE), 123 of 123 reached, 156 presses, 0 mismatches |
+
+Per-routine rows (the routines whose code changed or that run the menus; the nine scripts;
+captured entries and failures from cf2-fntest, game-level calls from cf2-gamecheck):
+
+| Routine | Address | Captured entries | Failed | Synthetic | ROM states/entry | Charged/entry | Game-level calls |
+|---|---|---|---|---|---|---|---|
+| text.draw_text (menus 0x2061E2, yes/no 0x206106, choices 0x2062A4) | 0x205FE2 | 4,435 | 0 | 2,184 (0 failed) | 2517.2 | 2423.7 | 1,079 |
+| text.draw_text_id | 0x205FDD | 825 | 0 | - | 5302.9 | 5227.5 | 627 |
+| dialogue.prompt_input (cursor 0x205CAE / 0x205D1A) | 0x205C72 | 41,163 | 0 | - | 691.9 | 824.5 | 52,553 |
+| dialogue.answer_delay | 0x205E1D | 703 | 0 | - | 21.9 | 25.6 | 288 |
+| dialogue.answered_yes | 0x2068A4 | 7 | 0 | - | 45.0 | 25.0 | 7 |
+| dialogue.answered_no | 0x2068BA | 850 | 0 | - | 22.4 | 25.0 | 850 |
+| dialogue.setup_window | 0x2055E9 | 919 | 0 | - | 498.8 | 535.7 | 987 |
+
+Bot scripts (same checks, work/menu/v4, v5, v2; 19:35, other workers' long runs sharing the
+machine): `cf2-gamecheck --game all --poison` same game, 0 differing ticks, busy VBlanks
+equal: bot_fresh_grind 163,053 ticks, bot_rooftop 135,653, bot_shop 100,053, bot_zett
+44,750, bot_place8 44,055, bot_vanguard 94,055. cf2-fntest all routines: bot_grind, bot_place8, bot_rooftop,
+bot_shop, bot_vanguard, bot_zett: 0 failures but the known `task.run_list` entries.
+Still running when this was written: gamecheck of bot_grind, bot_story, bot_trade (`work/menu/v4/gc_bot_grind.log`, `work/menu/v5/gc_*.log`), fntest of
+bot_story, bot_trade (`work/menu/v2/`).
+
+### Mutation check (wave 6, menus)
+
+`tools/game/mutate.py --muts tools/game/muts_menu.txt` (MUT_TREE=work/menu/mut/tree,
+MUT_BUILD=work/build-menu-mut). `mutate.py` now also builds and runs `cf2-menu-tests` as a
+unit test. 30 mutations of the menu model, the layout table, the loader's layout part, the
+column lists and the renderer's menu/prompt/choice code: 30 caught (27 by the ROM-free unit
+tests, 3 by cf2-fntest on reload: the choices' lower row, the menu abort column, menu row 2).
+Two were missed on the first run (the label clipped to its width; "yes" cut before the "no"
+cursor: the tests' labels were too short to need it); the tests were made to need them and
+both are caught now. One was dropped as equivalent after a fix (an unreachable item's width:
+both rules now take its room on the row).
+
+Finding (mutate.py, kept): a mutation run with routines `all` on a script where
+`task.run_list` has its known BIOS/flash failures makes cf2-fntest exit 3 every time, so the
+mutation counts as CAUGHT whatever it changed. The built-in entries "2 choices one row lower",
+"menu abort column", "menu row 2", "yes/no cursor" and the others with `reload, all` are
+affected; the menus list uses `text,dialogue,window` (re-run of three of them with those
+routines: caught by cf2-fntest, exit 3 from a text routine).
+
+### Edits to shared files (wave 6, menus)
+
+- `src/recomp/recomp.cmake`: `src/game/menu.cpp` in `cf2_game`; `cf2-menu-tests` and its
+  tests (`menu_*`, `layout_python`); `cf2-menu-walk` (with CF2_ROM).
+- `tools/game/mutate.py`: builds/runs `cf2-menu-tests` too; the built-in "choice width +2"
+  pattern follows the new `+ x`.
+- `src/game/text_render.cpp`, `src/game/l10n.*`, `src/game/layout.*`: only the menu /
+  prompt / layout parts (the names worker's typed-name hook and the cards worker's card
+  fields were kept as they were).
+- Not edited: `CMakeLists.txt`, `src/game/routines.{h,cpp}`, `src/game/dialogue.*`.
+
+### Open issues (wave 6, menus)
+
+1. The schema test fails whenever another worker adds or changes a layout field without
+   running `cf2-menu-tests --write-schema` (by design: the schema must follow the code).
+2. The cards worker's cross-field checks are code (`check_card_fields`), not
+   `layout::constraints()` data, so check.py checks only their ranges.
+3. Menu layout is done at load time for an 18-tile window and never changes rows (the
+   menu area's height is known only at draw time); long 2-column labels are cut.
+4. The glossary / CARD MENU / build choice cursors are ROM code with fixed columns (0x250343
+   with record 0x247FA8, the screens' cursors): their columns are not layout fields yet.
+
+### Edits to shared files (wave 6, cards worker)
+
+- `src/game/layout.h`, `layout.cpp` (owned by the menus worker this wave;
+  minimal): the registration API above (`kMaxFields`, `card_fields()`,
+  `check_card_fields()` declarations; `m_v[kMaxFields]`; `fields()` appends
+  `card_fields()`; `check()` ends with `check_card_fields()`), and
+  `kMaxNameTiles` 8 -> 16 for `card_list.name.tiles` / `card_album.name.tiles`.
+- `src/recomp/recomp.cmake`: one `target_sources(cf2_game ...)` line for
+  `card_screens.cpp`, `card_sort.cpp`, `layout_cards.cpp`.
+- `src/apps/cf2-fntest/game_tests.cpp`: the name-tile limit check 9 -> 17,
+  new `test_card_layout`.
+- `src/apps/cf2-fntest/main.cpp`: synthetic cases for the sort modes, sort,
+  page counts, tab first card and page number (every tab x 6 seen/owned
+  patterns x the modes).
+- `tools/game/mutate.py`: the "owned flag bit" mutation's file moved from
+  `routines_screens.cpp` to `screens.cpp` (the count cell moved there).
+- No edit to `routines.h`/`routines.cpp` (the new routines are in
+  `routines_screens.cpp`'s list), `hooks.txt` or `CMakeLists.txt`.
+- New: `src/game/card_screens.*`, `card_sort.*`, `layout_cards.*`,
+  `tests/inputs/cards_screens.steps/.txt`, `tools/game/tiles_used.py`,
+  `tools/game/mutations_cards.txt`, `tools/l10n/mix_pack.py`.
+
+### Open issues and next systems (cards)
+
+1. Fixed and not yet layout fields (seen in the stress frames): the card
+   data panel under the picture (0x24256B, about 360 instructions: name in 7
+   tiles at the panel's tile base, BP/SP glyphs, the AC/RE branches at
+   0x242768/0x242819; used by the viewer and the duel), the support panel
+   (0x24E0FD-0x24E28D: label text 0x23 in 11 tiles at (9, 7), three partner
+   names in 8 tiles at (12, 8), both already reaching the right edge), the duel
+   message rows that start with a card name (0x23A3F3/0x23A427: 7 tiles,
+   0x23B842: 8 tiles + text 0x3F1 in 10: the rows are full at 18 tiles; the
+   ROM already places what follows after the tiles the name used).
+2. The other card lists that share the cells with 8-tile names and the deck
+   list's map records 0x251F1A-0x251F43: the page at 0x2526F3 (called from
+   0x24A9E3-0x24ABC2; count cell 0x2529E7, page set-up 0x2529B1) and the
+   name-cell callers 0x252833, 0x252BDF, 0x252CBE, 0x252E00, 0x252F81,
+   0x2530AF, 0x2532C6 (shop, trade machine and deck view lists; not reached
+   by the nine scripts, the bot scripts may reach them). They keep the ROM's
+   layout (no field changes them), so a wide `card_list.*` layout widens the
+   deck list only.
+3. `card_list.top` is still fixed: the cursor sprite (the generic cursor task
+   0x250E7E, its rows from the list record) and the sort label / mode icon
+   under the list (ROM tail 0x2534AF of `list.sort`: 0x2048F8, 0x2033D2,
+   0x206B30) are drawn at fixed rows.
+4. The deck building button bar: text 51 is a plain 16-tile label
+   (けってい at 0, やめる at 6, くずす at 11) at (3, 1) in tiles 0xA8.. (record
+   0x249CF1); its cursor is the generic cursor task 0x250E7E set up from the
+   block 0x249CFF (0x250343), not from the text, so the cursor columns are not
+   yet a layout field. A pack can re-space text 51 with `{col:N}` only if it
+   keeps the items at 0, 6 and 11.
+5. Not readable yet: the page arrows 0x253323/0x25335A, tab switching (the
+   tab-row step 0x24910A), the hand list box (its frame is 8 tiles wide).
+6. (Closed in this wave.) The viewer's AC/RE and no-ability paths
+   (0x24DE84-0x24DEDB, 0x24DF4C, 0x24E00A) are reached by no script; new
+   synthetic cases run both pages for every card 1-424 (`cf2-fntest
+   --synthetic` on reload, `--routines cards,text.draw_text`): 424 + 424
+   cases, 0 failed. Confidence: confirmed.
+
+## 2026-11-22 (wave 6: names worker)
+
+The name entry screen (player name, deck names) as readable routines with the
+ROM's register results, the language pack's name entry screen, and typed names
+drawn with the pack's characters. Build dirs `work/build-names` (cf2-fntest,
+unit tests) and `work/build-names-recomp` (cf2-gamecheck, cf2-l10n-shot). Logs
+under `work/names/`. Screen structure, capacity and saves: docs/notes-gfx.md
+("Name entry: the screen", "capacity and saves"); for pack authors:
+docs/l10n.md ("Name entry").
+
+### Routines (`src/game/routines_names.cpp`, group `names`)
+
+Each leaves every register as the ROM routine does (only F is declared unused);
+the ROM calls inside go to the readable versions (draw_text, draw_text_id,
+string_address, fill_run) or to the ROM (the display command list 0x200919).
+Method: disassembly of 0x247765-0x2479F8 and 0x2508AB-0x250A9A
+(`work/names/d_2479.txt`, `d_2503.txt`, from `work/data-dasm/linear.txt`);
+confidence: confirmed by both checks below unless marked.
+
+| Routine | Address | What it does | With a pack |
+|---|---|---|---|
+| names.select | 0x2508AB (+ 0x25098F) | editor, every frame: A on the grid enters cell B = byte B + B/17 of the page string at the cursor (over the last character when full), remembers page and offset (+0x6C/+0x76), redraws (draw_text 0x6516, tile 0x88, 10 tiles), places it (0x2509D0), moves the cursor on up to the maximum; cells 0x45/0x46 on the kana pages replace the last character by its voiced / semi-voiced form (tables 0x247A08/0x247A18, 0x40 = none); otherwise (0x25098F) B deletes the last character, and on an empty name sets +0x37 = 2 when +0x58 bit 4 is set | `names::type` / `names::erase` (Editor, Hangul composition), the cell from the pack's page |
+| names.place | 0x2509D0 | the mode's underline (display list at 0x250A26 + offset) and C = name length tiles from tile 0x88 at map cell (2, 2) (fill_run); B = 0x0B minus the bytes read | C = the tiles the drawn name takes; the editor cursor (+0x50) = that, or the maximum when the bytes are full (the grid cursor then goes to END as in the ROM) |
+| names.page | 0x247931 | name entry task, every frame: A on page line item 0/1 turns the page (mod 3), draws the page string (tile 0x98, 68 tiles in rows of 17) and the page line (text 19 + page, tile 0xF0, 16 tiles) | the pack's pages (any number) and labels (`names::draw_grid`, `draw_labels`) |
+| names.length | 0x2477A1 | B = the mode's maximum (0x2477D1: 5, 10, 4, 5) less trailing 00 and 0x40 bytes; 0 = END refused | the same (pack spaces are 0x40) |
+| names.store_player | 0x2477D5 | copies B bytes of 0x6516 to 0x42C0, 00-padded to 5, 00 at 0x42C5 | also writes the tag at 0x42C6 |
+| names.default | 0x247765 | clears 0x6516 (11 bytes), copies speaker name 3001 + (+0x50 & 1) + RAM 0x5AF0 (at most 10 bytes) | that name's translation, if the pack stores it in 5 bytes; else empty |
+| names.find_cells | 0x250A46 | editor opening: each buffer character's page (grid string / 3 of the 7 at 0x247A28) and offset, for the voicing marks | unchanged (unused by the pack path) |
+
+Also with a pack: `names::draw_text_hook` (first line of `text::draw_text`)
+replaces the two draws the ROM makes when the screen opens (page 0 string
+0x247A56 through display list 0x247A48, text 19 at 0x2478B5) by the pack's grid
+and page line; the text renderer's decode hook (`Renderer::typed_name`, in
+`text()`, `name()`, `name_tiles()` and `draw_part()`) draws typed names with the
+pack's characters (`names::typed`: the entry buffer, the player's name when its
+tag matches, deck names, the deck label's name part).
+
+Not rewritten (bounded): the cursor movement. It is the generic grid / item
+cursor code (0x250636/0x250748 with helpers 0x2507F5, 0x251064-0x25110F), shared
+by other menus (descriptors 0x247996/0x2479A0 only give it the sizes); the pack
+grid uses it unchanged on the ROM's 4 x 17 cells (docs/l10n.md: at most 4 rows of
+17 cells per page). Also ROM: the screen's task steps 0x2477FA-0x24790D (creation,
+END/cancel handling: 0x2478D6 checks +0x37 == 2 and END with a non-zero length),
+the "stop entering?" / "is this OK?" prompts (dialogue routines), OPTION to END.
+
+Modes: 0 (player name, story 0x247697) and 1 (deck name, CARD MENU -> DECK NAME,
+0x24A452) are the only callers of 0x2477FA; modes 2 and 3 (4 and 5 bytes) are in
+the tables but unused (guess: no caller found by grep of `lda XIX,0x2477fa`).
+
+### New scripts
+
+`tests/inputs/name_entry_rom` (fresh cart: delete, type, voicing with and
+without a form, は→ば→ぱ, page line both ways, full, END) and
+`name_entry_deck` (the deck_save save: deck 1's name, B on an empty name, voicing,
+past 10, delete, page line, OPTION, END); the pack scripts `name_entry_latin`,
+`name_entry_hangul`, `name_entry_deck_latin` (with `lang/names-*.json`) and the
+shared tail `name_entry_story_tail.steps`. `tools/game/verify_all.sh` runs
+`name_entry_rom` on a fresh cart and `name_entry_deck` from the deck_save save
+when named; `tools/game/mutate.py` the same.
+
+### Verification (wave 6, names)
+
+Function level: `cf2-fntest --routines all` (every routine; `work/names/v3/fn_*`
+for the committed scripts and the bot scripts, `work/names/v4/fn_name_entry_*` for
+the new ones; final code: `work/build-names/mut/cf2-fntest`, built from a copy of
+the tree after the mutation run). Game level: `cf2-gamecheck --game all --poison`
+(`work/names/v4/gc_*`). Lockstep: `cf2-verify` story_duel 47,400 frames, no
+overrides: LOCKSTEP OK. Confidence: confirmed.
+
+| Routine | Address | Captured entries (name_entry_rom / name_entry_deck / story_duel) | Failed | ROM states/entry (rom, deck) | Charged/entry (rom, deck) | Game-level calls (rom / deck) |
+|---|---|---|---|---|---|---|
+| names.select | 0x2508AB | 1,285 / 2,171 / 109 | 0 | 72.8, 74.2 | 68.9, 70.8 | 1,285 / 2,171 |
+| names.place | 0x2509D0 | 13 / 18 / 3 | 0 | 568.0, 609.1 | 546.8, 619.9 | 1 / 1 |
+| names.page | 0x247931 | 1,286 / 2,172 / 110 | 0 | 65.8, 36.3 | 65.8, 36.3 | 1,286 / 2,172 |
+| names.length | 0x2477A1 | 1 / 1 / 1 | 0 | 110.0, 68.0 | 110.0, 68.0 | 1 / 1 |
+| names.store_player | 0x2477D5 | 1 / 0 / 1 | 0 | 105.0 | 110.0 | 1 / 0 |
+| names.default | 0x247765 | 1 / 0 / 1 | 0 | 284.0 | 289.0 | 1 / 0 |
+| names.find_cells | 0x250A46 | 1 / 1 / 1 | 0 | 13,264, 23,816 | 13,094, 23,637 | 1 / 1 |
+
+(Game-level calls of names.place are lower: the readable select/delete call it in
+C++.) Every other routine: 0 failures in every script but `task.run_list`, the
+known BIOS/flash entries of cf2-fntest's ROM calls (1-7 per script, the same
+counts as wave 5: story_duel 3, deck_save 5, capcom_duel 3, bot_rooftop 3,
+bot_grind 7, 1 in each new script). bot_trade's cf2-fntest run was still going
+when this was written.
+
+| Script | cf2-gamecheck --game all --poison | Ticks compared | Busy VBlanks A/B | Save flash |
+|---|---|---|---|---|
+| story_duel | same game | 47,353 | 7/7 | same |
+| reload | same game | 3,259 | 7/7 | same |
+| deck_save | same game | 51,027 | 9/9 | same |
+| capcom_duel | same game | 47,513 | 7/7 | same |
+| bot_rooftop | same game | 135,653 | 5/5 | same |
+| name_entry_rom | same game | 2,390 | 2/2 | same |
+| name_entry_deck | same game | 3,855 | 1/1 | same |
+
+Single-tick tearing (not counted): 1, 0, 3, 1, 1, 0, 0. These are the scripts that
+reach the name entry routines (coverage of the cf2-fntest runs: story_duel,
+deck_save, capcom_duel, bot_rooftop and the two new ones; no other committed or
+bot script enters them) plus the reload gate. ctest: 46/46 in
+work/build-names-recomp after adding `name_entry_pack`; in work/build-names three
+tests of other workers' files fail on binaries built mid-change (bot_reaction,
+bot_ability: "no suite"; menu_schema: stale schema file), not touched here.
+
+### Mutation check (names)
+
+`tools/game/names_mutations.txt` (19 mutations, run with
+`MUT_TREE=work/names/mut/tree MUT_BUILD=work/build-names/mut tools/game/mutate.py
+--muts tools/game/names_mutations.txt --only ...`): 18 caught by cf2-fntest
+(name_entry_deck, name_entry_rom), 1 missed: "cancel flag bit" (bit 4 -> bit 5 of
+the editor's +0x58), unshowable: the descriptors set +0x58 to 0x00 or 0xFF only.
+Register-only mutations caught: W left as the cell's column (select) and B left
+by the length count (place). A first attempt ran two copies of the tool at once
+by mistake (shared scratch tree: "does not build" and false misses); the numbers
+here are from one run plus a rerun of the two affected entries alone
+(`work/names/mut_run3.log`, `mut_rerun.log`). Confidence: confirmed.
+
+The pack path is checked by ROM-free unit tests (`cf2-gfx-tests`
+`name_entry_screen`, `name_entry_pack`: decomposition, editing a stored name,
+the grid limits, the tag, typing/erasing/replacing in the buffer, typed-name
+decoding of the buffer, player name (tag on/off/changed), deck name and deck
+label, the grid's tiles) and by viewed frames (`work/l10n/shots/wave6/names/`).
+
+### Pack screens and names shown (viewed)
+
+`work/l10n/shots/wave6/names/` (cf2-l10n-shot `--pin`):
+- `latin_entry.png`: default name "Riku" (the pack's text.3001), the ABC/abc
+  pages, "Ann", "is this OK?" (name_entry_latin frames 700-1250).
+- `hangul_entry.png`: "리쿠", jamo composing to 한, 한ㅂ, 한별 (name_entry_hangul
+  frames 700-1550).
+- `names_shown.png`: "Ann" in dialogue (frame 1600) and on the duel plate
+  (8000); "한별" in dialogue (2200) and on the duel plate (7000).
+- `save_screen_compat.png`: DATA SAVE screen (reload.txt frame 700) for the Latin
+  pack's save with / without the pack ("Ann" / "A" + kana), the Hangul pack's save
+  with / without ("한별" / kana), the ROM save with each pack ("リクトああ").
+- `deck_latin.png`, `deck_label_translated.png`: deck name "CF2" on the Latin
+  grid, the deck list "CF2 デッキ" and, with `ram.248FD5` = "{part} Deck",
+  "CF2 Deck" (`work/names/names-latin-label.json`).
+- `rom_entry.png`, `deck_rom.png`: the ROM screen in the two ROM scripts.
+- Out-of-area check: `cf2-l10n-shot --audit` over 10,000 frames of each pack
+  script: 0 cells outside their area.
+
+### Edits to shared files (names)
+
+- `src/game/text_render.cpp`: `#include "names.h"`, `typed_pieces()`, the
+  `typed_name()` member and its calls at the start of `text()` and `name()`, in
+  `name_tiles()` and `draw_part()`, and `names::draw_text_hook` at the top of
+  `draw_text()`.
+- `src/game/l10n.h/.cpp`: `#include "name_entry.h"`, `Language::names()`, the
+  `m_names`/`m_has_names` members and the `"name_entry"` read in `build()` (a bad
+  object is reported in `report().messages` and keeps the ROM grid).
+- `src/game/routines.h/.cpp`: `name_routines()` (one line each).
+- `src/recomp/recomp.cmake`: `names.cpp`, `routines_names.cpp` in `cf2_game`.
+- `tools/gfx/gfx.cmake`: test names `name_entry_screen`, `name_entry_pack`.
+- `tools/l10n/shot/main.cpp`: `--save-out PATH` (writes the save flash at the
+  end; for the save compatibility runs).
+- `tools/game/verify_all.sh`, `tools/game/mutate.py`: `name_entry_rom` runs on a
+  fresh cart, `name_entry_deck` gets the deck_save save.
+
+### Open issues (names)
+
+1. Cursor movement is the ROM's generic grid code: a pack page is limited to
+   the 4 x 17 grid; rows of other lengths or more rows need that code
+   rewritten (0x250636, 0x251064-0x25110F).
+2. Deck names have no tag byte: with a Hangul pack a kana deck name from a ROM
+   save may decode as syllables (Latin packs fall back to kana, as their codes
+   stop below most kana bytes).
+3. A pack grid cell draws one character in one tile: glyphs wider than 8 pixels
+   are cut.
+4. The grid cell that enters a space shows U+2423 only if the pack font has it
+   (cf2mono8 does not: `_` instead).
+5. docs/text-graphics.md ("Name entry", Status) and the first lines of
+   docs/l10n.md still say the screen is not replaced (not this worker's
+   sections).
+
+### Verification (wave 6, cards worker, 2026-11-22)
+
+Method: `BUILD=work/build-cards BUILD_RECOMP=work/build-cards-recomp
+tools/game/verify_all.sh fntest` (`OUT=work/cards/v1`: the nine scripts and
+bot_grind, bot_place8, bot_rooftop, bot_shop, bot_story, bot_trade,
+bot_vanguard), then `verify_all.sh gamecheck` on the nine scripts and the bot
+scripts (`OUT=work/cards/v2`; started separately so the long bot fntest runs
+did not hold it up), plus both checks on `cards_screens` (from deck_save's
+save). Table: `tools/game/fn_table.py work/cards/vt` (the v1 fntest logs and
+the v2 gamecheck logs together). Captured entries sum every fntest script;
+game-level calls sum the gamecheck logs that had finished when the table was
+made (the nine scripts, cards_screens, bot_place8). Confidence: confirmed.
+
+| Routine | Address | Captured entries | Failed | Synthetic | ROM states/entry | Charged/entry | Game-level calls |
+|---|---|---|---|---|---|---|---|
+| list.number_text | 0x2182B1 | 24,347 | 0 | 272 (0 failed) | 496.8 | 560.0 | 737 |
+| list.name_cell | 0x2522AD | 7,208 | 0 | 464 (0 failed) | 856.8 | 643.1 | 0 |
+| list.in_deck_count | 0x252315 | 5,526 | 0 | 464 (0 failed) | 32.0 | 40.0 | 0 |
+| list.count_cell | 0x2522C9 | 5,526 | 0 | 464 (0 failed) | 1946.0 | 1860.0 | 0 |
+| list.album_count_cell | 0x252672 | 1,612 | 0 | - | 994.0 | 880.0 | 0 |
+| list.kind_cell | 0x252326 | 7,208 | 0 | 464 (0 failed) | 295.6 | 82.1 | 0 |
+| list.row_item | 0x2533B3 | 5,242 | 0 | 464 (0 failed) | 46.0 | 60.0 | 0 |
+| list.rows_reset | 0x2533CA | 1,406 | 0 | 464 (0 failed) | 24.0 | 30.0 | 6 |
+| list.rows_add | 0x2533D4 | 10,351 | 0 | 464 (0 failed) | 25.0 | 30.0 | 18 |
+| list.page | 0x251E76 | 722 | 0 | - | 41656.6 | 42500.4 | 12 |
+| list.album_page | 0x25253F | 612 | 0 | - | 31486.5 | 30812.8 | 161 |
+| list.sort | 0x25347A | 1,339 | 0 | 168 (0 failed) | 1504.6 | 1742.6 | 0 |
+| list.by_number | 0x25353A | 467 | 0 | 24 (0 failed) | 1598.2 | 1482.1 | 0 |
+| list.seen_then_unseen | 0x253558 | 0 | 0 | 24 (0 failed) | - | - | 0 |
+| list.by_bp | 0x25359E | 0 | 0 | 24 (0 failed) | - | - | 0 |
+| list.by_sp | 0x253619 | 0 | 0 | 24 (0 failed) | - | - | 0 |
+| list.by_kind | 0x253698 | 0 | 0 | 24 (0 failed) | - | - | 0 |
+| list.by_rarity | 0x25377E | 0 | 0 | 24 (0 failed) | - | - | 0 |
+| list.pages | 0x252233 | 722 | 0 | 24 (0 failed) | 2174.1 | 2036.3 | 0 |
+| list.album_pages | 0x252626 | 612 | 0 | 24 (0 failed) | 99.0 | 90.0 | 0 |
+| list.tab_first | 0x253445 | 1,339 | 0 | 24 (0 failed) | 38.0 | 40.0 | 0 |
+| list.page_number | 0x2533FD | 1,339 | 0 | 24 (0 failed) | 1733.0 | 1840.0 | 0 |
+| list.count_step | 0x251F44 | 3,462 | 0 | - | 1144.6 | 1074.0 | 448 |
+| cards.hand_list | 0x2195C9 | 1,075 | 0 | - | 23243.6 | 23155.2 | 278 |
+| cards.view_ability | 0x24DE7D | 368 | 0 | 424 (0 failed) | 12569.5 | 12714.2 | 242 |
+| cards.view_profile | 0x24DFEB | 341 | 0 | 424 (0 failed) | 16601.1 | 16914.1 | 220 |
+
+- Game-level calls of 0 for routines the scripts reach: the readable pages
+  call them in C++ directly (`call_routine` finds the readable version), so
+  the override does not count them; their ROM callers are the pages.
+- No script changes the sort mode (by_number is the only mode captured; the
+  sort runs 1,339 times, 467 of them sorting, the rest returning because +0x4B
+  bit 7 is clear); modes 1-4 are checked by the synthetic cases only.
+- Every other routine of the table (text, dialogue, display, task): the
+  same as wave 5, 0 failures except `task.run_list` 50 of 2,196,621 entries
+  (1-13 per script), all the known BIOS/flash-state limit of cf2-fntest's ROM
+  calls.
+- The synthetic numbers for the viewer pages come from a separate run
+  (`--routines cards,text.draw_text --synthetic` on reload, after the cases
+  were added; `work/cards/fn6_reload.log`).
+- Game level (`--game all --poison`, no exclusion): the same game, save flash
+  the same, busy VBlanks equal in A and B: story_duel 47,353 ticks, deck_save
+  51,027, reload 3,259, tutorial 8,923, capcom_duel 47,513, free_battle_win
+  39,915, glossary_options 10,286, world_map 15,788, story_duel2 41,211,
+  cards_screens 7,429, bot_place8 44,055, bot_shop 100,053, bot_rooftop
+  135,653 (deck building by the bot: count mode changes included).
+  (bot_vanguard, bot_story and bot_grind were still running when this was
+  written: `work/cards/v2/gc_*.log`.)
+- `cf2-verify` (no overrides) story_duel 47,400 frames: LOCKSTEP OK.
+  `ctest`: 34/34 in work/build-cards and work/build-cards-recomp (snapshot);
+  the shared working tree with every worker's files as of 19:30 builds
+  (`work/build-cards/integ`) and passes 46/46.
+
+### Mutation check (wave 6, cards)
+
+`tools/game/mutate.py --muts tools/game/mutations_cards.txt` (30 new
+mutations) plus the 10 older list/number mutations, run on the snapshot
+(`MUT_TREE=work/cards/mut/tree MUT_BUILD=work/build-cards/mut`; log
+`work/cards/mut1.log`). Results when this was written (the run was slow: four
+workers' verifications shared the machine):
+
+| Mutation | Result |
+|---|---|
+| leading blank, number terminator | caught (unit tests) |
+| owned flag bit (path fixed), kind icon index | caught (reload) |
+| page: display order, 8 rows, kind map entry, count tiles cleared, name tile stride | caught (deck_save) |
+| page: XIY past the record | missed (equivalent, as in wave 5) |
+| cards: counts moved at 8 tiles, count cell stride, count cell slash, album count seen bit, album count tiles | caught (deck_save) |
+| cards: count mode blink period, count mode blank name | caught (deck_save) |
+| cards: count mode at most owned, count mode sound, count mode owned limit | missed on deck_save: no deck_save input changes a count in the count mode (its LEFT/RIGHT presses are in the list); the bot scripts do (count_step: 3,462 entries, 0 failed) but the mutations were not run on them |
+
+| cards: hand first shown, hand colours | caught (story_duel) |
+
+The remaining 18 (hand 5 rows, viewer, sort, pages, tabs, layout checks) had
+not finished; their results are in `work/cards/mut1.log` when the
+run ends.

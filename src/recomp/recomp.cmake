@@ -39,6 +39,12 @@ target_include_directories(cf2_game PUBLIC src)
 # game worker: dialogue box, display queue, card list screens
 target_sources(cf2_game PRIVATE src/game/dialogue.cpp src/game/display.cpp src/game/routines_dialogue.cpp
   src/game/routines_screens.cpp src/game/task.cpp src/game/screens.cpp src/game/layout.cpp)
+# menus worker (wave 6): menu records laid out by a language pack
+target_sources(cf2_game PRIVATE src/game/menu.cpp)
+# names worker (wave 6): name entry screen, typed names
+target_sources(cf2_game PRIVATE src/game/names.cpp src/game/routines_names.cpp)
+# cards worker (wave 6): card screens and their layout fields
+target_sources(cf2_game PRIVATE src/game/card_screens.cpp src/game/card_sort.cpp src/game/layout_cards.cpp)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(cf2_game PRIVATE -Wall -Wextra)
 endif()
@@ -50,6 +56,17 @@ target_link_libraries(cf2-fntest PRIVATE ngpc cf2_game)
 add_executable(cf2-game-tests src/apps/cf2-fntest/game_tests.cpp)
 target_link_libraries(cf2-game-tests PRIVATE cf2_game)
 add_test(NAME game COMMAND cf2-game-tests)
+# menus worker (wave 6): pack layout and menu layout, ROM-free; the Python side runs the same cases
+add_executable(cf2-menu-tests src/apps/cf2-menu-tests/main.cpp)
+target_link_libraries(cf2-menu-tests PRIVATE cf2_game)
+target_compile_definitions(cf2-menu-tests PRIVATE CF2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+foreach(_s schema constraints cases vectors loader columns prompt)
+  add_test(NAME menu_${_s} COMMAND cf2-menu-tests ${_s})
+endforeach()
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+  add_test(NAME layout_python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/l10n/test_layout.py)
+endif()
 
 add_library(cf2_rt STATIC src/recomp_rt/runtime.cpp src/recomp_rt/fiber.cpp src/recomp_rt/override.cpp)
 target_include_directories(cf2_rt PUBLIC src/recomp_rt)
@@ -125,6 +142,9 @@ if(CF2_ROM)
   # cf2-gamecheck: game-level check of src/game overrides (same screens and RAM per game tick)
   add_executable(cf2-gamecheck src/apps/cf2-gamecheck/main.cpp)
   target_link_libraries(cf2-gamecheck PRIVATE ngpc cf2_gen cf2_rt)
+  # cf2-menu-walk (menus worker, wave 6): walks the cursor over every menu a script reaches
+  add_executable(cf2-menu-walk tools/l10n/menuwalk/main.cpp)
+  target_link_libraries(cf2-menu-walk PRIVATE ngpc cf2_gen cf2_rt)
 
   find_package(SDL3 CONFIG QUIET)
   if(SDL3_FOUND)

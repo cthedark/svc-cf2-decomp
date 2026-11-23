@@ -1,0 +1,79 @@
+# Generated from cards_screens.steps by mkscript.py; edit the .steps file.
+0 -
+100 A
+104 -
+470 A
+474 -
+# main-menu: frame 994
+994 down
+998 -
+1028 down
+1032 -
+1092 A
+1096 -
+1516 A
+1520 -
+# card-menu: frame 1900
+1900 A
+1904 -
+2234 A
+2238 -
+# deck-make: frame 2598
+2598 down
+2602 -
+2618 down
+2622 -
+2638 down
+2642 -
+# deck-list: frame 2698
+2698 A
+2702 -
+# deck-detail: frame 3062
+3062 B
+3066 -
+3426 B
+3430 -
+# tab-row: frame 3770
+3770 right
+3774 -
+# cap-tab: frame 3844
+3844 left
+3848 -
+3878 B
+3882 -
+# button-bar: frame 4222
+4222 A
+4226 -
+4586 down
+4590 -
+4620 A
+4624 -
+# album: frame 5004
+5004 down
+5008 -
+5024 down
+5028 -
+5044 down
+5048 -
+5064 down
+5068 -
+# album-list: frame 5124
+5124 A
+5128 -
+# viewer-ability: frame 5508
+5508 A
+5512 -
+# viewer-profile: frame 5892
+5892 A
+5896 -
+6256 right
+6260 -
+# album-page2: frame 6340
+6340 B
+6344 -
+6674 B
+6678 -
+7008 B
+7012 -
+# end: frame 7372
+# end: frame 7372

@@ -27,8 +27,9 @@ public:
 		std::string s;
 		if (m_brief) {
 			char b[160];
-			std::snprintf(b, sizeof b, "txt %d menu %s%d cur %d |", v.text_id, v.menu_up ? "+" : "-", v.menu_id,
-			              v.menu_cursor);
+			// 0x4FE6: the scene number (scene start table 0x204B5D, exit table 0x204A65).
+			std::snprintf(b, sizeof b, "scene %d txt %d menu %s%d cur %d |", mem.u8(0x4FE6), v.text_id,
+			              v.menu_up ? "+" : "-", v.menu_id, v.menu_cursor);
 			s = b;
 			// Every task after the root: record:continuation, and its +0x38 byte (the
 			// cursor of menus outside the story).
@@ -115,6 +116,8 @@ std::unique_ptr<Bot> make_bot(const std::string &spec, std::FILE *log, std::stri
 			else if (k == "saveat") po.save_at = std::stoull(v);
 			else if (k == "hints") po.hints = std::stoi(v) != 0;
 			else if (k == "grind") po.grind = std::stoi(v);
+			else if (k == "freeup") po.free_up = std::stoi(v);
+			else if (k == "freemin") po.free_min = std::stoi(v);
 			else if (k == "album") po.album = std::stoi(v) != 0;
 			else if (k == "dumpfrom") po.dump_from = std::stoull(v);
 			else if (k == "dumpto") po.dump_to = std::stoull(v);

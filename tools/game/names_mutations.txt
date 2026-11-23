@@ -1,0 +1,22 @@
+# Mutations of the name entry routines (src/game/routines_names.cpp) for
+# tools/game/mutate.py --muts tools/game/names_mutations.txt (names worker, wave 6).
+# path|old|new|name|script|routines
+src/game/routines_names.cpp|uint8_t b = uint8_t(cell + cell / kRowCells);|uint8_t b = uint8_t(cell + cell / kRowCells + 1);|names: cell offset|name_entry_deck|names,text,display
+src/game/routines_names.cpp|r.xiy = b == kVoicedCell ? kVoiced : kSemiVoiced;|r.xiy = b == kVoicedCell ? kSemiVoiced : kVoiced;|names: voicing tables|name_entry_rom|names,text,display
+src/game/routines_names.cpp|if (b == kNoForm)|if (b == 0x41)|names: no voiced form|name_entry_deck|names,text,display
+src/game/routines_names.cpp|at = uint8_t(max - 1);|at = uint8_t(max - 2);|names: full, last character|name_entry_deck|names,text,display
+src/game/routines_names.cpp|if (len != byte0(r.xwa))|if (len != 0xFF)|names: cursor stops at the limit|name_entry_deck|names,text,display
+src/game/routines_names.cpp|bus.write8(kBuffer + byte0(r.xwa), 0);|bus.write8(kBuffer + byte0(r.xwa), 0x40);|names: delete clears the byte|name_entry_deck|names,text,display
+src/game/routines_names.cpp|bus.write8(r.xiy + 0x37, 2);|bus.write8(r.xiy + 0x37, 1);|names: B on an empty name|name_entry_deck|names,text,display
+src/game/routines_names.cpp|if (!(bus.read8(r.xiz + 0x58) & 0x10))|if (!(bus.read8(r.xiz + 0x58) & 0x20))|names: cancel flag bit|name_entry_deck|names,text,display
+src/game/routines_names.cpp|page = item == 0 ? (page + 1 >= pages ? 0 : page + 1)|page = item == 0 ? (page + 2 >= pages ? 0 : page + 1)|names: next page|name_entry_deck|names,text,display
+src/game/routines_names.cpp|set_lo16(r.xhl, 0x4411);|set_lo16(r.xhl, 0x4412);|names: grid rows of 17|name_entry_deck|names,text,display
+src/game/routines_names.cpp|set_lo16(r.xwa, uint16_t(bus.read8(r.xiz + 0x54) + 0x13));|set_lo16(r.xwa, uint16_t(bus.read8(r.xiz + 0x54) + 0x14));|names: page line text|name_entry_deck|names,text,display
+src/game/routines_names.cpp|set_lo16(r.xwa, 0x0202);|set_lo16(r.xwa, 0x0203);|names: name cell (2, 2)|name_entry_deck|names,text,display
+src/game/routines_names.cpp|set_lo16(r.xwa, uint16_t(lo16(r.xwa) * 2));|set_lo16(r.xwa, uint16_t(lo16(r.xwa) * 4));|names: underline list by mode|name_entry_deck|names,text,display
+src/game/routines_names.cpp|r.xix = kLimits;|r.xix = kLimits + 1;|names: length limit table|name_entry_deck|names,text,display
+src/game/routines_names.cpp|uint8_t c = 5;|uint8_t c = 4;|names: player name 5 bytes|name_entry_rom|names,text,display
+src/game/routines_names.cpp|& 1) + bus.read8(0x5AF0))));|& 1) + 1 + bus.read8(0x5AF0))));|names: default name id|name_entry_rom|names,text,display
+src/game/routines_names.cpp|e = uint8_t(w / 3);|e = uint8_t(w / 2);|names: page of a grid string|name_entry_deck|names,text,display
+src/game/routines_names.cpp|set_byte1(r.xwa, uint8_t(cell % kRowCells));|set_byte1(r.xwa, uint8_t(cell / kRowCells));|names: W = column (register)|name_entry_rom|names,text,display
+src/game/routines_names.cpp|set_byte1(r.xbc, b);|set_byte1(r.xbc, 0);|names: B left by the count (register)|name_entry_deck|names,text,display

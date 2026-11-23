@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+// The card screens' layout fields (layout_cards.h). ROM values: the duel hand
+// list's command record 0x21961F and row table 0x21962D; the card viewer's
+// records 0x24E67C (kind icon), 0x24E68A (ability name), 0x24E698 (AC/RE
+// label) and 0x24E6B4 (ability text). Evidence: docs/notes-game.md (wave 6).
+#include "layout_cards.h"
+
+namespace cf2::game::layout {
+
+namespace {
+
+constexpr int kScreenCols = 20, kScreenRows = 19;
+constexpr int kHandRows = 5;
+// The ability name goes into tiles 0xA1.. and the AC/RE label into 0xA0..;
+// tile 0xAC is the kind icon: 11 name tiles at most (the screen leaves
+// 0xA9-0xAB unused: frames of deck_save's album viewer, wave 6).
+constexpr int kMaxAbilityTiles = 11;
+// The ability text area draws into the 54 tiles 0x60-0x95.
+constexpr int kTextTiles = 54;
+
+} // namespace
+
+const std::vector<Field> &card_fields()
+{
+	static const std::vector<Field> f = {
+		{ Id(HAND_NAME_X), "hand.name.x", 3, 0, kScreenCols - 1, "duel hand list: column of the card names" },
+		{ Id(HAND_TOP), "hand.top", 3, 0, kScreenRows - kHandRows, "duel hand list: map row of the first of 5 names" },
+		{ Id(HAND_NAME_TILES), "hand.name.tiles", 8, 1, 8, "duel hand list: tiles per card name" },
+		{ Id(VIEW_KIND_X), "card_view.kind.x", 1, 0, kScreenCols - 1, "card viewer: column of the ability kind icon" },
+		{ Id(VIEW_ABILITY_X), "card_view.ability.x", 2, 0, kScreenCols - 1, "card viewer: column of the ability name (AC/RE label one left)" },
+		{ Id(VIEW_ABILITY_Y), "card_view.ability.y", 13, 0, kScreenRows - 1, "card viewer: row of the ability name and kind icon" },
+		{ Id(VIEW_ABILITY_TILES), "card_view.ability.tiles", 8, 1, kMaxAbilityTiles, "card viewer: tiles for the ability name (AC/RE label: 2 more)" },
+		{ Id(VIEW_TEXT_X), "card_view.text.x", 1, 0, kScreenCols - 1, "card viewer: ability text area, first column" },
+		{ Id(VIEW_TEXT_Y), "card_view.text.y", 15, 0, kScreenRows - 1, "card viewer: ability text area, first row" },
+		{ Id(VIEW_TEXT_COLS), "card_view.text.cols", 18, 1, kScreenCols, "card viewer: ability text area, tiles per row" },
+		{ Id(VIEW_TEXT_ROWS), "card_view.text.rows", 3, 1, kScreenRows, "card viewer: ability text area, rows (cols x rows at most 54)" },
+	};
+	return f;
+}
+
+bool check_card_fields(const Table &t, std::string *err)
+{
+	auto fail = [&](const std::string &m) {
+		if (err)
+			*err = "layout: " + m;
+		return false;
+	};
+	auto v = [&](CardId id) { return t.get(Id(id)); };
+	if (v(HAND_NAME_X) + v(HAND_NAME_TILES) > kScreenCols)
+		return fail("hand.name.x + hand.name.tiles runs off the screen (20 columns)");
+	if (v(VIEW_ABILITY_X) + v(VIEW_ABILITY_TILES) > kScreenCols)
+		return fail("card_view.ability.x + card_view.ability.tiles runs off the screen (20 columns)");
+	if (v(VIEW_ABILITY_X) < 1)
+		return fail("card_view.ability.x must be at least 1 (the AC/RE label starts one column left)");
+	if (v(VIEW_TEXT_COLS) * v(VIEW_TEXT_ROWS) > kTextTiles)
+		return fail("card_view.text.cols x card_view.text.rows is more than the 54 tiles the area has");
+	if (v(VIEW_TEXT_X) + v(VIEW_TEXT_COLS) > kScreenCols)
+		return fail("card_view.text.x + card_view.text.cols runs off the screen (20 columns)");
+	if (v(VIEW_TEXT_Y) + v(VIEW_TEXT_ROWS) > kScreenRows)
+		return fail("card_view.text.y + card_view.text.rows runs off the screen (19 rows)");
+	return true;
+}
+
+} // namespace cf2::game::layout

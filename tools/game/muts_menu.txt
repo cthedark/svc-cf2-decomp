@@ -1,0 +1,34 @@
+# Mutations of the menus worker's code (wave 6): tools/game/mutate.py --muts tools/game/muts_menu.txt --only ...
+# path|old|new|name|script|routines   (pack-only code: cf2-menu-tests must catch them; fntest runs without a pack)
+# Routines are text,dialogue,window, not all: with all, task.run_list's known BIOS/flash entries make
+# cf2-fntest exit 3 on every run, so every mutation would look CAUGHT (seen on this run, 2026-11-22).
+src/game/menu.cpp|end = std::min(end, o.x - 1);|end = std::min(end, o.x);|menu: room stops at the cursor cell|reload|text,dialogue,window
+src/game/menu.cpp|if (live[i] && label(i) > room(m, int(i), cols))|if (live[i] && label(i) >= room(m, int(i), cols))|menu: labels that fit keep the record|reload|text,dialogue,window
+src/game/menu.cpp|const int spare = cols - need, each = spare / k;|const int spare = cols - need, each = 0;|menu: spare shared out|reload|text,dialogue,window
+src/game/menu.cpp|(j == k - 1 ? spare - each * k : 0)|(j == 0 ? spare - each * k : 0)|menu: remainder to the last column|reload|text,dialogue,window
+src/game/menu.cpp|const auto it = std::max_element(w.begin(), w.end());|const auto it = std::max_element(w.rbegin(), w.rend());|menu: cut the leftmost widest|reload|text,dialogue,window
+src/game/menu.cpp|m.items[i].x = start[size_t(column(m.items[i]))] + 1;|m.items[i].x = start[size_t(column(m.items[i]))] + 2;|menu: x after the cursor cell|reload|text,dialogue,window
+src/game/menu.cpp|it.left = row[(c + row.size() - 1) % row.size()];|it.left = row[c > 0 ? c - 1 : c];|links: left wraps|reload|text,dialogue,window
+src/game/menu.cpp|it.up = nearest(above, it.x);|it.up = nearest(below, it.x);|links: up is the row above|reload|text,dialogue,window
+src/game/menu.cpp|const int a0 = a.x - (live[size_t(i)] ? 1 : 0), a1 = a.x + a.width;|const int a0 = a.x, a1 = a.x + a.width;|check: the cursor cell is part of the item|reload|text,dialogue,window
+src/game/menu.cpp|to >= n))|to > n))|check: link range|reload|text,dialogue,window
+src/game/menu.cpp|if (it.x + it.width > cols)|if (it.x + it.width > cols + 1)|check: row end|reload|text,dialogue,window
+src/game/menu.cpp|				todo.push_back(to);|				(void)todo;|reachable: follows links|reload|text,dialogue,window
+src/game/layout.cpp|{ "y", &io.y, 0, menu::kRows - 1 }|{ "y", &io.y, 0, menu::kRows }|layout: item y range|reload|text,dialogue,window
+src/game/layout.cpp|if (x0(spans[i]) < x1(spans[j]) && x0(spans[j]) < x1(spans[i]))|if (x0(spans[i]) < x1(spans[j]) && x0(spans[j]) <= x1(spans[i]))|layout: disjoint edge|reload|text,dialogue,window
+src/game/layout.cpp|return x0(spans[0]) < x0(spans[1]);|return x0(spans[0]) <= x0(spans[1]);|layout: less|reload|text,dialogue,window
+src/game/layout.cpp|t.m_menus[id] = o;|(void)o;|layout: menu override kept|reload|text,dialogue,window
+src/game/l10n.cpp|uint8_t *rec = &m_overlay[ms.at - kOverlayBase + ms.label[i] - 6];|uint8_t *rec = &m_overlay[ms.at - kOverlayBase + ms.label[i] - 5];|loader: record bytes in the overlay|reload|text,dialogue,window
+src/game/l10n.cpp|m_menu_width[ms.at + ms.label[0] - 6] = std::move(widths);|m_menu_width[ms.at + ms.label[0] - 5] = std::move(widths);|loader: widths by first item|reload|text,dialogue,window
+src/game/l10n.cpp|const int end = k == 0 ? cl.col[1] - 1 : cl.row_tiles;|const int end = k == 0 ? cl.col[1] : cl.row_tiles;|columns: cut before the cursor cell|reload|text,dialogue,window
+src/game/l10n.cpp|c.value = uint16_t(start);|c.value = uint16_t(start + 1);|columns: cell column|reload|text,dialogue,window
+src/game/l10n.cpp|		layout::set_active(&lang->layout());|		(void)lang;|loader: pack layout becomes active|reload|text,dialogue,window
+src/game/text_render.cpp|limit = std::min(limit, (*widths)[i]);|(void)widths;|menu: label clipped to its width|reload|text,dialogue,window
+src/game/text_render.cpp|const int ends[2] = { no_x - 1, row_end };|const int ends[2] = { no_x + 1, row_end };|yes/no: yes cut before the no cursor|reload|text,dialogue,window
+src/game/text_render.cpp|const int starts[2] = { yes_x, no_x };|const int starts[2] = { yes_x, yes_x };|yes/no: no at its column|reload|text,dialogue,window
+src/game/text_render.cpp|const uint8_t x = uint8_t(layout::get(layout::CHOICE_X));|const uint8_t x = uint8_t(2);|choices: the layout's column|reload|text,dialogue,window
+src/game/text_render.cpp|m_a.count = uint8_t(m_a.count + x);|m_a.count = uint8_t(m_a.count + 2);|choices: width reported|reload|text,dialogue,window
+src/game/text_render.cpp|m_a.count = uint8_t(m_a.count + x);|m_a.count = uint8_t(m_a.count + x + 1);|choice width [text]|reload|text,dialogue,window
+src/game/text_render.cpp|first_row = m_win.width;|first_row = 0;|2 choices one row lower [text]|reload|text,dialogue,window
+src/game/text_render.cpp|m_a.column = uint8_t(area - pos);|m_a.column = 0;|menu abort column [text]|reload|text,dialogue,window
+src/game/text_render.cpp|row_start = y == 1 ? m_win.width : uint8_t(m_win.width * 2);|row_start = y == 1 ? m_win.width : uint8_t(m_win.width * 3);|menu row 2 [text]|reload|text,dialogue,window

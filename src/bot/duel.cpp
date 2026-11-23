@@ -27,6 +27,14 @@ enum : int {
 	RE_VACANCE = 399,       // one character +300 BP (target)
 };
 
+// ■ ability effects (card record +0x22 with kind 1; texts 2000 + card): the ones
+// choose_ability plays. All target one opponent character.
+enum : int {
+	kEffDamage300Both = 1,  // もえろ!しんご (card 74): 300 damage to this and a character
+	kEffDamage500Both = 2,  // らいこうけん (card 62): 500 damage to this and a character
+	kEffKoBoth = 3,         // Sダイナマイト (card 233): KO this and a character
+};
+
 // SP a united attack needs (help text 3109): 5 for two, 10 for three.
 constexpr int kUnitedSp2 = 5;
 // Scoring: a KO is worth this much on top of the BP lost; the opponent's possible
@@ -97,6 +105,52 @@ bool action_card_useful(int card, const GameView &v, const CardTable &cards)
 	default:
 		return false;
 	}
+}
+
+AbilityUse choose_ability(const GameView &v, const CardTable &cards, const TurnMemory &mem)
+{
+	AbilityUse best;
+	int best_gain = 0;
+	for (int i = 0; i < 3; ++i) {
+		const Slot &s = v.me.slots[size_t(i)];
+		if (!can_attack(s) || mem.failed_cards.count(s.card))
+			continue;
+		const CardInfo &c = cards[s.card];
+		if (c.kind != CardKind::Character || c.ability_kind != 1)
+			continue;
+		for (int j = 0; j < 3; ++j) {
+			const Slot &o = v.opp.slots[size_t(j)];
+			if (o.empty())
+				continue;
+			int gain = 0;
+			switch (c.ability_effect) {
+			case kEffKoBoth:
+				// Sダイナマイト: this character and the target are KO'd; worth it on a
+				// character clearly stronger than this one.
+				if (o.bp >= s.bp + 300)
+					gain = o.bp - s.bp;
+				break;
+			case kEffDamage300Both:
+				// もえろ!しんご: 300 damage to this character and the target; worth it
+				// when it KOs the target and this one survives.
+				if (o.bp <= 300 && s.bp > 300)
+					gain = o.bp + kKoValue - 300;
+				break;
+			case kEffDamage500Both:
+				if (o.bp <= 500 && s.bp > 500)
+					gain = o.bp + kKoValue - 500;
+				break;
+			default:
+				break;
+			}
+			if (gain > best_gain) {
+				best_gain = gain;
+				best.slot = i;
+				best.target = 3 + j;
+			}
+		}
+	}
+	return best;
 }
 
 OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnMemory &mem)
@@ -180,6 +234,24 @@ OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnM
 			if (!s.empty() && s.bp <= 300 && (best < 0 || s.bp > v.opp.slots[size_t(best)].bp))
 				best = i;
 		}
+		// Otherwise: the one blocker that stops our strongest ready attacker, when
+		// 300 damage brings it below that attacker.
+		if (best < 0) {
+			int top = 0;
+			for (const Slot &s : me.slots)
+				if (can_attack(s))
+					top = std::max(top, s.bp);
+			int stoppers = 0, stopper = -1;
+			for (int i = 0; i < 3; ++i) {
+				const Slot &s = v.opp.slots[size_t(i)];
+				if (can_counter(s) && s.bp >= top) {
+					++stoppers;
+					stopper = i;
+				}
+			}
+			if (top > 0 && stoppers == 1 && v.opp.slots[size_t(stopper)].bp - 300 < top)
+				best = stopper;
+		}
 		if (best >= 0) {
 			a.kind = OwnAction::UseAction;
 			a.card = AC_ENGOSHAGEKI;
@@ -207,6 +279,18 @@ OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnM
 			a.kind = OwnAction::UseAction;
 			a.card = AC_KAKUSEI;
 			a.target = best;
+			return a;
+		}
+	}
+
+	// 3d. A ■ ability (battle menu のうりょく) the bot understands.
+	{
+		const AbilityUse u = choose_ability(v, cards, mem);
+		if (u.slot >= 0) {
+			a.kind = OwnAction::Ability;
+			a.card = me.slots[size_t(u.slot)].card;
+			a.slot = u.slot;
+			a.target = u.target;
 			return a;
 		}
 	}
@@ -447,11 +531,22 @@ ReactionPlan plan_reaction(const GameView &v, const CardTable &cards, const std:
 	if (strongest < 0)
 		return rp;
 	const int abp = v.opp.slots[size_t(strongest)].bp;
-	// 300 damage to the attacker (ロボットパンチ) when that KOs it.
-	if (have(RE_ROBOT_PUNCH) && abp <= 300) {
-		rp.card = RE_ROBOT_PUNCH;
-		rp.target = 3 + strongest;
-		return rp;
+	// 300 damage to the attacker (ロボットパンチ) when that KOs it, or when it lets a
+	// counter beat an attacker none of ours beats now (SP piled up unused against
+	// opponent 12, wave 6).
+	if (have(RE_ROBOT_PUNCH)) {
+		bool beaten = false, after = false;
+		for (const Slot &s : me.slots) {
+			if (!can_counter(s))
+				continue;
+			beaten |= s.bp > abp;
+			after |= s.bp > abp - 300;
+		}
+		if (abp <= 300 || (!beaten && after)) {
+			rp.card = RE_ROBOT_PUNCH;
+			rp.target = 3 + strongest;
+			return rp;
+		}
 	}
 	// +300 BP to a ready character (バカンス) when that lets it beat the attacker
 	// it could not beat before.
