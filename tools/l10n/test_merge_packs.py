@@ -66,6 +66,15 @@ class Merge(unittest.TestCase):
                                     lambda m: None, d)
             self.assertEqual(out["fonts"], ["parts/my.hex8", "cf2mono8"])
 
+    def test_hires_font_and_pack_paths_follow_the_output(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t).resolve()
+            (d / "parts").mkdir()
+            part = pack({}, hires_fonts=["../fonts/big.hexhi", "cf2hi16"], graphics=["../gfx/pack"])
+            out = merge_packs.merge([(str(d / "parts" / "a.json"), part)], lambda m: None, d)
+            self.assertEqual(out["hires_fonts"], ["fonts/big.hexhi", "cf2hi16"])
+            self.assertEqual(out["graphics"], ["gfx/pack"])
+
     def test_other_language_refused(self):
         other = pack({})
         other["language"] = "yy"

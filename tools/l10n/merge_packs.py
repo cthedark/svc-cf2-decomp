@@ -12,8 +12,8 @@ the story in another). This joins them:
   replaces a translation from an earlier part.
 - the other top-level fields ("fonts"/"font", "numbers", "name_entry", ...): the first part
   that has one gives it; a later part with a different value replaces it, with a warning.
-  "layout" is merged field by field the same way. A font given as a relative path is
-  rewritten relative to OUT's folder.
+  "layout" is merged field by field the same way. Relative paths in "font", "fonts",
+  "hires_fonts", "graphics" and "hires" are rewritten relative to OUT's folder.
 - "format", "language" and "name" come from the first part ("--name" sets the name); a part
   of another language is an error.
 
@@ -93,17 +93,25 @@ def merge(parts, warn, out_dir=None):
         out["layout"] = layout
     out["strings"] = strings
     if out_dir is not None:
-        for key in ("font", "fonts"):
+        for key in PATH_KEYS:
             if key in out:
                 base = Path(origin[key]).resolve().parent
-                fonts = [rebase(f, base, out_dir) for f in ([out[key]] if key == "font" else out[key])]
-                out[key] = fonts[0] if key == "font" else fonts
+                single = isinstance(out[key], str)
+                paths = [rebase(f, base, out_dir) for f in ([out[key]] if single else out[key])]
+                out[key] = paths[0] if single else paths
     return out
 
 
+# Top-level fields that hold file or pack paths, relative to the language file.
+PATH_KEYS = ("font", "fonts", "hires_fonts", "graphics", "hires")
+
+
 def rebase(font, base, out_dir):
-    """A font given as a relative path is relative to its part: make it relative to OUT."""
-    if not isinstance(font, str) or not ("/" in font or font.endswith(".hex8")) or Path(font).is_absolute():
+    """A font or pack given as a relative path is relative to its part: make it relative to OUT.
+    Bare names (a font id such as "cf2mono8") are left alone."""
+    if not isinstance(font, str) or Path(font).is_absolute():
+        return font
+    if not ("/" in font or font.endswith((".hex8", ".hexhi"))):
         return font
     return os.path.relpath(str((base / font).resolve()), str(out_dir))
 
