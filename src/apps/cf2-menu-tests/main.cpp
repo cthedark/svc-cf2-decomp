@@ -16,6 +16,7 @@
 #include "game/menu.h"
 #include "game/text_render.h"
 
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 #include <random>
@@ -71,7 +72,9 @@ menu::Menu menu_of(const l10n::Json &j)
 // The committed schema is the one the code gives.
 TEST_SUITE(schema)
 {
-	const std::string have = read(kSchemaPath);
+	// A Windows checkout with core.autocrlf has CRLF line ends: compare the text, not the bytes.
+	std::string have = read(kSchemaPath);
+	have.erase(std::remove(have.begin(), have.end(), '\r'), have.end());
 	CHECK(have == layout::schema_json());
 	if (have != layout::schema_json())
 		std::fprintf(stderr, "%s is stale: run cf2-menu-tests --write-schema\n", kSchemaPath.c_str());

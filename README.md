@@ -21,6 +21,9 @@ cmake --build build -j8
 ./build/cf2 --scale 4 --filter epx --edges    # smoothed 4x picture
 ```
 
+On Windows with MSYS2 (`C:\msys64`), double-click `tools\windows\build.cmd`: it builds,
+runs the checks and puts the game in `work\cf2-windows\bin\cf2.exe`.
+
 ## Develop
 
 Build details per OS: `docs/building.md`. Without `-DCF2_ROM` only the tools, emulator

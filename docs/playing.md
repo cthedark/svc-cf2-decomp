@@ -50,6 +50,11 @@ cmake --install build --config Release --prefix "%USERPROFILE%\Games\cf2"
 "%USERPROFILE%\Games\cf2\bin\cf2.exe"
 ```
 
+Windows (MSYS2, GCC): with MSYS2 in `C:\msys64`, double-click `tools\windows\build.cmd`.
+It installs CMake and Ninja into MSYS2 if needed, builds, runs the checks (log:
+`work\build-win.log`) and installs to `work\cf2-windows`; run
+`work\cf2-windows\bin\cf2.exe`.
+
 Or cross-build `cf2.exe` with mingw-w64 from Linux or macOS (`docs/building.md`); it is
 linked statically, so `cf2.exe` alone runs on Windows (plus `share\cf2\` for languages).
 
@@ -216,6 +221,6 @@ macOS on Apple silicon, Linux x86-64 and arm64, and Windows x86-64, all from one
 Linux and Windows in containers (x86-64 under Rosetta, Windows under Wine), every run
 scripted and without a screen (SDL's dummy video and audio drivers: the menu, key
 rebinding, dropped files, saves and language restarts were driven by scripted key
-presses and checked with screenshots). Not yet: hands-on play with a real window,
-speakers and a gamepad on any of them, real Windows, real x86-64 machines, MSVC builds.
-Details: `docs/notes-platforms.md`.
+presses and checked with screenshots). Since then, real Windows x86-64 with MSYS2 GCC
+16.2: built, all checks passed, and a first match played by hand. Not yet: a gamepad,
+Linux on a real desktop, MSVC builds. Details: `docs/notes-platforms.md`.

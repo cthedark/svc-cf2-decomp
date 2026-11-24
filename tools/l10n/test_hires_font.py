@@ -51,12 +51,12 @@ class HiresFont(unittest.TestCase):
     def test_convert_and_read(self):
         with tempfile.TemporaryDirectory() as d:
             src, out = Path(d) / "t.bdf", Path(d) / "t.hexhi"
-            src.write_text(BDF)
+            src.write_text(BDF, encoding="utf-8")
             r = subprocess.run([sys.executable, str(HERE / "font.py"), "--hires", "2", str(src), str(out),
                                 "--name", "T", "--ranges", "0041-0042,0067"], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertIn("1 do not fit", r.stdout)  # 'tall' (17 rows)
-            lines = [x for x in out.read_text().splitlines() if not x.startswith("#")]
+            lines = [x for x in out.read_text(encoding="utf-8").splitlines() if not x.startswith("#")]
             # A: baseline row 13, 4 rows tall above it -> top 10; left bearing 1
             self.assertEqual(lines[0], "0041:8:1:10:4:F09090F0")
             # g: 1 row above the baseline row 13 and 2 below -> top 13
@@ -82,7 +82,7 @@ class HiresFont(unittest.TestCase):
         for cp, (adv, left, top, width, rows) in glyphs.items():
             self.assertTrue(0 <= top and top + len(rows) <= 16, "U+%04X" % cp)
             self.assertTrue(0 <= width <= 32)
-        self.assertIn("Lee Minseo", (ROOT / "third_party/cf2hi16/LICENSE").read_text())
+        self.assertIn("Lee Minseo", (ROOT / "third_party/cf2hi16/LICENSE").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

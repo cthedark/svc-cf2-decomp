@@ -86,6 +86,15 @@ vcpkg). MSVC has no guaranteed tail call, so the generated code uses the trampol
 (`CF2_TAIL_CALLS=AUTO`). clang-cl (`-T ClangCL`) gets musttail. Neither has been run
 yet; CI is the first MSVC build.
 
+## Windows (x86-64), MSYS2 UCRT64 (native GCC)
+
+With MSYS2 installed (default `C:\msys64`; set `MSYS2_ROOT` otherwise), double-click
+`tools\windows\build.cmd`. It installs `cmake` and `ninja` into UCRT64 with pacman if they
+are missing, builds from the first `rom\*.ngc` into `work\build-win`, installs to
+`work\cf2-windows`, then runs `ctest` and both `cf2-verify` scripts. Log:
+`work\build-win.log`. Game: `work\cf2-windows\bin\cf2.exe` (static; no DLLs needed). By
+hand, from a UCRT64 shell: `tools/windows/build-msys2.sh`. First run: GCC 16.2, 2026-11-24.
+
 ## Windows (x86-64), mingw-w64 cross build from Linux or macOS
 
 ```

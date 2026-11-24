@@ -366,3 +366,31 @@ build-time tools and ctest), runs the fiber test through Wine there, and an Inst
 - Non-ASCII ROM, language or pack paths on Windows: `cf2`'s own files use wide paths,
   but the language and pack loaders (`src/game`, `src/gfx`, `src/hires`) open files with
   narrow paths, which on Windows only take the ANSI code page.
+
+## 2026-11-24: first native Windows build (MSYS2 UCRT64)
+
+Host: the user's Windows x86-64 PC (Korean locale: ANSI code page cp949; Git checks out
+with CRLF). Toolchain: MSYS2 UCRT64, GCC 16.2.0, CMake 4.4.5, Ninja 1.13.2 (the last two
+installed by the new `tools/windows/build.cmd`); SDL3 fetched and built static; Python
+for ctest: `C:\Python314\python.exe` (Windows Python, not MSYS2's).
+
+- Build with `-DCF2_ROM` (recompiler run natively, no Wine): succeeded. Confidence:
+  confirmed (`work/build-win.log`).
+- `cf2-verify`: `LOCKSTEP OK` on `story_duel` (47,400 frames) and `deck_save` (51,040
+  frames). Confidence: confirmed.
+- `ctest`, first run: 70/72. Both failures were in tests, not the game, and neither was
+  seen under Wine (LF checkout, UTF-8 locale):
+  - `menu_schema` compared `tools/l10n/layout_schema.json` byte for byte; the CRLF
+    checkout differed on every line. Fix: the test drops CRs before comparing.
+  - `hires_text_font_py`: `Path.read_text()` with no encoding used cp949 and could not
+    decode the UTF-8 `third_party/cf2hi16/LICENSE`. Fix: `encoding="utf-8"`, as the other
+    Python tests already do.
+  After the fixes: 72/72. Confidence: confirmed.
+- `cf2.exe` launched in a real window, and the user played the first match by hand
+  without problems. Confidence: confirmed (user report).
+
+### Still open
+
+- Other scripts under `tools/` read and write text with no encoding; on a cp949 (or any
+  non-UTF-8) Windows locale they fail once a file holds non-ASCII text. Likely, not run.
+- A gamepad, a full playthrough, and the MSVC build on real Windows.
