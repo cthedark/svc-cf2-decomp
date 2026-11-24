@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Asset override packs: replacement graphics for tiles the game loads from the
 // cartridge, keyed by a hash of the original tile, at native size and
-// optionally (not drawn yet) at a higher resolution. File format and design:
-// docs/text-graphics.md ("Override packs"); evidence: docs/notes-gfx.md.
+// optionally at a higher resolution (cf2-gfx/2, drawn by src/hires/). File
+// format and design: docs/text-graphics.md ("Override packs"), docs/upscale.md
+// ("Pack format"); evidence: docs/notes-gfx.md.
 #pragma once
 
 #include <array>
@@ -31,6 +32,13 @@ struct PackTile {
 	// "cells": [[plane 1|2, cell], ...]. Like any tile it is drawn replaced while
 	// its item is active, or always when it is also "solo".
 	std::vector<uint16_t> cells;
+	// cf2-gfx/2 (docs/upscale.md "Pack format"): where this tile's hi-res art is in
+	// the item's image, in tiles (JSON "at": [column, row]; default the tile's
+	// position in the item's list, row 0), and the colours 1-3 (12-bit) its detail
+	// art was made for (JSON "palette"; else the item's).
+	int at_col = 0, at_row = 0;
+	bool has_palette = false;
+	std::array<uint16_t, 3> palette{};
 };
 
 struct PackItem {
@@ -42,10 +50,16 @@ struct PackItem {
 	// Shown while this many of the distinct keys (tiles + require) are in
 	// character RAM; default all of them.
 	int min_tiles = 0;
-	// Higher-resolution art for the same item (Phase 7). Loaded as a path only;
-	// the native renderer does not draw it (see the RenderHook notes).
+	// Higher-resolution art for the same item (Phase 7, docs/upscale.md). The native
+	// renderer does not draw it; src/hires/ does.
 	int hires_scale = 0;
-	std::string hires_image;
+	std::string hires_image;   // indexed art (PGM), path resolved against the pack
+	std::string hires_detail;  // cf2-gfx/2: optional RGB detail art (PPM), or empty
+	bool hires_has_palette = false;
+	std::array<uint16_t, 3> hires_palette{};  // colours 1-3 the detail art was made for
+	// cf2-gfx/2: tiles listed without "data": hi-res art only, never replaced at
+	// native size (their keys are also in `require`, so they count for min_tiles).
+	std::vector<PackTile> art_tiles;
 };
 
 class Pack {
@@ -56,12 +70,14 @@ public:
 	bool parse(const std::string &text, const std::string &dir, std::string *err);
 
 	const std::string &name() const { return m_name; }
+	int format_version() const { return m_version; }  // 1 or 2 (after a merge: the highest)
 	const std::vector<PackItem> &items() const { return m_items; }
 	// Appends another pack's items (a language pack can reference several).
 	void merge(const Pack &other);
 
 private:
 	std::string m_name;
+	int m_version = 1;
 	std::vector<PackItem> m_items;
 };
 
@@ -70,5 +86,8 @@ private:
 // them into `out`; `*found` = whether the file names any. False on a read or
 // parse error.
 bool load_language_graphics(const std::string &lang_path, Pack &out, bool *found, std::string *err);
+// The same for the language file's "hires" key: packs used only by the hi-res
+// renderer (src/hires/, docs/upscale.md "Frontend"), never at native size.
+bool load_language_hires(const std::string &lang_path, Pack &out, bool *found, std::string *err);
 
 } // namespace cf2::gfx

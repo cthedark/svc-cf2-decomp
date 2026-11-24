@@ -608,3 +608,62 @@ under `work/done/`.
   at duel checkpoints against the sync run); glossary_options, tutorial, cards_screens,
   reload and the three short name entry scripts match at every checkpoint (at most 7%).
   Likely (pixel difference; story_duel 46,178 viewed).
+
+## 2026-11-23 (wave 9: the hi-res text layer, text worker)
+
+Goal (worker_rules.md, wave 9): option (b2) of the font evaluation above, built: pack text
+drawn from a 16-px font by the hi-res renderer while the native 8x8 path keeps the layout.
+Design, file format, tools and the result table are in docs/upscale.md ("Hi-res text");
+this is the evidence log. Build dirs `work/build-htext`, `work/build-htext-recomp`.
+
+### How text tiles are found
+
+- The (b2) note said the frontend "must find text tiles on the planes". It does not have
+  to: the text engine already knows every tile it fills (the pack path packs glyphs into
+  the tiles from `dest`), so it reports them as draw records, and the renderer asks for a
+  slot's record with the slot's current bytes. Scroll, window, priority, flips, sprites
+  and palettes then need nothing extra: the layer only replaces the tile's pixels, as
+  indexed art. Method: reading text_render.cpp and src/hires/render.h. Confirmed by the
+  shots (core + text == stub + text, 0 differing pixels in 38 frame/scale pairs).
+- Validity by content, not by events: a record counts only while the tile holds the
+  bytes it wrote. First version kept only the last write; at the frame a speaker label is
+  redrawn, the label lines are drawn before the write, so the probe
+  (`cf2-hires-text-shot --probe 20,108`, glossary_options frame 3,700, pseudo pack) showed
+  "bytes DIFFER" for the whole old label (tiles 0x41-0x45) and those lines fell back to
+  nearest for that frame. Keeping the write before as well fixes it (records test).
+  Confirmed (probe output, then the shots).
+- A paper-only cell is never redrawn: the game clears text areas to paper, which can equal
+  a recorded blank cell's bytes; drawing a neighbour's spill there would show stale ink.
+  Confirmed by reasoning; tested in `hires_text_layer` (not seen on a reached screen).
+- Speaker labels: drawn through `DRAW_NAME` (dialogue.cpp `speaker_label`) and the pack
+  path; one-character tiles from `draw_glyph` hook 3 are also recorded, but no reached
+  screen used that path (run counts equal with and without that hook: 2,754 on deck_save
+  with the stress pack). Likely; the hook is covered by `hires_text_hook`.
+
+### Font choice
+
+- Galmuri11 (v2.40.4, SIL OFL 1.1, already in `work/l10n/fonts/` from the evaluation) is a
+  16-px pixel font (BDF PIXEL_SIZE 16, ascent 14, descent 2): Hangul 12-px advance with
+  11 columns of ink, Latin 5-8 px. With baseline row 13 it fits a 16 x 16 cell; 2 of 12,130
+  glyphs in the `hires` ranges do not (¡ ¿). Converted to `third_party/cf2hi16/` under a new
+  name with the original copyright and the licence, as for CF2 Mono 8. Method:
+  `tools/l10n/font.py --hires 2`, its report; sheet viewed (Latin rows). Confirmed.
+- Galmuri14 (21 px) would not fit 16 rows at N = 2; at N = 4 Galmuri11 at 2x gives 24-px
+  Hangul in a 32-px box, the look of the ko_compare mock-up. A TTF rasterised at 8N px
+  (`--hires S --ttf FONT --size PX`) is supported for packs that want a smooth font.
+- Latin: CF2 Mono 8 gives every letter a 4-px advance, so hi-res Latin is centred in 8-px
+  (N = 2) slots: readable and sharp, but monospaced ("Hel lo" gaps around narrow letters).
+  A pack with a proportional native font (e.g. Galmuri7) gets proportional hi-res text.
+  Opinion from the sheets.
+
+### Verification (summary; numbers in docs/upscale.md)
+
+| Check | Result |
+|---|---|
+| ctest, work/build-htext (no ROM) and work/build-htext-recomp | 62/62 each (new: hires_text_records, _hook, _font, _raster, _layer, _stub, _font_py) |
+| cf2-verify, story_duel | LOCKSTEP OK, 47,400 frames |
+| cf2-gamecheck --game all --poison, no pack | story_duel same game (47,353 ticks, 0 differing); reload same game (3,259, 0) |
+| records on vs off, with a pack (tools/l10n/hires_text_gate.sh) | identical RAM/VRAM/frame hashes every frame: story_duel and deck_save x sample-ko, sample-en, stress |
+| exactness of both compositors with no text | 0 differing pixels against nearest in every shot (x2, x4) and in 6 random-VRAM frames (x1-x3, colour and K1GE mode) |
+
+Confidence: confirmed (tool output, sheets viewed).

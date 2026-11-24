@@ -12,9 +12,24 @@
 // --frames N quits after N frames (for scripted smoke tests).
 // --gfx PACK loads an asset override pack (docs/text-graphics.md); a language
 // file's "graphics" packs are loaded too.
+// Hi-res renderer (docs/upscale.md, "Frontend"): --filter nearest|epx and/or
+// --hires PACK (a cf2-gfx/2 pack; a language file's "hires" packs, and hi-res art
+// in its "graphics" packs, count too) draw the frame at --scale N (1-8) into a
+// 160N x 152N texture. Without them the native 160x152 frame is drawn, scaled by
+// the window. --perf prints the hi-res render time per frame at exit.
+// Hi-res text (docs/upscale.md, "Hi-res text"): with a language and --scale 2 or
+// more, pack text is drawn from the language's hi-res fonts (its "hires_fonts",
+// by default third_party/cf2hi16); this turns the hi-res renderer on by itself.
+// --no-hires-text keeps the native glyphs.
 // Keys: arrows = d-pad, Z = A, X = B, Enter = Option, Esc = quit.
 #include "game/l10n.h"
 #include "gfx/override.h"
+#include "hires/art.h"
+#include "hires/record.h"
+#include "hires/render.h"
+#include "hires/text_art.h"
+#include "hires/text_layer.h"
+#include "hires/text_records.h"
 #include "ngpc/machine.h"
 #include "override.h"
 #include "rt.h"
@@ -22,6 +37,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -37,6 +53,10 @@ int main(int argc, char **argv)
 {
 	std::string rom_path, save_path, lang_arg = "ja";  // l10n: --lang
 	std::vector<std::string> gfx_packs;                 // gfx: --gfx PACK (docs/text-graphics.md)
+	std::vector<std::string> hires_packs;               // hires: --hires PACK (docs/upscale.md)
+	std::string filter_arg;                             // hires: --filter
+	bool perf = false;
+	bool hires_text_arg = true;                         // hires text: --no-hires-text
 	int scale = 4;
 	bool use_interpreter = false;
 	long max_frames = -1;
@@ -52,13 +72,22 @@ int main(int argc, char **argv)
 		else if (a == "--interpreter") use_interpreter = true;
 		else if (a == "--frames" && i + 1 < argc) max_frames = std::atol(argv[++i]);
 		else if (a == "--gfx" && i + 1 < argc) gfx_packs.push_back(argv[++i]);
+		else if (a == "--hires" && i + 1 < argc) hires_packs.push_back(argv[++i]);
+		else if (a == "--filter" && i + 1 < argc) filter_arg = argv[++i];
+		else if (a == "--perf") perf = true;
+		else if (a == "--no-hires-text") hires_text_arg = false;
 		else {
-			std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N] [--gfx PACK]...\n");
+			std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N] [--gfx PACK]... [--hires PACK]... [--filter nearest|epx] [--perf] [--no-hires-text]\n");
 			return 1;
 		}
 	}
 	if (rom_path.empty()) {
-		std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N] [--gfx PACK]...\n");
+		std::fprintf(stderr, "usage: cf2 --rom PATH [--save PATH] [--scale N] [--lang ja|CODE|FILE.json] [--bios-lang ja|en] [--interpreter] [--frames N] [--gfx PACK]... [--hires PACK]... [--filter nearest|epx] [--perf] [--no-hires-text]\n");
+		return 1;
+	}
+	cf2::hires::Filter hires_filter = cf2::hires::Filter::Nearest;
+	if (!filter_arg.empty() && !cf2::hires::parse_filter(filter_arg, &hires_filter)) {
+		std::fprintf(stderr, "--filter: nearest or epx\n");
 		return 1;
 	}
 	if (lang_arg != "ja" && use_interpreter) {
@@ -129,6 +158,65 @@ int main(int argc, char **argv)
 			return 1;
 		}
 	}
+	// hires: packs for the hi-res renderer only (--hires, the language's "hires"),
+	// plus any hi-res art in the override packs.
+	cf2::gfx::Pack hires_pack;
+	for (const std::string &p : hires_packs) {
+		cf2::gfx::Pack one;
+		if (!one.load(p, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+		hires_pack.merge(one);
+	}
+	if (lang_arg != "ja") {
+		bool found = false;
+		const std::string path = lang_arg.find(".json") != std::string::npos ? lang_arg : "lang/" + lang_arg + ".json";
+		if (!cf2::gfx::load_language_hires(path, hires_pack, &found, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+	}
+	hires_pack.merge(gfx_pack);
+	cf2::hires::PackArt hires_art;
+	if (!hires_art.load(hires_pack, &err)) {
+		std::fprintf(stderr, "%s\n", err.c_str());
+		return 1;
+	}
+	// hires text: the language's hi-res fonts as the renderer's first art provider
+	cf2::hires::text::Layer hires_text;
+	const bool hires_text_on = hires_text_arg && lang_arg != "ja" && scale >= 2;
+	if (hires_text_on) {
+		const std::string path = lang_arg.find(".json") != std::string::npos ? lang_arg : "lang/" + lang_arg + ".json";
+		if (!hires_text.load_pack(path, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+		hires_text.set_native(&lang.fonts());
+		cf2::hires::text::records().on = true;
+		std::fprintf(stderr, "cf2: hi-res text: %zu hi-res fonts\n", hires_text.fonts().size());
+	}
+	cf2::hires::text::TextArt hires_text_art(hires_text);
+	const bool hires_on = !filter_arg.empty() || !hires_art.empty() || hires_text_on;
+	const int hires_n = std::clamp(scale, 1, 8);
+	cf2::hires::FrameRecord hires_rec;
+	cf2::hires::Renderer hires;
+	std::vector<uint32_t> hires_fb;
+	if (hires_on) {
+		hires.set_scale(hires_n);
+		hires.set_filter(hires_filter);
+		if (!hires_art.empty())
+			hires.set_art(&hires_art);
+		if (hires_text_on)
+			hires.add_provider(&hires_text_art);
+		hires_fb.assign(size_t(hires.width()) * size_t(hires.height()), 0);
+		m.video().line_tap = &hires_rec;
+		std::fprintf(stderr, "cf2: hi-res renderer: scale %d, filter %s, %zu art tiles\n", hires_n,
+		             cf2::hires::filter_name(hires_filter), hires_art.tile_count());
+	}
+	double hires_ms = 0, hires_max = 0;
+	long hires_frames = 0;
+
 	std::unique_ptr<cf2::gfx::TileOverrides> gfx_ovr;
 	if (!gfx_pack.items().empty()) {
 		gfx_ovr = std::make_unique<cf2::gfx::TileOverrides>(gfx_pack);
@@ -148,9 +236,9 @@ int main(int argc, char **argv)
 		std::fprintf(stderr, "SDL_CreateWindowAndRenderer: %s\n", SDL_GetError());
 		return 1;
 	}
-	SDL_SetRenderLogicalPresentation(ren, ngpc::kScreenW, ngpc::kScreenH, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
-	SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, ngpc::kScreenW,
-	                                     ngpc::kScreenH);
+	const int tex_w = hires_on ? hires.width() : ngpc::kScreenW, tex_h = hires_on ? hires.height() : ngpc::kScreenH;
+	SDL_SetRenderLogicalPresentation(ren, tex_w, tex_h, SDL_LOGICAL_PRESENTATION_INTEGER_SCALE);
+	SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, tex_w, tex_h);
 	SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
 
 	SDL_AudioSpec spec{ SDL_AUDIO_S16, 2, opt.audio_rate };
@@ -191,7 +279,19 @@ int main(int argc, char **argv)
 			SDL_PutAudioStreamData(audio, au.data(), int(au.size() * sizeof(int16_t)));
 		au.clear();
 
-		SDL_UpdateTexture(tex, nullptr, m.framebuffer(), ngpc::kScreenW * 4);
+		if (hires_on && hires_rec.complete()) {
+			const auto t0 = std::chrono::steady_clock::now();
+			if (hires_text_on && hires_text_art.trim())
+				hires.invalidate();
+			hires.render(hires_rec, hires_fb.data(), hires.width());
+			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+			hires_ms += ms;
+			hires_max = std::max(hires_max, ms);
+			++hires_frames;
+			SDL_UpdateTexture(tex, nullptr, hires_fb.data(), hires.width() * 4);
+		} else if (!hires_on) {
+			SDL_UpdateTexture(tex, nullptr, m.framebuffer(), ngpc::kScreenW * 4);
+		}
 		SDL_RenderClear(ren);
 		SDL_RenderTexture(ren, tex, nullptr, nullptr);
 		SDL_RenderPresent(ren);
@@ -221,6 +321,11 @@ int main(int argc, char **argv)
 		std::fprintf(stderr, "cf2: %llu instructions native, %llu interpreted\n", (unsigned long long)s.native,
 		             (unsigned long long)s.interp);
 	}
+	if (perf && hires_frames)
+		std::fprintf(stderr, "cf2: hi-res render scale %d filter %s: %.3f ms/frame mean, %.3f ms max, %ld frames\n",
+		             hires_n, cf2::hires::filter_name(hires_filter), hires_ms / double(hires_frames), hires_max,
+		             hires_frames);
+	m.video().line_tap = nullptr;
 	rt.detach();
 	cf2::game::l10n::set_active(nullptr);
 	if (gfx_ovr)

@@ -236,3 +236,25 @@ A dated evidence log. Every entry names the method used and a confidence level
   - Done test (`docs/done-test.md`): 0 Japanese frames in every sync and stress run except
     the ROM name grid (only when a pack has no grid) and 26 frames of a duel effect tile that
     equals a recoloured 、 (not text, viewed). Phase 6a recorded as done in `docs/plan.md`.
+- Wave 9 (phase 7, upscaling; `docs/upscale.md`, `docs/notes-hires.md`). Parent re-check:
+  ctest 62/62 with and without ROM; LOCKSTEP OK story_duel 47,400 frames; gamecheck all
+  routines poisoned, no pack: story_duel 47,353 ticks, reload 3,259, 0 differing. Exactness
+  (`cf2-hires-check --check cycle`, scales 1-8, nearest, no art): story_duel and deck_save
+  1,200 frames each, 0 pixels differ; with the pipeline's nearest4 pack (`--check-art`) 0
+  differ. The state hash is the same with no line record, with checks and with the xbr4
+  pack (3bc6d360b5829766). Render time at x4 with the xbr4 pack 0.553 ms/frame mean.
+  - Renderer (`src/hires/`): per-line K2GE record (palette changes mid-frame on 68% of
+    frames, scroll on 38%, character RAM on 0.96%), full layer/priority/window/sprite
+    composition, filters nearest and epx (our own Scale2x/3x), pack format cf2-gfx/2
+    (indexed PGM art, optional RGB detail by palette). Worker's run over all 28 scripts:
+    3,266,078 frames, 0 differ.
+  - Pipeline (`tools/hires/`): 673 pictures exported (424 cards, 17 backgrounds, portraits,
+    faces, 186 inventory items), built-in or user-supplied upscaler, per-tile quantisation
+    back to the 4 live colours (99.98% exact for scalex, 93.2% for ffmpeg xbr), pack
+    checker. 2,502 loose tiles (frames, text box, effects) get no art and use the filter.
+  - Hi-res text (`src/hires/text*`, `third_party/cf2hi16/`, from Galmuri11, OFL): pack text
+    drawn from a 16 px font at the native layout's positions, from draw records the text
+    engine keeps; records never change the game (per-frame hashes equal with and without).
+  - Gap: `cf2` wires both hi-res art packs and the text layer; `cf2-hires-check` loads
+    packs but not the text layer, so headless shots of both together need `cf2` or a
+    small change to the check tool.

@@ -52,6 +52,10 @@ and menus.
   text past the bot's furthest point keeps a guessed room; screens never reached (link
   play, endings, credits, three town places) are inventoried from the ROM only; the card
   data panel name (7 tiles) and the deck list top row cannot move (no free cells).
+- Phase 7 status (2026-11-23): first version done. `cf2 --scale N --filter nearest|epx
+  --hires PACK` renders at N x from a per-line record of the video chip, exact with the
+  nearest filter; `tools/hires/` builds packs from the user's ROM with a built-in or
+  user-installed upscaler; language packs get a 16 px hi-res text layer. Packs stay local.
 - Translation source (2026-11-22, user decision): translations are made from the Japanese
   text only. The fan English IPS is never used as a source of translation text, locally or
   committed. Phase 6a makes the game translatable to any language; the translations

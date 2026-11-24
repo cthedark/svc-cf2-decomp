@@ -17,6 +17,7 @@
 #include "text_render.h"
 
 #include "cards.h"
+#include "hires/text_records.h"
 #include "l10n.h"
 #include "layout.h"
 #include "names.h"
@@ -143,6 +144,7 @@ private:
 	bool typed_name(uint32_t &p, TextStatus &st);
 	bool label_pack(uint32_t &p, uint8_t limit);
 	void draw_part();
+	std::shared_ptr<hires::text::Run> m_run;  // hi-res text: the run put_tile() adds to (records on only)
 };
 
 TextResult Renderer::text(uint32_t p)
@@ -811,6 +813,8 @@ int Renderer::number_tiles(uint32_t value)
 void Renderer::put_tile(const font::Tile &t)
 {
 	l10n::audit().cell(tile_index(), m_a.count < m_a.capacity);
+	if (m_run)  // hi-res text draw record (observation only)
+		hires::text::records().cell(m_run, tile_index(), hires::text::recoloured(t, m_a.colours.paper, m_a.colours.ink));
 	draw_tile(m_bus, m_a.dest, t, m_a.colours);
 	m_a.dest += 16;
 	++m_a.column;
@@ -856,23 +860,50 @@ bool Renderer::draw_pieces(const Run &r, size_t begin, size_t end, uint32_t &sto
 	const font::Chain &fonts = m_lang->fonts();
 	font::Strip strip;
 	std::vector<font::Tile> cells;
+	// hi-res text draw records (observation only; docs/upscale.md "Hi-res text"):
+	// one run per strip segment, glyph x from the segment's first cell
+	hires::text::Records &rec = hires::text::records();
+	struct RunScope {
+		std::shared_ptr<hires::text::Run> &cur, saved;
+		~RunScope() { cur = saved; }
+	} run_scope{ m_run, m_run };
+	m_run = nullptr;
+	int run_cells = 0;
+	auto record = [&](const font::Glyph *g, char32_t cp) {
+		if (!rec.on)
+			return;
+		if (!m_run)
+			m_run = rec.begin_run(m_a.colours.paper, m_a.colours.ink);
+		if (g)
+			m_run->glyphs.push_back({ cp, int16_t(run_cells * 8 + strip.pen()), g->advance, g->left, g->width });
+	};
 	auto flush = [&]() {
 		cells.clear();
 		strip.flush(cells);
-		return put_cells(cells);
+		const bool ok = put_cells(cells);
+		m_run = nullptr;
+		run_cells = 0;
+		return ok;
 	};
 	for (size_t k = begin; k < end; ++k) {
 		const Piece &pc = r.pieces[k];
 		stopped = pc.pos;
 		cells.clear();
 		switch (pc.kind) {
-		case Piece::Char:
-			strip.draw(fonts.glyph_or_fallback(pc.cp), cells);
+		case Piece::Char: {
+			const font::Glyph &g = fonts.glyph_or_fallback(pc.cp);
+			const char32_t drawn = fonts.find(pc.cp) ? pc.cp : fonts.find(U'?') ? U'?' : 0;
+			record(drawn ? &g : nullptr, drawn);
+			strip.draw(g, cells);
+			run_cells += int(cells.size());
 			if (!put_cells(cells))
 				return false;
 			break;
+		}
 		case Piece::Space:
+			record(nullptr, 0);
 			strip.skip(fonts.glyph_or_fallback(pc.cp).advance, cells);
+			run_cells += int(cells.size());
 			if (!put_cells(cells))
 				return false;
 			break;

@@ -3,6 +3,7 @@
 // in text_render.cpp.
 #include "text.h"
 
+#include "hires/text_records.h"
 #include "l10n.h"
 
 namespace cf2::game::text {
@@ -77,8 +78,24 @@ void draw_glyph(Bus &bus, uint32_t dest, uint16_t glyph, Colours colours)
 {
 	// l10n hook 3: a language's character code met outside the overlay (no-op without a language)
 	font::Tile own;
-	if (glyph >= l10n::kCharGlyphFirst && char_tile(glyph, own))
+	hires::text::Records &rec = hires::text::records();  // hi-res text draw records (observation only)
+	const uint16_t tile = uint16_t(((dest & 0xFFFF) - kCharRam) / 16);
+	if (glyph >= l10n::kCharGlyphFirst && char_tile(glyph, own)) {
+		if (rec.on)  // one character alone in its tile, at pen 0 (char_tile)
+			if (const char32_t c = l10n::active()->char_of_glyph(glyph)) {
+				const font::Chain &fonts = l10n::active()->fonts();
+				const char32_t drawn = fonts.find(c) ? c : fonts.find(U'?') ? U'?' : 0;
+				const auto run = rec.begin_run(colours.paper, colours.ink);
+				if (drawn) {
+					const font::Glyph &g = fonts.glyph_or_fallback(drawn);
+					run->glyphs.push_back({ drawn, 0, g.advance, g.left, g.width });
+				}
+				rec.cell(run, tile, hires::text::recoloured(own, colours.paper, colours.ink));
+			}
 		return draw_tile(bus, dest, own, colours);
+	}
+	if (rec.on)  // a ROM glyph is not pack text
+		rec.forget(tile);
 	const uint32_t src = glyph_address(glyph);
 	colours.paper &= 3;
 	colours.ink &= 3;

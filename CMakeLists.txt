@@ -81,5 +81,11 @@ include(tools/l10n/l10n.cmake)
 # Phase 6a/7: text drawn as pictures, override packs, name entry (gfx worker).
 include(tools/gfx/gfx.cmake)
 
+# Phase 7: the high-resolution renderer (renderer worker; docs/upscale.md).
+include(src/hires/hires.cmake)
+
+# Phase 7: the hi-res text layer (text worker; docs/upscale.md "Hi-res text").
+include(src/hires/text.cmake)
+
 # Compiler/platform settings for the targets above, and the fiber test.
 include(cmake/portability.cmake)

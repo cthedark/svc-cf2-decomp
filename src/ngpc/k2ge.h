@@ -31,11 +31,21 @@ struct RenderHook {
 	const uint8_t *const *cell_chars[2] = { nullptr, nullptr };
 };
 
+// Line tap for the high-resolution renderer (src/hires/, docs/upscale.md "Render
+// model"): on_line() runs for each visible line right after the RenderHook's
+// before_line(), before the line is drawn, so it sees the state the native renderer
+// uses for that line. Read only; it must not change the K2GE.
+struct LineTap {
+	virtual ~LineTap() = default;
+	virtual void on_line(int line, const K2GE &k2ge) = 0;
+};
+
 class K2GE {
 public:
 	// All offsets are relative to CPU address 0x8000 (0x0000-0x3FFF).
 	std::array<uint8_t, 0x4000> vram{};
 	RenderHook *render_hook = nullptr;  // not owned; nullptr = draw VRAM as is
+	LineTap *line_tap = nullptr;        // not owned; nullptr = no line record
 
 	void reset();
 
