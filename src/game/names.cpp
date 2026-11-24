@@ -2,6 +2,7 @@
 #include "names.h"
 
 #include "display.h"
+#include "hires/text_records.h"
 #include "l10n.h"
 #include "l10n_layout.h"
 #include "text.h"
@@ -39,14 +40,36 @@ std::vector<font::Tile> strip_tiles(const font::Chain &f, const std::u32string &
 
 font::Tile blank_tile() { return font::tile_of({}); }
 
+// hi-res text draw record (observation only; docs/upscale.md "Hi-res text"): the
+// glyphs of `s` from pen `pen0`, as strip_tiles lays them out, drawn into `tiles`.
+void record_run(const font::Chain &f, const std::u32string &s, int pen0, const std::vector<uint16_t> &tiles,
+                const std::vector<font::Tile> &drawn)
+{
+	hires::text::Records &rec = hires::text::records();
+	if (!rec.on || tiles.empty())
+		return;
+	const auto run = rec.begin_run(kColours.paper, kColours.ink);
+	int pen = pen0;
+	for (char32_t c : s) {
+		const font::Glyph &g = f.glyph_or_fallback(c);
+		const char32_t cp = f.find(c) ? c : f.find(U'?') ? U'?' : 0;
+		if (c != U' ' && cp)
+			run->glyphs.push_back({ cp, int16_t(pen), g.advance, g.left, g.width });
+		pen += g.advance;
+	}
+	for (size_t i = 0; i < tiles.size() && i < drawn.size(); ++i)
+		rec.cell(run, tiles[i], hires::text::recoloured(drawn[i], kColours.paper, kColours.ink));
+}
+
 void put(Bus &bus, uint16_t tile, const font::Tile &t)
 {
 	text::draw_tile(bus, text::tile_address(tile), t, kColours);
 	bus.charge(220);
 }
 
-// One grid cell: the character centred in its tile.
-font::Tile cell_tile(const font::Chain &f, char32_t c)
+// One grid cell: the character centred in its tile (`tile`: where it goes, for the
+// hi-res text record).
+font::Tile cell_tile(const font::Chain &f, char32_t c, uint16_t tile)
 {
 	if (!c)
 		return blank_tile();
@@ -55,7 +78,10 @@ font::Tile cell_tile(const font::Chain &f, char32_t c)
 	const font::Glyph &g = f.glyph_or_fallback(c);
 	const int adv = std::min<int>(g.advance, 8);
 	const std::vector<font::Tile> t = strip_tiles(f, std::u32string(1, c), (8 - adv) / 2);
-	return t.empty() ? blank_tile() : t[0];
+	if (t.empty())
+		return blank_tile();
+	record_run(f, std::u32string(1, c), (8 - adv) / 2, { tile }, { t[0] });
+	return t[0];
 }
 
 // Characters of a translated string in the overlay (codes and ROM glyph bytes).
@@ -114,15 +140,15 @@ void draw_grid(Bus &bus, const name_entry::Pack &p, int page)
 	const int cols = p.cols();
 	for (int row = 0; row < name_entry::kGridRows; ++row)
 		for (int col = 0; col < cols; ++col) {
-			const font::Tile t = cell_tile(f, p.cell(page, row * cols + col));
-			if (col < name_entry::kGridCols) {
-				put(bus, uint16_t(kGridTile + row * name_entry::kGridCols + col), t);
-				continue;
-			}
+			const bool wide = col >= name_entry::kGridCols;
 			// (wave 8) columns 17-18: tiles the ROM's 17 x 4 map leaves out, put on
 			// the map beside the row (plane 1, palette 0, like the ROM's cells)
-			const uint16_t tile = uint16_t(kWideTile + row * kWideCols + (col - name_entry::kGridCols));
+			const uint16_t tile = wide ? uint16_t(kWideTile + row * kWideCols + (col - name_entry::kGridCols))
+			                           : uint16_t(kGridTile + row * name_entry::kGridCols + col);
+			const font::Tile t = cell_tile(f, p.cell(page, row * cols + col), tile);
 			put(bus, tile, t);
+			if (!wide)
+				continue;
 			bus.write16(display::record_address(uint8_t(kGridX + col), uint8_t(kGridY + 2 * row)), tile);
 		}
 }
@@ -137,8 +163,12 @@ void draw_labels(Bus &bus, const name_entry::Pack &p, int page)
 	for (int k = 0; k < 3; ++k) {
 		const int room = (k < 2 ? kLabelCols[k + 1] : kLabelTiles) - kLabelCols[k] - (k < 2 ? 1 : 0);
 		const std::vector<font::Tile> t = strip_tiles(f, labels[k]);
-		for (int i = 0; i < room && i < int(t.size()); ++i)
+		std::vector<uint16_t> tiles;
+		for (int i = 0; i < room && i < int(t.size()); ++i) {
 			line[size_t(kLabelCols[k] + i)] = t[size_t(i)];
+			tiles.push_back(uint16_t(kLabelTile + kLabelCols[k] + i));
+		}
+		record_run(f, labels[k], 0, tiles, t);
 	}
 	for (int i = 0; i < kLabelTiles; ++i)
 		put(bus, uint16_t(kLabelTile + i), line[size_t(i)]);

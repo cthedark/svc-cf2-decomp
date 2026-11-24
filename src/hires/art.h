@@ -34,6 +34,14 @@ struct Image {
 };
 bool load_netpbm(const std::string &path, Image &out, std::string *err);
 bool parse_netpbm(const std::vector<uint8_t> &bytes, Image &out, std::string *err);
+// PNG (src/hires/png.cpp, stb_image): greyscale (1, 2, 4, 8 or 16 bits; with or
+// without alpha) -> 1 channel holding the stored values (a 2-bit PNG's 0-3 stay 0-3),
+// RGB / RGBA -> 3 channels (alpha dropped). Palette PNGs are refused: stb_image
+// expands them to RGB, losing the indices.
+bool is_png(const std::vector<uint8_t> &bytes);
+bool parse_png(const std::vector<uint8_t> &bytes, Image &out, std::string *err);
+// Either format, chosen by the file's first bytes (not its name).
+bool load_image(const std::string &path, Image &out, std::string *err);
 
 // The hi-res art of a pack, cut into tiles, and which of it is drawn for the
 // current character/map RAM (the same item rules as src/gfx/override.*: an item is

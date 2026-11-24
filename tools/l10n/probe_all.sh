@@ -16,7 +16,7 @@ mkdir -p $O
 for s in story_duel deck_save capcom_duel; do
   "$B" --rom "$ROM" --input $I/$s.txt --out $O/$s.json > $O/$s.log 2>&1 &
 done
-for s in reload tutorial glossary_options world_map story_duel2 free_battle_win; do
+for s in reload tutorial glossary_options world_map story_duel2 free_battle_win deck_work_lit; do
   cp "$SAVE" $O/$s.sav.in   # read only by the probe, but keep the original untouched
   "$B" --rom "$ROM" --input $I/$s.txt --save $O/$s.sav.in --out $O/$s.json > $O/$s.log 2>&1 &
 done

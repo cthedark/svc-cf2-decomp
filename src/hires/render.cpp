@@ -239,7 +239,8 @@ const Renderer::Res &Renderer::sprite(int i, const LineState &s)
 	return res = Res{ filtered(grid), false, 0 };
 }
 
-void Renderer::draw_plane_row(int p, int y, int r, const LineState &s, uint32_t *row)
+void Renderer::draw_plane_row(int p, int y, int r, const LineState &s, uint32_t *row, uint8_t tag, uint8_t *tags,
+                              uint32_t *cols)
 {
 	const int n = m_n, ts = 8 * n, W = ngpc::kScreenW * n, wrap = 256 * n;
 	const int sx = s.regs[0x32 + 2 * p], sy = s.regs[0x33 + 2 * p];
@@ -266,6 +267,15 @@ void Renderer::draw_plane_row(int p, int y, int r, const LineState &s, uint32_t 
 				det = &t->detail[size_t(R * ts)];
 		}
 		uint32_t *o = row + X;
+		if (tags) {  // edge pass: the native pixels (the tile as the K2GE draws it)
+			const uint8_t *drawn = m_v.has_cell[size_t(pc)] ? m_v.cell[size_t(pc)].data()
+			                                                : &m_v.drawn[size_t(entry & 0x1ff) * 16];
+			for (int k = 0; k < run; k += n)
+				if (const int v = pix(drawn, (tc + k) / n, py & 7, entry & 0x8000, entry & 0x4000)) {
+					tags[(X + k) / n] = tag;
+					cols[(X + k) / n] = pal[v];
+				}
+		}
 		if (det) {
 			++m_stats.detail;
 			for (int k = 0; k < run; ++k) {
@@ -291,7 +301,7 @@ void Renderer::draw_plane_row(int p, int y, int r, const LineState &s, uint32_t 
 	}
 }
 
-void Renderer::draw_sprite_row(int prio, int y, int r, uint32_t *row)
+void Renderer::draw_sprite_row(int prio, int y, int r, uint32_t *row, uint8_t *tags, uint32_t *cols)
 {
 	const int n = m_n, ts = 8 * n;
 	for (int k = m_count - 1; k >= 0; --k) {
@@ -323,6 +333,12 @@ void Renderer::draw_sprite_row(int prio, int y, int r, uint32_t *row)
 				if (const int v = src[sc])
 					o[i] = det ? det[sc] : pal[v];
 			}
+			if (tags)
+				if (const int v = pix(&m_v.drawn[size_t(sp.data & 0x1ff) * 16], j, uint8_t(y - sp.y), sp.data & 0x8000,
+				                      sp.data & 0x4000)) {
+					tags[px] = uint8_t(2 + prio);
+					cols[px] = pal[v];
+				}
 		}
 	}
 }
@@ -388,26 +404,95 @@ void Renderer::render(const FrameRecord &rec, uint32_t *out, int stride)
 		const uint32_t back = c24[s.color(0x3e0 + bg_index * 2)];
 		const bool swap = s.regs[0x30] & 0x80;
 		const bool neg = s.regs[0x12] & 0x80;
+		const bool edge = m_edges && m_filter != Filter::Nearest && n >= 2;
+		uint8_t *tags = &m_tag[size_t(y * ngpc::kScreenW)];
+		uint32_t *cols = &m_ncol[size_t(y * ngpc::kScreenW)];
 		for (int r = 0; r < n; ++r) {
 			uint32_t *row = out + size_t(y * n + r) * size_t(stride);
+			const bool t = edge && r == n / 2;
+			uint8_t *tg = t ? tags : nullptr;
+			uint32_t *cl = t ? cols : nullptr;
 			if (y < wy || y >= wy + wh) {
 				std::fill(row, row + W, window);
+				if (t) {
+					std::fill(tags, tags + ngpc::kScreenW, uint8_t(0));
+					std::fill(cols, cols + ngpc::kScreenW, window);
+				}
 			} else {
 				std::fill(row, row + W, back);
-				draw_sprite_row(1, y, r, row);
-				draw_plane_row(swap ? 0 : 1, y, r, s, row);
-				draw_sprite_row(2, y, r, row);
-				draw_plane_row(swap ? 1 : 0, y, r, s, row);
-				draw_sprite_row(3, y, r, row);
+				if (t) {
+					std::fill(tags, tags + ngpc::kScreenW, uint8_t(0));
+					std::fill(cols, cols + ngpc::kScreenW, back);
+				}
+				draw_sprite_row(1, y, r, row, tg, cl);
+				draw_plane_row(swap ? 0 : 1, y, r, s, row, 1, tg, cl);
+				draw_sprite_row(2, y, r, row, tg, cl);
+				draw_plane_row(swap ? 1 : 0, y, r, s, row, 2, tg, cl);
+				draw_sprite_row(3, y, r, row, tg, cl);
 				std::fill(row, row + std::min(wx, ngpc::kScreenW) * n, window);
 				if (wx + ww < ngpc::kScreenW)
 					std::fill(row + std::max(0, wx + ww) * n, row + W, window);
+				if (t) {
+					const int l = std::min(wx, ngpc::kScreenW), rr = std::max(0, wx + ww);
+					for (int x = 0; x < ngpc::kScreenW; ++x)
+						if (x < l || x >= rr) {
+							tags[x] = 0;
+							cols[x] = window;
+						}
+				}
 			}
-			if (neg)
+			if (neg) {
 				for (int x = 0; x < W; ++x)
 					row[x] ^= 0xffffff;
+				if (t)
+					for (int x = 0; x < ngpc::kScreenW; ++x)
+						cols[x] ^= 0xffffff;
+			}
 		}
 	}
+	if (m_edges && m_filter != Filter::Nearest && n >= 2)
+		edge_pass(out, stride);
+}
+
+void Renderer::edge_pass(uint32_t *out, int stride)
+{
+	// EPX (Scale2x) corner rules on the composed native frame, at scale N: native
+	// pixel E with neighbours B (up), D (left), F (right), H (down); when B != H and
+	// D != F, a corner whose two neighbours share a colour (D == B: top left, ...)
+	// takes that colour over the pixels of E's N x N block whose far corner is inside
+	// the triangle cut by x + y = N / 2 (Scale2x's one pixel at N = 2, Scale3x's
+	// corner at 3, 3 pixels at 4, 10 at 8). Applied
+	// only where E or one of the two neighbours is of another layer than the rest:
+	// edges inside one layer are the per-tile filter's (and its pack art's) job.
+	const int n = m_n, W = ngpc::kScreenW, H = ngpc::kScreenH;
+	auto col = [&](int x, int y) { return m_ncol[size_t(std::clamp(y, 0, H - 1) * W + std::clamp(x, 0, W - 1))]; };
+	auto tag = [&](int x, int y) { return m_tag[size_t(std::clamp(y, 0, H - 1) * W + std::clamp(x, 0, W - 1))]; };
+	for (int y = 0; y < H; ++y)
+		for (int x = 0; x < W; ++x) {
+			const uint32_t E = col(x, y), B = col(x, y - 1), D = col(x - 1, y), F = col(x + 1, y), Hc = col(x, y + 1);
+			if (B == Hc || D == F)
+				continue;
+			const uint8_t te = tag(x, y), tb = tag(x, y - 1), td = tag(x - 1, y), tf = tag(x + 1, y),
+			              th = tag(x, y + 1);
+			// corner: neighbour colours a, b equal and != E, layers mixed
+			const struct { uint32_t c; bool on; int sx, sy; } corner[4] = {
+				{ D, D == B && D != E && (td != te || tb != te), 0, 0 },
+				{ F, B == F && F != E && (tb != te || tf != te), 1, 0 },
+				{ D, D == Hc && D != E && (td != te || th != te), 0, 1 },
+				{ F, Hc == F && F != E && (th != te || tf != te), 1, 1 },
+			};
+			for (const auto &c : corner) {
+				if (!c.on)
+					continue;
+				++m_stats.edge_corners;
+				// pixels whose far corner lies inside the triangle: 2 (i + j + 1) <= N
+				for (int j = 0; 2 * (j + 1) <= n; ++j)
+					for (int i = 0; 2 * (i + j + 1) <= n; ++i) {
+						const int ox = c.sx ? n - 1 - i : i, oy = c.sy ? n - 1 - j : j;
+						out[size_t(y * n + oy) * size_t(stride) + size_t(x * n + ox)] = c.c;
+					}
+			}
+		}
 }
 
 } // namespace cf2::hires

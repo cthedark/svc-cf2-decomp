@@ -10,13 +10,13 @@ seen. The pictures themselves are exported from the user's own cartridge into `w
 
 ## Inventory
 
-`tools/gfx/text_graphics.json` lists 186 items. The table below is generated from it by
+`tools/gfx/text_graphics.json` lists 189 items. The table below is generated from it by
 `tools/gfx/inventory_md.py` after `tools/gfx/export_text_graphics.py` has run.
 
 | Kind | Items | What |
 |---|---|---|
 | heading | 16 | the screen title in the top bar (MAIN MENU, CARD BATTLE, DATA SAVE, RARITY D / C, ...) |
-| button | 21 | the large menu buttons: 11 Japanese, and the highlighted forms (cursor on it) of 10 of them |
+| button | 24 | the large menu buttons: 12 Japanese, and the highlighted forms (cursor on it) of all 12 |
 | bubble | 11 | the help bubbles of the main, battle and deck-work menus: three lines of Japanese each, drawn as pictures, not text |
 | banner | 33 | duel and result banners (Set up, first select, 1st/2nd Attack, NEXT TURN CHANGE, K.O., WINNER, LOSER, GameSet, GET, BATTLE START, ACTION, REACTION, credits blocks), the trade machine's SEARCHING, CARD, OUT PUT ! |
 | label | 48 | small labels (BP/UP, CABLE, ALBUM, NORMAL, STEP 1-7 titles, tabs SNK/CAP/AC/RE, trade machine labels, ...), most of them only in the ROM |
@@ -26,7 +26,7 @@ seen. The pictures themselves are exported from the user's own cartridge into `w
 | font | 5 | ROM font glyphs that are lettering: BP SP UP, HP, SP, rarity badges S A B C D, coloured digits, and glyph 0x2D (ー) that the card lists draw themselves as the "no BP" dash |
 | icon | 3 | AC and NEW tags, the rarity letter icon |
 
-By language: Japanese 63, English 94, both 14, language-neutral 15. By source: 113 seen on
+By language: Japanese 66, English 94, both 14, language-neutral 15. By source: 116 seen on
 a screen sample, 15 story backgrounds (read from the ROM's background maps), 2 rectangles of
 the town map (background 16, read from its ROM map, `tools/gfx/town_map.py`), 5 groups of
 font glyphs, 11 tile runs whose layout is known (the town map place labels: 8 x 2 sprites,
@@ -35,8 +35,8 @@ script reaches yet: link play, endings and credits, status screens; NAME is on t
 entry screen but was not matched there; see notes-gfx.md).
 
 Japanese lettering that every language pack must replace: the title logo's game name,
-the 11 menu buttons and the 10 highlighted forms sampled (Give a card and Receive a card
-were never sampled highlighted, the first deck-work button never plain), the 11 help
+the 12 menu buttons and their 12 highlighted forms (the deck-work menu's plain Card menu
+and highlighted Give / Receive a card sampled by `deck_work_lit`, wave 10), the 11 help
 bubbles, the 7 tutorial step titles, the two kanji of the 1st/2nd Attack banners, the 16
 background place labels, the town map's 13 place labels (10 Japanese, 2 mixed, 1 English)
 and its katakana sign (`town.sign_shop`), the dash glyph `font.dash`, and one ROM-only
@@ -86,6 +86,9 @@ any frame). **Size** = the exported picture. **Layer**: p1/p2 scroll planes, spr
 | `btn.tutorial_lit` | battle menu button Tutorial, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | glossary_options 785 | 88x16 | p1 | p1:257 |
 | `btn.glossary_lit` | battle menu button Glossary, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | glossary_options 815 | 88x16 | p1 | p1:257 |
 | `btn.card_menu_lit` | deck work menu button Card menu (katakana, above Give a card), highlighted; its plain form was never sampled (cursor on it): tiles made at run time, keyed by position | ja | made at run time | deck_save 47440 | 88x16 | p1 | p1:257 |
+| `btn.card_menu` | deck work button: Card menu (katakana カードメニュー), plain (cursor on another button) | ja | 0x0D609D-0x0D61FD | deck_work_lit 1650 | 88x16 | p1 | p1:256 |
+| `btn.give_card_lit` | deck work menu button Give a card (カードをあげる), highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | deck_work_lit 1650 | 88x16 | p1 | p1:257 |
+| `btn.receive_card_lit` | deck work menu button Receive a card (カードをもらう), highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | deck_work_lit 1880 | 88x16 | p1 | p1:257 |
 | `btn.free_battle` | battle menu button: Free battle (katakana) | ja | 0x0A0D30-0x0A0ECE | glossary_options 715 | 88x16 | p1 | p1:256 |
 | `btn.link_exhibition` | battle menu button: Link exhibition (second row; not read) | ja | 0x0C1526-0x0C1686 | glossary_options 585 | 88x16 | p1 | p1:256 |
 | `btn.link_deathmatch` | battle menu button: Link deathmatch (kanji + katakana) | ja | 0x0D9920-0x0D9B26 | free_battle_win 585 | 88x16 | p1 | p1:256 |

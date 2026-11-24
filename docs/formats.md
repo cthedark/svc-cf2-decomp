@@ -411,7 +411,7 @@ Evidence and method: `docs/notes-duel.md` (2026-11-23). Code addresses are CPU a
 | Address | Size | Field | Confidence |
 |---|---|---|---|
 | 0x550E + card | u8 | copies owned (bits 0-6, at most 99; 0x209777 adds C copies) | confirmed by code |
-| 0x5ABC + 8 x page | 4 x u16 | Kido's stock, page 0 D, 1 C, 2 B, 3 A cards (sorted, 0 = none); the want list shows only the first (task +0x35) pages of (task +0x34) rows: 2 x 2 at zett1.sav | confirmed |
+| 0x5ABC + 8 x page | 4 x u16 | Kido's stock, page 0 D, 1 C, 2 B, 3 A cards (sorted, 0 = none); the want list shows rows 0..(task +0x34) of pages 0..(task +0x35) (both are the last index, 0x20C1DF wraps past them; set at 0x20F1CF: +0x34 = 2, +0x35 = 1, 2 from 30% album, 3 from 70%, see below). Correction (wave 10): the wave 7 reading "2 x 2 at zett1.sav" took these as counts; the list there has 3 rows of 3 pages | confirmed |
 | 0x5ADC | 4 x u16 | bargain-day stock (shown instead while flag 165 is set) | confirmed |
 | 0x5AE4-0x5AE7 | 4 x u8 | per-page counters; at 5 the page is drawn again (0x209B27) | likely |
 | 0x42F0 + n | u8 | wins against free-battle opponent n (0x208C84) | likely |
@@ -446,3 +446,11 @@ then its flag stays set; inputs are the 4 or 8 cards put in, 0x210630 lists them
 
 The names in text 5094 are the output cards' profile tags (texts 2879, 2884, 2924). All
 three outputs are 10-SP novelty action/reaction cards, not strong characters.
+
+Kido's want list pages (wave 10; code 0x20F1C4-0x20F1FF, 0x2124ED): the shop task sets
++0x34 = 2 (rows 0-2) and +0x35 = 0; with flag 165 (bargain day) that one page is the
+bargain stock 0x5ADC. Otherwise +0x35 = 1 (pages D and C), 2 when the album share is at
+least 30 (page B), 3 when it is at least 70 (page A). The share (0x2124ED) is 100 x the
+number of cards n = 1-424 whose byte 0x550E + n has bit 7 set (a card ever owned; 149 of
+424 = 35 at zett1.sav, counted in a RAM dump), divided by 424. Confidence: confirmed by
+code; the B page seen in a run (`work/bot10/w/wl1.log`: "3 pages of 3" from opp12_1.sav).

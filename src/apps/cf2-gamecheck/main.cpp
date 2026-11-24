@@ -247,11 +247,24 @@ int main(int argc, char **argv)
 	b.m = &mb;
 	std::map<int64_t, uint8_t> tick_pad;  // A's pad at the VBlank that released each tick
 	std::map<int64_t, uint64_t> tick_frame_a;
+	// The BIOS copies the pad to RAM 0x6F82-0x6F83 at every VBlank, busy ones
+	// included, and the next idle tick's sample shows the last copy. So B also
+	// gets A's pad at its other VBlanks, matched by (tick counter, n-th VBlank
+	// with that counter value); without this a button released during a busy
+	// stretch left B's copy one frame behind A's (bot_trade, docs/findings.md
+	// 2026-11-23). The game never reads the copy mid-tick, so this only changes
+	// the copy, not what the game logic sees.
+	std::map<std::pair<int64_t, uint32_t>, uint8_t> vblank_pad;  // (tick, n) -> A's pad
+	int64_t a_vb_tick = INT64_MIN, b_vb_tick = INT64_MIN;
+	uint32_t a_vb_n = 0, b_vb_n = 0;
 	long frame_a = 0;
 	ma.on_vblank_start = [&]() {
 		const uint8_t pad = script.buttons_at(uint64_t(frame_a));
+		const int64_t t = a.clock.update(tick_of(ma));
+		a_vb_n = t == a_vb_tick ? a_vb_n + 1 : 0;
+		a_vb_tick = t;
+		vblank_pad[{ t, a_vb_n }] = pad;
 		if (idle(ma)) {
-			const int64_t t = a.clock.update(tick_of(ma));
 			if (!tick_pad.count(t)) {
 				tick_pad[t] = pad;
 				tick_frame_a[t] = uint64_t(frame_a);
@@ -262,11 +275,20 @@ int main(int argc, char **argv)
 	bool pad_missing = false;
 	mb.on_vblank_start = [&]() {
 		const int64_t t = b.clock.update(tick_of(mb));
+		b_vb_n = t == b_vb_tick ? b_vb_n + 1 : 0;
+		b_vb_tick = t;
+		const bool release = idle(mb) && t != b.last_tick;  // the VBlank that starts B's next tick
 		auto it = tick_pad.find(t);
-		if (it != tick_pad.end())
+		auto vb = vblank_pad.find({ t, b_vb_n });
+		if (!release && vb != vblank_pad.end())
+			mb.set_pad(vb->second);
+		else if (it != tick_pad.end())
 			mb.set_pad(it->second);
 		else if (idle(mb))
 			pad_missing = true;
+		// entries of ticks B has passed are not needed any more
+		while (!vblank_pad.empty() && vblank_pad.begin()->first.first + 4 < t)
+			vblank_pad.erase(vblank_pad.begin());
 		sample(b);
 	};
 

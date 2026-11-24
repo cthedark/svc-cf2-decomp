@@ -73,6 +73,8 @@ timing or game state. `cf2-gamecheck` and `cf2-verify` are unaffected by constru
   transparent. Results are cached by content (the 12x12 index grid, filter, N).
   Confidence: confirmed by tests (`hires_filter`, a hand-worked Scale2x edge case) and by
   viewing the shots below.
+  - 2026-11-23 (polish worker): N = 5 and 7 now join each source pixel's two middle
+    sub-pixels of the 6x / 8x cascade instead of resampling ("Polish", EPX at N = 5 and 7).
 
 ### Render model measurements (renderer worker, 2026-11-23)
 
@@ -210,6 +212,15 @@ a /1 file plus these keys (everything else, including the item rules `require`,
   results with S = N; one S per pack is expected.
 - Native packs (/1, or /2 items without `hires`) keep working; at scale N their tiles are
   upscaled by the filter.
+- **PNG** (polish worker, 2026-11-23): `image` and `detail` may also be PNG files; the
+  reader picks the format from the file's first bytes, not its name. `image`: a greyscale
+  PNG (1, 2, 4, 8 or 16 bits; an alpha channel is ignored) whose stored values are the
+  indices 0-3 (a 2-bit PNG's 0-3 are read as 0-3, not scaled to 0-255). `detail`: an RGB
+  or RGBA PNG (alpha ignored). Palette PNGs are refused (the decoder expands them to RGB
+  and would lose the indices). `tools/hires/build_pack.py` writes 2-bit greyscale
+  `<id>.png` and RGB `<id>.d.png` by default (`--image-format netpbm` for PGM/PPM).
+  Decoder: stb_image v2.34 (`third_party/stb_image/`, public domain / MIT) in
+  `src/hires/png.cpp`, PNG only.
 
 ## Exactness test (must always pass)
 
@@ -274,8 +285,13 @@ game, the 2x2 cursor sprite replaced by four hi-res diamonds), `crop_8000_xbr4.p
 - Sprites have no neighbour ring from the planes, and smoothing never crosses palettes
   or layers, so a sprite drawn over a plane picture keeps a hard outline (by design for
   now).
+  - 2026-11-23 (polish worker): optional cross-layer edge pass, `Renderer::set_edges`
+    (`cf2-hires-check --edges`); see "Polish". Off by default; never with `nearest`.
 - `epx` at N = 5 and 7 is the 6x / 8x cascade resampled nearest: slightly uneven.
+  - 2026-11-23 (polish worker): fixed, the middle sub-pixels are merged instead; see
+    "Polish".
 - Hi-res art must be PGM/PPM; no PNG reader.
+  - 2026-11-23 (polish worker): PNG is read (stb_image); see "Pack format", PNG.
 - A mid-frame character/map write recomputes the pack selection for the whole of
   character RAM (hashes all 512 slots; not timed separately, inside the measured frame
   times above).
@@ -330,6 +346,11 @@ tools/hires/sheets.py --out work/hires/shots/x.png --ids card.001,story_bg.01 wo
   town map's own cells) before the most common variant. `solo` when one picture owns the
   key; whole pictures get `min_tiles` = 60% of their keys. One-colour tiles and cells a
   picture does not own get no art (the renderer's filter draws them).
+  - 2026-11-23 (polish worker): images are PNG by default (2-bit grey `<id>.png`, RGB
+    `<id>.d.png`); shared keys keep the tile's silhouette; the fallback of context
+    variants is their consensus; single-owner keys are `solo` in every listing; screens
+    (`export_screens.py`) give the loose tiles art; external upscalers take transparency
+    from scalex by default. See "Polish".
 
 Known upscalers the template can call (the user installs them; we recommend none; licenses
 as published by each project, check before use):
@@ -486,12 +507,175 @@ sample-en and the stress pseudo-locale (up to 2,754 runs recorded). `cf2 --lang 
 
 - The name entry grid of a names pack (`src/game/names.cpp`) packs its own strip and is
   not recorded: it is drawn by the filter.
+  - 2026-11-23 (polish worker): recorded now (grid cells and page labels); see "Polish".
 - Hangul and Latin keep the native advances (8 and 4 px), so Galmuri11's 12-px Hangul sits
   in a 16-px box at N = 2 with visible gaps; a pack that wants tighter text needs a native
   font with those advances (layout is the native one by design).
 - Text drawn by ROM code (no pack) and pictures of text are not touched; picture text is
   the hi-res art pipeline's job.
 - A tile rewritten more than once in one frame keeps only the last two writes.
+
+## Polish (polish worker, 2026-11-23, wave 10)
+
+Closes the known limits of phase 7. Evidence, methods and confidence: docs/notes-hires.md
+("Polish"). Screenshots (viewed): `work/hires/shots/polish/` (not committed). Packs are
+rebuilt in `work/hires/packs/`; the first PGM/PPM packs are kept for comparison in
+`work/hires/packs_v1/`.
+
+### PNG art
+
+- Renderer: `load_image()` (`src/hires/art.h`) reads PGM/PPM or PNG by content; PackArt
+  uses it for `image` and `detail`. Format rules: "Pack format cf2-gfx/2", PNG.
+- Tools: `tools/hires/hireslib.py` `write_index_png` (our own 2-bit greyscale writer:
+  Pillow writes greyscale only at 8 bits), `write_rgb_png` (Pillow), `read_image` (both
+  formats; undoes Pillow's scaling of low-depth grey). `build_pack.py --image-format
+  png|netpbm` (default png); `check_pack.py` and `sheets.py` read both.
+- Pack sizes. "Files": the summed sizes of the image files pack.json names;
+`du -sh` (disk blocks, many small files) in brackets. The final packs also hold the
+loose-tile screens below (about +4 % listings) and the other fixes of this wave:
+
+| pack | PGM/PPM (packs_v1) | PNG, final |
+|---|---:|---:|
+| nearest2 | 17.7 MB (19 MB) | 3.7 MB (6.0 MB) |
+| nearest4 | 62.5 MB (62 MB) | 3.8 MB (6.0 MB) |
+| scalex2 | 57.4 MB (59 MB) | 4.8 MB (8.4 MB) |
+| scalex4 | 225.1 MB (220 MB) | 6.9 MB (10 MB) |
+| xbr4 | 262.2 MB (255 MB) | 19.1 MB (22 MB) |
+
+- Loading `cf2-hires-check --frames 2 --hires xbr4`: 2.77 s wall with PGM/PPM, 2.57-2.68 s
+  with PNG; both about 450 MB resident (the decoded tiles: ~58,900 tiles of 32 x 32
+  indices plus RGB detail), so memory is set by the tiles in memory, not the files.
+  nearest4: 0.64 s -> 0.55 s.
+
+### Dark specks (inv.menu.main)
+
+- Cause: key `d7e48fa625b9da15` (a tile of indices 1 and 2) is shared by `card.105`,
+  `card.117`, `inv.menu.main`, `inv.menu.battle`, `inv.menu.deck_work` and
+  `inv.rom.welcome`. Whole pictures are listed first, so card.105's art came first; in the
+  card the upscaler's smoothing had turned 11 (scalex4) / 13 (xbr4) of its pixels into
+  index 0, which is transparent wherever that listing is drawn. On the menu those holes
+  show the back colour: the dark specks, in 4 cells (`tools/hires/foreign_art.py
+  --first`). The other marks (drips of the darker index under the "CF2" bar) are the same
+  effect through keys whose art differs between contexts: one context's edge smoothing
+  drawn next to other neighbours.
+- Where it shows: in `sheets.py`'s view (each cell took the first listing in the pack),
+  and in the game wherever the renderer takes a shared key's art from another active item
+  and no position-keyed listing of the picture applies. On the main menu itself the cells
+  are position-keyed (the item comes from a screen sample with known map cells), so the
+  game frame did not show these 4 specks: reload frame 600 with xbr4 v1 and now, the 4
+  cells are identical (`menu_xbr4_600.png`; 0, 9, 0, 68 pixels differ from nearest in
+  both). Confirmed for that frame; other screens not checked one by one.
+- Fixes in `tools/hires/build_pack.py`: (1) a key owned by several pictures gets **one**
+  art for all of them, the consensus of every art its cells got in any owner (pixels where
+  all agree, else the nearest upscale of the tile); a cell whose own art differs is
+  position-keyed where its map cells are known. Identical contexts keep their smoothing
+  (a portrait's body shared by its expressions); disagreeing contexts leave the tile as
+  it is there. (A first attempt kept the native silhouette of every shared tile; it made
+  the menu portrait's outline blocky, viewed, and was replaced.) (2) The fallback of a key
+  with context variants inside one picture is their consensus too (it was the most common
+  variant). (3) A key owned by one picture is `solo` in all its listings. `sheets.py` now
+  draws a picture as the renderer does while its item is active (its position-keyed
+  listings for its known map cells, then its own listings; `--first` gives the old view).
+- Result: `foreign_art.py --first` on inv.menu.main: 4 cells -> 0 (scalex4, xbr4); over
+  all cards, backgrounds, portraits, faces and inventory items (scalex4): 32 (v1) -> 11,
+  the 11 being cells an item does not own (drawn with their owner's art, as intended) or
+  shared keys where every owner's art agrees. `specks_crop_before_after.png`: first-listing
+  view, top v1, bottom now (native | scalex4 | xbr4): specks and drips gone; the first "0"
+  of "010111" is half smoothed (its contexts disagree on the other half).
+- Cost: shared keys that fall back to nearest where contexts disagree: 5,027 keys /
+  75,775 pixels (scalex4), 5,736 / 90,338 (xbr4); scalex4 mean error 0.015 -> 0.022.
+
+### Loose tiles
+
+- `tools/hires/export_screens.py`: the 2,502 loose tiles (non-uniform, in no exported
+  picture) exported in context as 185 screen pictures (`screen.<script>.<frame>`, picked
+  greedily from 3,579 samples of `work/gfx/scan/` until all 2,502 are covered): both
+  planes as whole 32 x 32 maps with their map cells (`vcell`) and the sprites. Every cell
+  is exported as context; only the loose tiles are owned, each by exactly one screen, so
+  they are listed once and `solo`. Then `upscale.py --in work/hires/export_screens/pictures
+  ... --name NAME_screens` and `build_pack.py up/NAME up/NAME_screens --name NAME` (one pack
+  from several upscaled directories; whole pictures, then inventory, then screens).
+  `check_pack.py` accepts screen keys that are not in the ROM (68 tiles the game makes at
+  run time).
+- Coverage (`tools/hires/coverage.py`): tiles seen on screen with art **13,575 of 16,077
+  (84.4 %) -> 16,077 of 16,077 (100 %)** in every pack (11,604 whole-picture, 1,971
+  inventory-only, 2,502 loose). Listings: nearest +2,502; scalex4 +2,841; xbr4 +2,903
+  (context variants position-keyed by map cell).
+- External upscalers and transparency: with the screens, xbr's blend of thin 1-pixel lines
+  with the key colour made white rims transparent (the duel's mini card back) and, through
+  detail art, drew green key-colour fringes on text. `build_pack.py --silhouette scalex`
+  (default for external upscalers) takes index 0 from our Scale2x/3x of the layer and the
+  colours from the upscaler; detail pixels nearer the key colour than their own index's
+  colour take that colour. xbr4: 1,226,766 pixels' transparency follows scalex, 541,146
+  detail pixels fixed; transparent pixels where the native card is opaque now match
+  scalex4 (1,305,403 vs. 1,304,893; xbr4 v1 1,183,962). `--silhouette upscaler` keeps the
+  old behaviour.
+- Shots: `loose_xbr4_008000_crop.png`, `loose_xbr4_014840_crop.png`,
+  `loose_xbr4_002400_crop.png` (story_duel, xbr4 v1 vs. now, `--filter nearest`: duel name
+  plates, slot frames, the dotted line, text box frame and the katakana names now have xbr
+  art; before they were blocky), `loose_edges_*.png` (scalex4 with `--filter epx`: little
+  visible change, the filter already smoothed these tiles in the same way).
+
+### Edges across layers (`--edges`)
+
+- `Renderer::set_edges(true)`: while drawing, the renderer keeps per native pixel the layer
+  that drew it (back/window, back plane, front plane, sprites by priority) and its native
+  colour (from the tile as the K2GE draws it, not the art). After the frame, EPX rules run
+  on those composited colours: a native pixel E with neighbours B, D, F, H, B != H and
+  D != F, and a corner pair equal and different from E (D == B: top left, ...) gets that
+  colour over the pixels of its N x N block whose far corner is inside the triangle
+  x + y <= N / 2 (1 pixel at N = 2 and 3, 3 at 4, 10 at 8), **only when E and that pair
+  are not all of one layer** (inside a layer the per-tile filter and pack art decide).
+  With `Filter::Nearest` (or N = 1) the pass does nothing, so exactness holds by
+  construction; test `hires_edges` checks that and a hand-worked L of two sprites over a
+  plane.
+- Effect, story_duel x4 epx (`epx_edges/`): 371, 697 and 262 hi-res pixels change at
+  frames 2400, 8000 and 14840 (portrait sprites over plane 1, duel cursor and cards).
+  Crops: `edges_002400_zoom.png` (epx | epx + edges | changed pixels),
+  `edges_002400_portrait.png`, `edges_008000_cursor.png`. A modest change: the per-tile
+  filter already rounds sprite corners against transparency; the pass adds the rounding
+  that needs the colour on the other layer (diagonal joins, steps where a sprite meets a
+  plane picture).
+- Cost: `--time 4 --filter epx` story_duel 20,000 frames: 2.77 -> 3.04 ms/frame mean
+  (+10 %; the machine was busy with other workers, so absolute times are ~4x the
+  renderer worker's idle numbers).
+- Not in `cf2` yet: the app worker owns its options this wave; wiring is one line,
+  `hires.set_edges(...)`, plus an option.
+
+### Hi-res text gaps
+
+- `src/game/names.cpp`: `record_run()` reports the name entry grid (one run per cell, the
+  glyph at its centred pen) and the three page labels (one run each) to the draw records,
+  only while records are on; no bus access, no timing change. name_entry_hangul with
+  `lang/names-ko.json` up to frame 1100: 46 runs, 132 text tiles served
+  (`names/names_grid_nearest_vs_hires.png`: the jamo grid and labels from CF2 Hi 16).
+- `cf2-hires-check --lang FILE` now wires the language as `cf2` does: strings, override
+  packs, its `"hires"` packs and the hi-res text layer as the first art provider of
+  `_hires.png` and `--time` (`--no-hires-text` turns it off; checked renders never use it).
+  `_hires.png` is written with packs, text or `--edges` and uses `--filter` when given
+  (epx otherwise, as before).
+- Korean sample with packs and hi-res text at x4 (`ko_xbr4/`, `ko_scalex4/`, story_duel
+  frames 480 and 14840, `--lang lang/sample-ko.json --hires work/hires/packs/xbr4`):
+  dialogue in Hangul + Latin + digits in the hi-res font inside the pack-smoothed text box;
+  the duel name plate with the Korean name over the xbr face. 78 runs, 33 tiles served.
+
+### EPX at N = 5 and 7
+
+- Before: the 6x / 8x cascade was resampled from each output pixel's left/top edge, which
+  drops the last sub-pixel of every source pixel: right and bottom corners lost part of
+  their rounding. Sampling pixel centres was tried and is not enough (it drops a middle
+  sub-pixel of an even count, still not mirror-symmetric: `hires_filter_odd` failed in 40
+  of 40 random tiles at N = 5 and 30 of 40 at N = 7).
+- Now (`src/hires/filter.cpp`): each source pixel's N + 1 sub-pixels become N by joining
+  the two middle ones; a joined pair (or 2 x 2 block) keeps E (the source pixel's index)
+  if any of them is E, else the smallest index. Mirror- and transpose-symmetric like the
+  rules, and every edge sub-pixel survives. `hires_filter_odd`: 0 differences under
+  mirroring and transposition at every N = 2-8 over 40 random tiles (with transparent and
+  other-palette rings). `epx_5678_crop.png`: x5 to x8 side by side.
+
+### Gates (2026-11-23, tree with all three workers' edits)
+
+See docs/notes-hires.md ("Polish", Gates) for the numbers.
 
 ## Contract changes
 
@@ -503,3 +687,11 @@ sample-en and the stress pseudo-locale (up to 2,754 runs recorded). `cf2 --lang 
   comes from the indexed art, so detail and indexed art make the same layer decisions.
   Image files are binary PGM/PPM (netpbm), not PNG: the renderer has no PNG decoder and
   the project bundles no zlib; the pipeline converts with any image library.
+- 2026-11-23 (polish worker): images may also be PNG (greyscale indices, RGB detail),
+  detected by content; netpbm keeps working. The decoder is vendored stb_image (public
+  domain / MIT, `third_party/stb_image/`), so the project still bundles no zlib of its
+  own. Reason: the PGM/PPM packs were 19-255 MB; as PNG 6-22 MB.
+- 2026-11-23 (polish worker): an optional cross-layer edge pass (`Renderer::set_edges`)
+  is the one place smoothing crosses layers: it works on composited native colours after
+  the frame is composed and never changes layer order, windows or line ranges; with the
+  nearest filter it is off, so the exactness test is unchanged.

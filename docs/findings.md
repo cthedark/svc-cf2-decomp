@@ -258,3 +258,24 @@ A dated evidence log. Every entry names the method used and a confidence level
   - Gap: `cf2` wires both hi-res art packs and the text layer; `cf2-hires-check` loads
     packs but not the text layer, so headless shots of both together need `cf2` or a
     small change to the check tool.
+- Wave 10 (polish). Parent re-check: ctest 72/72 with and without ROM; LOCKSTEP OK
+  story_duel 47,400 frames; gamecheck all routines poisoned, no pack: story_duel 47,353,
+  reload 3,259 ticks, 0 differing; hi-res exactness (scales 1-8, nearest) story_duel and
+  deck_save 0 pixels differ, nearest4 pack 0 differ; state hash unchanged.
+  - App (`docs/playing.md`, `src/apps/cf2/`): settings file, in-game menu, remappable keys
+    and gamepads, crash-safe per-ROM saves (temp + rename + .bak), 59.95 Hz clock with
+    audio rate control, install target. Worker ran ctest, lockstep, hi-res exactness and a
+    cf2 save byte-identical to the interpreter's on macOS arm64, Linux arm64 and x86-64
+    (Docker, x86-64 via Rosetta) and Windows x86-64 (mingw + Wine). The gamecheck joypad
+    copy (0x6F82) now gets A's pad at every matching VBlank, so the artifact is gone.
+  - Hi-res: PNG art (stb_image, public domain/MIT), packs 3.7-19 MB (were 18-262 MB);
+    every tile seen on screen has art (16,077 of 16,077); shared keys get one merged art
+    (fixes the specks); optional cross-layer edge pass (`--edges`, wired into `cf2` by the
+    parent); name entry grid in the hi-res text layer; symmetric EPX at x5/x7.
+  - Bot (`docs/notes-duel.md`): opponent 16 won 11 of 33, then 20, then 17 (2 of 18), the
+    last story duel: the ending ran (`bot_opp17`, frame 566,482; flags 55 and 220-238 set).
+    Post-ending: G.レディ (opponent 18, `bot_opp18`), support hint menu reached
+    (`bot_hints`, 27 SNK hints drawn). Measured string room 1,764 -> 2,033; never drawn
+    345 -> 24 (only the debug labels). Coverage 58.8% of known functions. `bot_opp17`
+    LOCKSTEP OK for 575,700 frames from `opp12_1.sav`. The worker ran out of turns before
+    its report; its notes were complete and the parent re-checked the tree.

@@ -1,7 +1,8 @@
 # Building on macOS, Linux and Windows
 
 What each platform needs, the commands, and how to check a build. What has actually
-been run where, with evidence: `docs/notes-platforms.md`.
+been run where, with evidence: `docs/notes-platforms.md`. For players (running `cf2`,
+its menu, settings and saves): `docs/playing.md`.
 
 ## Requirements
 
@@ -9,7 +10,9 @@ been run where, with evidence: `docs/notes-platforms.md`.
 - A C++20 compiler. Run so far: Apple clang 21, clang 18, GCC 13 and 15, mingw-w64
   GCC 13. Written for, not yet run: MSVC 2022 (17.x), clang-cl.
 - SDL3 for the windowed apps (`ngpc-play`, `cf2`). Optional: without it, and with
-  `-DNGPC_FETCH_SDL3=OFF`, only the windowed apps are skipped.
+  `-DNGPC_FETCH_SDL3=OFF`, only the windowed apps are skipped. A downloaded SDL3 is
+  built static, so the programs need no SDL library at run time; a Homebrew or
+  distribution SDL3 is linked as a shared library.
 - Your own ROM for anything recompiled (`-DCF2_ROM=...`). Never needed for the tool,
   the runtime or the tests.
 
@@ -97,6 +100,21 @@ Wine, pass a host build of the tool, `-DCF2_RECOMP_EXECUTABLE=/path/to/cf2-recom
 (its output is the same on every host), and copy the `.exe` files to Windows to run
 them. The executables are linked statically and need no mingw DLLs.
 
+## Installing (cf2 for players)
+
+```
+cmake --install build --prefix DIR            # add --config Release for Visual Studio builds
+```
+
+gives `DIR/bin/cf2` and `DIR/bin/ngpc-play` (`.exe` on Windows), `DIR/share/cf2/lang/`
+(language files), `DIR/share/cf2/third_party/cf2mono8` and `cf2hi16` (fonts with their
+licenses) and `DIR/share/doc/cf2/playing.md`. `cf2` finds `lang/` and the fonts in
+`../share/cf2` next to itself, next to itself, or in the source tree (a build-folder
+run), so a build folder works without installing. Without `CF2_ROM` only `ngpc-play`
+is installed. The installed `cf2` contains code generated from your ROM: keep it to
+yourself. On Windows, `cf2.exe` is a window program (no console window); its messages
+go to `cf2.log` in the settings folder, and to the console when started from one.
+
 ## Checking a build
 
 - `ctest` (no ROM): the machine-model unit tests, `fiber` (the recompiled CPU's stack
@@ -110,6 +128,25 @@ them. The executables are linked statically and need no mingw DLLs.
   ./build/cf2-verify --rom "rom/<your rom>.ngc" --frames 47400 --input tests/inputs/story_duel.txt
   ./build/cf2-verify --rom "rom/<your rom>.ngc" --frames 51040 --input tests/inputs/deck_save.txt
   ```
+
+- The hi-res renderer's exactness (0 pixels may differ):
+
+  ```
+  ./build/cf2-hires-check --rom "rom/<your rom>.ngc" --input tests/inputs/story_duel.txt --check cycle --frames 3000
+  ```
+
+- `cf2` itself without a screen (SDL's dummy drivers): play the `deck_save` script as fast
+  as possible with a throw-away settings folder; it must write a save identical to the
+  one `ngpc-run --input tests/inputs/deck_save.txt --frames 51040 --save PATH` writes:
+
+  ```
+  SDL_VIDEO_DRIVER=dummy SDL_AUDIO_DRIVER=dummy ./build/cf2 --home work/cf2-smoke \
+      --rom "rom/<your rom>.ngc" --input tests/inputs/deck_save.txt --turbo --frames 51040
+  ```
+
+  `--ui "N:KEY,..."` presses keys at loop step N (`drop=PATH` drops a file on the window)
+  and `--shot N:FILE.png` saves the window, to test the menu the same way (usage in
+  `src/apps/cf2/main.cpp`).
 
 ## Linux and Windows builds on a Mac (how the results in notes-platforms.md were made)
 
@@ -126,5 +163,7 @@ docker run --rm --platform linux/amd64 \
 ```
 
 For Windows, an `ubuntu:24.04` image with `g++-mingw-w64-x86-64-posix` and `wine`
-runs the mingw build above, Wine included. Rosetta and Wine are not the real
+runs the mingw build above, Wine included. Give the container a UTF-8 locale
+(`-e LANG=C.UTF-8`): with the default C locale Wine cannot create files with non-ASCII
+names, and the `app_config` test (which saves settings under a Korean file name) fails. Rosetta and Wine are not the real
 platforms; see the untested list in `docs/notes-platforms.md`.

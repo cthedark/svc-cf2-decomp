@@ -1,0 +1,31 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# DECK WORK, then the cursor on each button in turn with a long wait, so screen
+# samples show the highlighted forms of カードをあげる (Give a card) and カードをもらう
+# (Receive a card); then back to the main menu. Bot worker, wave 10.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 240
+wait 100
+tap A g80             # CONTINUE
+wait 240
+wait 200
+mark main-menu
+tap down g30          # STORY, BATTLE, DECK WORK
+tap down g30
+wait 30
+tap A g60             # DECK WORK
+wait 240
+wait 70
+mark card-menu-lit
+tap down g26          # カードをあげる
+wait 200
+mark give-lit
+tap down g26          # カードをもらう
+wait 200
+mark receive-lit
+tap up g26
+wait 100
+tap up g26            # back on カードメニュー
+wait 100
+tap B g80             # main menu
+wait 300

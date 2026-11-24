@@ -696,3 +696,191 @@ attacks), eval `work/bot7/ev1` (6 seeds). Counted from the logs:
 - Kido's want list offers 2 x 2 cards here; what opens the B/A pages is not known.
 - ダブルKO, とっこう, ちゅうかだん (two targets or a hand choice) and the ■ abilities without
   a target (まい: discard the hand, draw one more) are still not played.
+
+## 2026-11-23 (wave 10): opponents 16, 20, 17; Kido's pages; bargain day
+
+Tools (`work/bot10/`, git-ignored): `run.sh` (one bot run from a copy of a save, any
+build or binary copy), `places_all.py` (the town place table for every map number),
+`prov.py` (ROM provenance of sample cells), `--bot watch:brief` replays of a run's
+recording. Build dirs `work/build-bot10` (interpreter; baseline runs and replays) and
+`work/build-bot10-recomp` (bot iterations; each iteration's `ngpc-run` copied to
+`work/bot10/bin3` ... `bin6` so running jobs keep their binary). Frames are 0-based input
+frames of the run named; runs start from a copy of `work/bot/opp12_1.sav` unless noted.
+
+### Opponent 16 and the next duels with the wave 7 bot
+
+- Five runs of the unchanged wave 7 bot (b101-b105, `deck=1,save=1,grind=8,trades=20,
+  shopany=1`, seeds 101-105, 700,000 frames): opponent 16 (ロボマント, MUランド, 3000 HP
+  each) **won 3 of 5 at the first try** (b101 53,085, b103 34,085, b104 75,994), and 3 of 5
+  later tries. After it the story goes to **opponent 20** (won by b101 86,544, b103 68,558,
+  b104 after a loss), then **opponent 17** (lost 13 of 14 in the b runs; b103 won it at its
+  4th try, 566,482, 32 turns, HP 800 left), then **opponent 18** (b103 lost, 597,703).
+  Wave 7's two losses to opponent 16 were bad deals, not a wall. Confirmed (logs
+  `work/bot10/w/b10*.log`).
+  Correction (same day, `work/bot10/tally.py`): the b runs lost opponent 17 12 times of
+  13, not 13 of 14; and beating 17 ended the story (the ending ran, see below), so
+  opponent 18 is a post-ending optional duel, not the next story duel.
+- The towns places stay the ten of map 0x10 (every run, all opponents so far).
+
+### What lost to opponent 17 (b101)
+
+- Turns 18-28 of b101's first try (94,700-114,297): our field held three damaged
+  characters (60, 4, 148 at 100 BP each), the opponent's three 700-1000 BP characters did
+  not attack, and the bot ended every turn while its hand grew to 10 cards with 600-800
+  BP characters in it (no free slot to play them). Then the opponent attacked and won.
+  Confirmed (log lines of turns 18-36).
+- Other losses: the opponent's クラウザー (18, A 1200) and 900-1300 BP characters against
+  our 500-800 deck; fast losses in 6-9 turns. Likely mostly the deck.
+
+### Bot changes (wave 10)
+
+- **Stalled field** (`stall_breaker`, duel.cpp; unit test `bot_stall`): the policy counts
+  own turns that start with our three slots full and both HP unchanged since the last
+  one (`TurnMemory::stall_turns`, logged "stalled field: N turns"); from 2 such turns,
+  when `choose_attack` finds nothing and a hand character is 300+ BP above our weakest
+  ready one, that weakest attacks alone, so its counter frees the slot. Seen firing in the
+  n20x runs (1-3 times per run). Confirmed (logs); its effect on win rates is not
+  measurable from these few duels.
+- **■ abilities without a target** (`choose_ability`; unit test `bot_ability_self`):
+  Eチェイサー (effect 17, card 116: discard the hand, 100 damage per card to every other
+  character) when the opponent loses at least 600 more (BP + 250 per KO) than we do, the
+  hand counted at 80 a card; ふしちょう (44, card 101: KO itself, 100 HP per hand card)
+  at HP <= 1200 with 4+ cards; へんげのじゅつ (29, card 4: discard the hand, draw one more)
+  when no hand character has 600+ BP. Target -1: after text 1021 and the user the game
+  needs no target. `deck_value` gives effect 17 +200. Not seen running in this wave's logs
+  (no "menu: ability" line): these cards were rarely on the field with the condition met.
+  Guess for the flow; unit-tested only.
+- **ダブルKO** (337, two targets; `OwnAction::target2`): our least valuable character
+  for the opponent's strongest when that one is 500+ BP stronger. The policy's target
+  screen takes `target` first and `target2` once a target was answered (or when the mask
+  refuses the first). Seen working: m301 frame 43,337-43,411 "target: A at 0", "target: A
+  at 5"; the next turn our 200-BP うきょう (35) and their ギース (19, 1400) were gone and
+  337 had left the hand. Confirmed (log). Ranked 450 in the deck plan (below バカンス): at
+  600 it displaced two バカンス, and the m30x runs with that deck won 0 of 11 tries
+  against opponent 16 (b/n runs 6 of 13); the cause is not proven (likely noise plus the
+  lost バカンス).
+- **retrade=N**: after every N duels won, the trade machine and Kido's shop may be used
+  again and the next town walk goes to place 7 first. Seen: n203 "retrade" at 143,707,
+  s421 trades after opponent 18 (frame 98,397). Confirmed (logs).
+- **Refusals** 1335 ("… は攻撃できない!"), 1337 ("「…」により、BP800以上のキャラを場に出せ
+  ない!"), 1341 ("このターンの間は応戦できない!") are now errors (the card is dropped for the
+  turn). Before, m304 placed the same 800-BP card under 1337 for 180,000 frames
+  (60,000-245,000). Confirmed (log).
+- **Kido's want list**: rows and pages are +0x34 + 1 and +0x35 + 1 (docs/formats.md);
+  the bot read 2 x 2 before and now sees 3 rows of 3 pages from opp12_1.sav
+  (`work/bot10/w/wl1.log` 6,058: "10 174 408 23 38 42 25 334 411", page 2 the B stock).
+  Before the first deck make the owned and planned tables were empty, so `shopany`
+  could never pay for a B/A card; the list now reads the collection (0x550E + card) and
+  plans from it.
+- **Bargain day** (text 578 "今日は、とくべつバーゲンセールだ!", flag 165, stock 0x5ADC):
+  the bot did not know this list: p401 (from b103's end save) pressed A on it for 300,000
+  frames (`--bot watch:brief` replay: text 578 with the want-list task at 0x20F3DC right
+  after the exchange at 5,946), and p402-p405's logs stop the same way after their
+  exchanges (likely the same). It is now a want list where any card costs three
+  C-or-better cards; nothing worth it -> B. bg2 (seed 401): "want list (1 pages of 3): 5
+  161 232", took **リュウ (161, A 1000)** at 5,672, exchange done at 5,929, リュウ in the
+  next deck plan. Confirmed (log). What sets flag 165 at that point was not traced.
+- **ロボマント's rematch** (menu 6231 "はやく、カードを出すロボ!" after declining 6001 at
+  MUランド): accepted before (only 5000-6199 were declined), giving a duel with no CARD GET
+  (q412 134,418-148,858). Now declined like the other revisit talks.
+- The duel start log line now ends with "(flags N)", the number of story flags set
+  (0x5A64-0x5AE3), to tell a story step from a rematch.
+- `m_want_pick` is cleared after each exchange (it was kept for the whole run, so a
+  second exchange reused the first pick).
+
+### The story is cleared in `bot_opp17`; opponent 18 is an optional duel
+
+- At the save `bot_opp17` writes (opp17_1.sav) story flag 55 and flags 220-238 are set
+  (RAM dump at frame 1,310 of a run from opp18_1.sav: flag 55 = 1, flag 100 = 1, 19 of
+  flags 220-238; zett1.sav: all 0). Flag 55 and 220-238 are set only by the task scene 32
+  starts (wave 7), so **beating opponent 17 at 566,482 of `bot_opp17` was the last story
+  duel and the ending ran** (the bot was next at the main menu, 575,202, then saved).
+  Confirmed (flags); frames of the ending: see "Furthest point" below.
+- Correction to wave 7 ("support hints need flag 55 (most likely the story cleared), so
+  not reachable soon"): they are reachable now. CF SCHOOL's club room offers 5035 (with
+  援護のヒント) from b103 578,234 on; every earlier club room visit of the b runs showed
+  5031. Confirmed (logs).
+- Opponent 18 (G.レディ, 理事長室, 3000 HP each) is a revisit-talk duel: texts 5187 "さぁ!
+  勝負よ!", 5189 after a win, 5190 "また私と勝負したかったら … フリーバトル" (shown after the win,
+  `--bot watch:brief` replay of `bot_opp18` from 43,830: texts 5188-5193). It is not
+  declined because it has no menu. After it the bot found no story duel: t431-t438 (from
+  opp18_1.sav, 1,000,000 frames each) only met opponent 17 again in MUランド's
+  C.O.Fアジト room (menu 6203 item 0, no menu to decline; story flag count unchanged, 229,
+  after t435's win at 94,221) and free battles. Confirmed (logs). What the post-ending
+  story offers besides rematches was not found.
+- Rematch rule (new): a story duel against an opponent already beaten in the run is a
+  rematch; the room it came from (menu, item) is not entered again, and rematch wins do
+  not reset the town visit counts. t435 140,109: "rematch with opponent 17: room 6203 item
+  0 not entered again". Confirmed (log).
+
+### Support hints (`hints=1`)
+
+- The flow, seen running (h1, h3 from opp18_1.sav; `--bot watch:brief` replay and RAM
+  dumps of frames 1,310-1,690, frames viewed `work/bot10/hintshot/`, `work/bot10/tabx.png`,
+  `tabx2.png`): club room 5035 item 2 -> 5090 たのむ -> 5091 -> the **CARD CHOICE** list
+  (task waiting at 0x24C5CE-0x24C6B0; record +0x42 = the card under the cursor, 5 rows a
+  page, LEFT/RIGHT pages, UP from the top row to the tab row SNK / CAP / AC / RE, RIGHT
+  there the next tab, DOWN back into the list; B leaves the list) -> A -> text 14
+  "「…」でいいですか?" yes -> 3200 "「{card}」か…" and 3200 + card -> 5092 -> 5093 ある / ない.
+  Confirmed.
+- The bot (new list rule): A on the first card under the cursor it has not asked about,
+  else DOWN (every 9th press RIGHT), the CAP tab after 60 presses with nothing new, done
+  60 presses later. h3: **27 hints** (cards 15 ... 158, all SNK characters) by 18,325, then
+  the CAP pass found no card (19,433-20,470; the tab switch presses were made, but no CAP
+  card came under the cursor: likely the 6 UPs from a lower row wrap past the tab row;
+  not checked) and "support hints done (27 cards)" at 20,525. Recorded as
+  `tests/inputs/bot_hints.txt`. Confirmed (log, probe).
+
+### Furthest point, scripts and saves
+
+- Furthest story point: the ending after opponent 17 (`bot_opp17`, 566,482 on); the
+  furthest duel won after it: opponent 18 (`bot_opp18` 43,826). Viewed
+  (`work/bot10/furthest.png`, frames of `bot_opp18`): 7,300 our いおり played against
+  G.レディ (HP 3000 each), 8,200 しゅりゅうだん on G.レディ, 43,600 G.レディ HP 0 beside our
+  みこと, 43,900 理事長室 G.レディ "また私と", 44,300 CFスクール屋上 トラヲ "あ～ン?", 54,500 the
+  town map with ALBUM 214/424.
+- New chained scripts (tests/inputs/README.md rows): `bot_opp17` (from opp12_1.sav,
+  575,700 frames, writes opp17_1.sav; replay: every duel 14 frames earlier than live, the
+  same results), `bot_opp18` (from opp17_1.sav, 67,000 frames, writes opp18_1.sav; the
+  interpreter and the recompiled build give identical saves), `bot_hints` (from
+  opp18_1.sav, 21,200 frames, no new save). Also `deck_work_lit` (from the deck_save
+  save; docs/notes-gfx.md).
+- Duels in this wave's runs (`work/bot10/tally.py` over the logs; free battles left
+  out). Story, from opp12_1.sav (runs b, n, m, r): opponent 16 **11 won of 33** (m runs 1
+  of 12), opponent 20 8 of 12, opponent 17 (the last story duel) **2 of 18** (b103,
+  n203). After the ending (runs q from b103's end save, s from opp17_1.sav, t from
+  opp18_1.sav, and b103/n203 after their wins): G.レディ (18) 2 of 7; rematches of 17 8 of
+  28, of 16 3 of 4. eval.sh against opponent 17 from b101's end save, seeds 1-6: the wave
+  7 bot 1 of 6, this wave's bot (bin3) 1 of 6, four of the six duels identical (the new
+  rules did not fire there). Confirmed (logs, `work/bot10/ev_old.txt`, `ev_new.txt`).
+
+### Measurement (wave 10)
+
+- `BUILD=work/build-bot10 OUT=work/bot10/probe tools/l10n/probe_all.sh` (20 scripts:
+  the 9 hand-made and the 11 bot scripts of wave 7), then `tools/l10n/export.py --probe`
+  with those (before) and with `bot_opp17`, `bot_opp18`, `bot_hints`, `deck_work_lit`
+  added (after), `tools/bot/layout_counts.py --before`: measured **1,764 -> 2,033**
+  (story 660 -> 814, support hints 0 -> 28, card names 335 -> 366, card text 192 -> 213,
+  card abilities 139 -> 153, card profiles 155 -> 161, battle 156 -> 161, story menus 13 ->
+  18, system 43 -> 46, speaker names 25 -> 27); kind default 1,773 -> 1,825; never drawn
+  **345 -> 24** (only the 24 debug labels: the support hints now have measured
+  neighbours, so the 293 not shown get the kind's default). `deck_work_lit` draws no text
+  (0 draws). Confirmed (`work/bot10/exp_before/ja.json`, `exp_after/ja.json`).
+- Coverage (`tools/coverage_diff.py`; before = the wave-7 set `work/bot6/cov_before`,
+  `work/bot6/cov_new`, `work/bot7/cov`; after = plus `bot_opp17`, `bot_opp18`,
+  `bot_hints`, `deck_work_lit`): functions 2,040 -> 2,110 of 3,589 (56.8% -> 58.8%),
+  decoded instruction bytes 148,463 -> 154,906 of 286,688 (51.8% -> 54.0%).
+  `config/runtime_functions.txt` 781 -> 838 entries (all kept; 3 changed kind C -> Cj).
+- `cf2-verify --save` (work/build-bot10-recomp): **bot_opp17 from opp12_1.sav LOCKSTEP OK,
+  575,700 frames** (99.548% native). Confirmed (`work/bot10/verify_bot_opp17.log`).
+
+### Open issues (wave 10)
+
+- The post-ending story: after the ending and G.レディ the bot found only rematches; what
+  else the cleared game offers (and whether more story text exists there) is not known.
+- Support hints: 27 SNK characters; the CAP tab pass did not reach a CAP card (the tab
+  switch needs the list's row to be read first); 293 hint texts not drawn.
+- The no-target ■ abilities and the stall breaker are unit-tested but not seen deciding a
+  duel; ちゅうかだん (hand choice) and とっこう are still not played.
+- What sets flag 165 (bargain day) and the counter 0x5AE4 + page that redraws Kido's stock
+  were not traced.

@@ -49,6 +49,9 @@ struct PolicyOptions {
 	// Kido's want list: also take B/A cards when enough spare cards of that rarity or
 	// higher are owned to pay for them (three each).
 	bool shop_any = false;
+	// After every this many duels won (0 = never), the trade machine and Kido's shop
+	// may be used again, and the next town walk goes to the trade machine first.
+	int retrade = 0;
 	// Debugging: append work RAM 0x4000-0x6FFF (0x3000 bytes) per frame from
 	// frame dump_from to dump_to into dump_path (the ram.bin layout of --oracle-dump).
 	uint64_t dump_from = 0, dump_to = 0;

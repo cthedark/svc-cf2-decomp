@@ -4,8 +4,14 @@
 //   ngpc-play --rom PATH [--save PATH] [--scale N] [--lang ja|en]
 //
 // Keys: arrows = d-pad, Z = A, X = B, Enter = Option, Esc = quit.
-// Frames are paced by the audio queue (59.95 Hz video, 48 kHz audio).
+// A developer frontend for the machine model; players use cf2 (docs/playing.md).
+// Frames are paced by the wall clock at 59.95 Hz whatever the display does; audio
+// keeps in sync by nudging its playback rate (src/apps/cf2/pacer.h). --save
+// files are written crash-safely (temp file + rename, src/apps/cf2/savefile.h).
 #include "ngpc/machine.h"
+#include "pacer.h"
+#include "savefile.h"
+#include "fileutil.h"
 
 #include <SDL3/SDL.h>
 
@@ -50,8 +56,13 @@ int main(int argc, char **argv)
 		std::fprintf(stderr, "%s\n", err.c_str());
 		return 1;
 	}
-	if (!save_path.empty() && std::filesystem::exists(save_path))
-		m.flash(0).load_dirty(save_path);
+	if (!save_path.empty()) {
+		std::string used;
+		if (!cf2app::load_save(save_path, m.flash(0), &used, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+	}
 	m.reset();
 
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
@@ -77,8 +88,9 @@ int main(int argc, char **argv)
 	else
 		std::fprintf(stderr, "no audio: %s\n", SDL_GetError());
 
-	const uint64_t frame_ns = uint64_t(1e9 * ngpc::kCyclesPerLine * ngpc::kLinesPerFrame / ngpc::kCpuClock);
-	uint64_t next = SDL_GetTicksNS();
+	cf2app::Pacer pacer(uint64_t(1e9 * ngpc::kCyclesPerLine * ngpc::kLinesPerFrame / ngpc::kCpuClock));
+	pacer.start(SDL_GetTicksNS());
+	const int audio_target = opt.audio_rate * 4 / 20;  // 50 ms of stereo s16
 	bool quit = false;
 	while (!quit && !m.shutdown_requested()) {
 		SDL_Event ev;
@@ -97,40 +109,40 @@ int main(int argc, char **argv)
 		if (k[SDL_SCANCODE_Z]) pad |= ngpc::PAD_A;
 		if (k[SDL_SCANCODE_X]) pad |= ngpc::PAD_B;
 		if (k[SDL_SCANCODE_RETURN]) pad |= ngpc::PAD_OPTION;
-		m.set_pad(pad);
-
-		m.run_frame();
-
-		auto &au = m.audio();
-		if (audio && !au.empty())
-			SDL_PutAudioStreamData(audio, au.data(), int(au.size() * sizeof(int16_t)));
-		au.clear();
+		const int due = pacer.due(SDL_GetTicksNS());
+		for (int i = 0; i < due; ++i) {
+			m.set_pad(pad);
+			m.run_frame();
+			pacer.done();
+			auto &au = m.audio();
+			if (audio && !au.empty())
+				SDL_PutAudioStreamData(audio, au.data(), int(au.size() * sizeof(int16_t)));
+			au.clear();
+		}
+		if (audio && due) {
+			const int queued = SDL_GetAudioStreamQueued(audio);
+			if (queued > audio_target * 5)
+				SDL_ClearAudioStream(audio);
+			else
+				SDL_SetAudioStreamFrequencyRatio(audio, cf2app::drc_ratio(queued, audio_target));
+		}
 
 		SDL_UpdateTexture(tex, nullptr, m.framebuffer(), ngpc::kScreenW * 4);
 		SDL_RenderClear(ren);
 		SDL_RenderTexture(ren, tex, nullptr, nullptr);
 		SDL_RenderPresent(ren);
 
-		// Pace on wall time; if audio is far ahead, wait for it to drain.
-		next += frame_ns;
 		const uint64_t now = SDL_GetTicksNS();
-		if (next > now)
-			SDL_DelayNS(next - now);
-		else if (now - next > 100000000ull)
-			next = now;  // fell behind by >100 ms: resync instead of racing
-		if (audio) {
-			const int max_queued = opt.audio_rate * 4 / 10;  // 100 ms of stereo s16
-			while (SDL_GetAudioStreamQueued(audio) > max_queued)
-				SDL_DelayNS(1000000);
-		}
+		if (now < pacer.next())
+			SDL_DelayNS(pacer.next() - now);
 	}
 
 	if (!save_path.empty()) {
 		bool dirty = false;
 		for (bool d : m.flash(0).dirty_blocks())
 			dirty |= d;
-		if (dirty)
-			m.flash(0).save_dirty(save_path);
+		if (dirty && !cf2app::write_save(save_path, cf2app::encode_save(m.flash(0)), &err))
+			std::fprintf(stderr, "%s\n", err.c_str());
 	}
 	SDL_DestroyAudioStream(audio);
 	SDL_DestroyTexture(tex);

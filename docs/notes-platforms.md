@@ -245,3 +245,124 @@ byte-identical across the three hosts.
 - The `rosetta error: invalid gdt selector index 5` line that Rosetta printed once
   while Wine ran `cf2-recomp.exe` during a build: the tool finished and its output was
   identical to the macOS one, so it was harmless there; cause not investigated.
+
+## 2026-11-24 (app worker, wave 10: cf2 for players, current tree on every platform)
+
+### What was run, and how
+
+Host as before (Apple M3 Pro, macOS 26.7.3, Apple clang 21, CMake 4.4.4; display 2560x1440
+at 60 Hz). Containers: the toolchain-only images of 2026-11-21 (`cf2plat/ubuntu:arm64`,
+`cf2plat/ubuntu:amd64` = GCC 13.3, CMake 3.28; `cf2plat/mingw:amd64` = mingw-w64 GCC 13 +
+Wine 9.0). Sources: a mirror of the live tree (git-tracked and new files, all workers'
+edits included) under `work/`, mounted read-only; the ROM as a copy under `work/`,
+mounted read-only; build directories `work/build-app-linux-arm64`, `-linux-x64`,
+`-win-x64`; macOS in `work/build-app-recomp` (ROM) and `work/build-app` (no ROM). Nothing
+from the ROM went into an image. Two rounds: the tree at HEAD 365a54e before any change
+of this wave (baseline), and the tree with this wave's changes at the end.
+
+### Results
+
+Each row: `ctest`; `cf2-verify --frames 47400 --input tests/inputs/story_duel.txt`;
+`cf2-hires-check --input tests/inputs/story_duel.txt --check cycle --frames 3000`
+(scales 1-8, nearest, no art). Confidence: confirmed (each line read from its log).
+
+| Platform | ctest | story_duel lockstep | native instructions | hi-res exactness | state hash |
+|---|---|---|---|---|---|
+| baseline, Linux arm64 GCC 13 | 62/62 | LOCKSTEP OK | 818,769,037 (99.594%) | 0 of 1,860,480,000 pixels differ | 5e4e585c334a68eb |
+| baseline, Linux x86-64 GCC 13 (Rosetta) | 62/62 | LOCKSTEP OK | 818,769,037 | 0 differ | 5e4e585c334a68eb |
+| baseline, Windows x86-64 mingw (Wine) | 62/62 | LOCKSTEP OK | 818,769,037 | 0 differ | 5e4e585c334a68eb |
+| final, macOS arm64 Apple clang | 72/72 (ROM), 72/72 (no ROM) | LOCKSTEP OK | 818,769,037 | 0 differ | 5e4e585c334a68eb |
+| final, Linux arm64 GCC 13 | 72/72 | LOCKSTEP OK | 818,769,037 | 0 differ | 5e4e585c334a68eb |
+| final, Linux x86-64 GCC 13 (Rosetta) | 72/72 | LOCKSTEP OK | 818,769,037 | 0 differ | 5e4e585c334a68eb |
+| final, Windows x86-64 mingw (Wine) | 72/72 | LOCKSTEP OK | 818,769,037 | 0 differ (after the stack fix below) | 5e4e585c334a68eb |
+
+Of the ten new tests, `app_config`, `app_save`, `app_pacer` and `app_crc` are this
+wave's app tests; the other six come with the other workers' changes. Every platform ran the same game (same
+instruction counts and the same state hash after the hi-res run).
+
+`cf2` itself, on every platform, headless (SDL dummy video and audio drivers): the
+`deck_save` script with `--input --turbo --frames 51040` and a fresh `--home`, then a
+second run with `--lang sample-ko --scale 2 --frames 300`:
+
+- the save `saves/CCBCFDA7.sav` (16,412 bytes) is byte-identical to the one
+  `ngpc-run --input tests/inputs/deck_save.txt --frames 51040 --save` writes (the
+  interpreter), on macOS, Linux arm64, Linux x86-64 and Windows (`cmp`). `cf2` wrote it
+  at frames 443, 22,116, 46,855 and 50,581 (each about 2 s after the game's own flash
+  writes stopped), keeping the previous file as `.bak`. Confidence: confirmed.
+- the language run loads `lang/sample-ko.json` from the source tree (`/src/lang`, or
+  `\src\lang` under Wine), 13 strings, hi-res text with 1 hi-res font, and runs 300
+  frames. Measured game speed over 5 s (final round): 59.92 (Linux arm64), 59.97 (Linux
+  x86-64), 59.93 (Wine) frames/s; the console's rate is 59.95 (the measurement window
+  starts and ends on a loop step, so it is good to about one frame in 5 s).
+  Confidence: confirmed.
+- `cmake --install` into a staging folder gives `bin/cf2`, `bin/ngpc-play`,
+  `share/cf2/lang/` (4 files), `share/cf2/third_party/cf2mono8` and `cf2hi16` (with their
+  LICENSE files) and `share/doc/cf2/playing.md` on all four. On macOS the installed
+  `cf2`, started from `/tmp`, loads `share/cf2/lang/sample-en.json` from the install
+  (the log names the file), not the source tree. Confidence: confirmed.
+
+macOS with a real window (Cocoa, VSync on, the default CoreAudio device at volume 0):
+900 frames ran at 59.98 frames/s (VSync on) and 59.97 (VSync off) over 15 s, the audio
+rate control stayed between 0.9989 and 1.0017, no clock resyncs; a screenshot of the
+menu over the game at 1280x1216 (Retina) was read back and viewed. Not done: hands-on
+play (keyboard by a person), a gamepad, a 120/144 Hz display (the pacing at those rates
+is covered only by the `app_pacer` test, which simulates 144 Hz, 60 Hz and 1 ms loop
+steps). Confidence: confirmed for what was run.
+
+### Portability fixes
+
+- **Windows main-thread stack.** `cf2-hires-check.exe` (current tree) crashed at start
+  under Wine, even with `--help`: Rosetta printed `invalid gdt selector index 5`, then
+  `Trace/breakpoint trap`, exit 133; the same source ran on Linux and macOS. Cause: its
+  `main` keeps 11 `Renderer`s and a `FrameRecord` on the stack; the renderer's new
+  edge-pass buffers took `sizeof(Renderer)` from about 112 KB to 233,464 bytes (measured
+  with a sizeof probe; `FrameRecord` is 268,672), so the frame grew to about 2.8 MB,
+  past mingw's 2 MiB default (MSVC: 1 MiB). `cmake/portability.cmake` now links every
+  Windows executable with an 8 MiB main-thread stack, as on Linux and macOS
+  (`-Wl,--stack,8388608`, MSVC `/STACK:8388608`); the check then passed with 0 pixels
+  differing. Confidence: confirmed (mingw/Wine); MSVC flag likely (not run). The
+  `rosetta error` line noted on 2026-11-21 was probably the same kind of crash report,
+  then harmless because the tool had finished.
+- **Wine and non-ASCII file names.** `app_config` (writes settings under a Korean file
+  name) failed under Wine with "No such file or directory" when the container had no
+  locale; with `LANG=C.UTF-8` it passes. Wine needs a UTF-8 Unix locale to map such
+  names; GitHub's runners have one. Not a code issue. Confidence: confirmed.
+- **"ignoring duplicate libraries" (Apple's linker).** CMake repeats a static library
+  on a link line to satisfy link order, which Apple's new linker warns about. The
+  top-level `CMakeLists.txt` sets `CMAKE_LINK_LIBRARIES_STRATEGY=REORDER_FREELY` on CMake
+  3.31+ (each library once, ordered by dependencies) and adds
+  `-no_warn_duplicate_libraries` on older CMake on Apple. A HEAD snapshot built with the
+  same CMake still prints `ld: warning: ignoring duplicate libraries:
+  'libcf2_hires_text.a'` for `cf2-hires-text-tests`; the live tree prints none over 32
+  executables (no ROM) and 19 (ROM, a full rebuild). GNU ld never warned, and the
+  containers' CMake 3.28 keeps the old order there. Confidence: confirmed (macOS).
+
+### Windows specifics of cf2
+
+`cf2.exe` is now a window program (`WIN32_EXECUTABLE`, `SDL_main.h` supplies `WinMain`),
+so no console window opens with it; `attach_parent_console()` sends its messages to the
+console it was started from, and every message also goes to `cf2.log` in the settings
+folder. Under Wine its stderr still reached the shell (all smoke logs above). Paths are
+UTF-8 inside `cf2` and wide (`_wfopen`, `MoveFileExW`) at the Windows API; settings and
+saves are replaced with `MoveFileExW(REPLACE_EXISTING | WRITE_THROUGH)` after `_commit`.
+`SDL_GetPrefPath` gives `C:\users\<name>\AppData\Roaming\cvs-cf2-decomp\cf2\` (Wine;
+`%APPDATA%\cvs-cf2-decomp\cf2\` on Windows, likely). Confidence: confirmed under Wine.
+
+### CI
+
+`.github/workflows/build.yml` gained `linux-arm64-gcc` (`ubuntu-24.04-arm`) and
+`windows-x64-mingw-wine` (mingw-w64 cross build on `ubuntu-24.04`; Wine runs the
+build-time tools and ctest), runs the fiber test through Wine there, and an Install step
+(without a ROM only `ngpc-play` is installed). `actionlint` 1.7.12 (Docker
+`rhysd/actionlint`) reports 0 errors. The workflow has still never run (no remote).
+
+### Untested (unchanged unless noted)
+
+- MSVC and clang-cl: nothing compiled (the `/STACK` option is new and unrun too).
+- Real Windows (only Wine), real x86-64 CPUs (only Rosetta), Linux desktops (only
+  headless containers; no X11/Wayland window, no ALSA/PulseAudio device was opened).
+- Hands-on play with a keyboard, gamepads and hot-plug on any platform; 120/144 Hz
+  displays; fullscreen on a real display.
+- Non-ASCII ROM, language or pack paths on Windows: `cf2`'s own files use wide paths,
+  but the language and pack loaders (`src/game`, `src/gfx`, `src/hires`) open files with
+  narrow paths, which on Windows only take the ANSI code page.

@@ -8,6 +8,20 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# Each static library once per link line. CMake repeats a library to satisfy link
+# order (ngpc before cf2_gen, which needs it again), and Apple's linker then warns
+# "ignoring duplicate libraries". CMake 3.31+ can order them by their dependencies
+# instead; older CMake on Apple only silences the warning.
+if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.31)
+  set(CMAKE_LINK_LIBRARIES_STRATEGY REORDER_FREELY)
+elseif(APPLE)
+  include(CheckLinkerFlag)
+  check_linker_flag(CXX "LINKER:-no_warn_duplicate_libraries" CF2_HAVE_NO_WARN_DUP_LIBS)
+  if(CF2_HAVE_NO_WARN_DUP_LIBS)
+    add_link_options(LINKER:-no_warn_duplicate_libraries)
+  endif()
+endif()
+
 option(NGPC_BUILD_PLAY "Build the SDL3 frontend (ngpc-play)" ON)
 
 # Third-party: superzazu/z80 (MIT), unmodified.
@@ -86,6 +100,9 @@ include(src/hires/hires.cmake)
 
 # Phase 7: the hi-res text layer (text worker; docs/upscale.md "Hi-res text").
 include(src/hires/text.cmake)
+
+# The player app cf2: settings, input, saves, menu, pacing, install rules (app worker).
+include(src/apps/cf2/cf2.cmake)
 
 # Compiler/platform settings for the targets above, and the fiber test.
 include(cmake/portability.cmake)

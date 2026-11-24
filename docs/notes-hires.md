@@ -95,3 +95,100 @@ and 10 colour forms of font glyphs (inv.font.dash), both expected. Confirmed.
   EPX. Likely (not checked tile by tile). Asked the renderer worker in docs/upscale.md.
 - Upscaler licenses in docs/upscale.md are from memory of each project's published
   license, not re-checked this session. Guess-to-likely.
+
+## Polish (polish worker, 2026-11-23, wave 10)
+
+Design and results: docs/upscale.md ("Polish"). Packs rebuilt in `work/hires/packs/`
+(PNG); the pipeline worker's PGM/PPM packs moved unchanged to `work/hires/packs_v1/`.
+One-off debug scripts in `work/hires/dbg/` (not cited as tools); cited tools are in
+`tools/hires/`.
+
+### PNG
+
+- Decoder: stb_image v2.34 from github.com/nothings/stb at commit 6b5799b (SHA-256 of the
+  header in `third_party/stb_image/README.md`), PNG only. Tests `hires_png` (8-bit and
+  2-bit grey, RGB, RGBA, palette refused, truncated file refused) and `hires_pack_png`
+  (one pack with PGM/PPM and with PNG art: identical tiles and detail). Confirmed.
+- Pillow 10.3 reads a 2-bit greyscale PNG as 0/85/170/255 (seen: stored 1 3 0 0 read as
+  85 255 0 0); `hireslib.read_image` divides it back, the C++ reader does the same after
+  stb_image. Confirmed (round trip of a random 53 x 37 index image).
+- Sizes and load times: docs/upscale.md tables (`du -sh`; `/usr/bin/time -p` and
+  `-l`, `cf2-hires-check --frames 2`). Confirmed; load times measured while the other
+  workers' jobs ran (likely +-10 %).
+
+### Dark specks
+
+- Method: `tools/hires/foreign_art.py --first` (cells drawn with another picture's art
+  that uses indices the tile does not), crops from `tools/hires/sheets.py --first`.
+  Before: 4 cells of inv.menu.main, all key `d7e48fa625b9da15` (tile `5555...5595`,
+  indices 1, 2) with art from card.105 holding index 0 (13 px xbr4, 11 px scalex4).
+  Confirmed.
+- First claim (same day): "in the game the specks show whenever both items are active;
+  likely". Correction below.
+  - Correction: a game frame was taken afterwards (reload frame 600, main menu, xbr4 v1
+    and now, `--filter nearest`): the 4 cells of the key are identical in both and show
+    no specks, because inv.menu.main's cells are position-keyed listings (its picture
+    comes from a screen sample with known map cells). The specks are confirmed only in
+    the first-listing view (sheets.py before this wave), which is what the renderer draws
+    for a shared key without cell-keyed art; whether another screen hit that case was not
+    checked. Confirmed for that frame.
+- Fix history: (a) shared keys kept the native silhouette: specks gone, but the menu
+  portrait's outline went blocky in the game (viewed `menu_xbr4_600.png` with that pack:
+  portraits share body tiles between expressions, so most of their tiles were "shared").
+  (b) Replaced by one consensus art per shared key over all owners: portrait smooth again
+  (viewed), specks and drips gone in the first-listing view (viewed,
+  `specks_crop_before_after.png`), the "0" of "010111" half smoothed. Confirmed by eye.
+- All pictures, `foreign_art.py --first` (scalex4): 32 (v1) -> 11 now (inventory cells
+  with `edit` false drawn with their owner's art, and shared keys where all owners' art
+  agrees). xbr4 v1: 42. Confirmed.
+
+### Loose tiles
+
+- `tools/hires/export_screens.py` (36 s): 2,502 loose tiles, 185 of 3,579 samples chosen,
+  all 2,502 covered; owned cells: p1 1,121, p2 986, sprites 1,412. Confirmed
+  (`work/hires/export_screens/summary.json`). Viewed two composed screens (world map,
+  bot_shop hand list): planes and sprites as on screen.
+- Coverage before/after with `tools/hires/coverage.py`: 13,575 -> 16,077 of 16,077.
+  Confirmed (counts keys with any listing; a position-keyed listing counts).
+- Exactness with art, `cf2-hires-check --check cycle --check-art`: nearest4 (PNG, with
+  screens) on story_duel 47,362 frames, deck_save 51,038 and bot_shop 100,060; nearest2 on
+  story_duel: **0 frames differ** in all four. Negative control scalex4 on story_duel:
+  47,045 of 47,362 frames differ (was 46,814 before the screens: loose tiles now have art
+  from frame 9). Confirmed.
+- xbr4 first rebuild with screens: white rims of the duel's mini card back transparent
+  and green (key colour (0, 255, 0)) fringes on the katakana names (viewed, frame 8000).
+  After `--silhouette scalex` and the detail fringe rule: rims and text clean (viewed,
+  `loose_xbr4_008000_crop.png`). Confirmed by eye.
+
+### Edges, EPX at 5/7, hi-res text
+
+- `hires_edges` (hand-worked: plane pixel (48, 47) between two sprites gets 3 sprite
+  pixels at its bottom-left corner at N = 4, nothing changes outside 38-58, nearest +
+  edges == nearest) and `hires_filter_odd` (mirror/transpose symmetry, 40 random tiles x
+  N 2-8). `hires_filter_odd` failed with the first attempt (sampling sub-pixel centres:
+  70 failing tile/scale pairs); `hires_edges` failed while the pass read colours from the
+  hi-res art (the sprite corner, already rounded by the filter, hid the corner pair) and
+  passes since it reads the native tile pixels. Confirmed.
+- Edge pass shots viewed: `edges_002400_zoom.png`, `edges_008000_cursor.png` (the cursor
+  sprite's outline and the card corners under it rounded). Pixel counts: docs/upscale.md.
+- Names hook: records on vs. off (`cf2-hires-text-shot --hash-out`, `--no-records`):
+  name_entry_hangul with names-ko (48,310 frames, 335 runs) and name_entry_latin with
+  names-latin (47,738 frames, 267 runs): identical per-frame hashes. Confirmed.
+- Korean shots with packs + text: viewed `ko_xbr4/f_000480_hires.png` (dialogue) and
+  `f_014840_hires.png` (name plate). Confirmed.
+
+### Gates (tree with the app, bot and polish edits, 2026-11-23)
+
+- ctest: `work/build-hp` (no ROM) 72/72 (`ctest2.log`; a first run had `bot_stall` fail
+  with "no suite stall", a stale test binary from before the bot worker added the suite;
+  passed after a full rebuild); `work/build-hp-recomp` 72/72.
+- `cf2-verify` story_duel: LOCKSTEP OK 47,400 frames.
+- `cf2-gamecheck --game all --poison`, no language pack: story_duel same game (47,353
+  ticks, 0 differing), reload same game (3,259 ticks, 0 differing).
+- `cf2-hires-check --check cycle` story_duel: 47,362 frames, 0 differ; state hash
+  `9fd35f5fe0bed93c` (as before this wave).
+- Logs: `work/hires/gates_polish/`. Confirmed.
+- After the last pack rebuild (shared-key consensus), `--check-art` again
+  (`work/hires/gates_polish/r5/`): nearest4 on story_duel (47,362 frames), deck_save
+  (51,038) and bot_shop (100,060), nearest2 on story_duel: 0 frames differ. Records on vs.
+  off on the name entry scripts: identical (above). Confirmed.

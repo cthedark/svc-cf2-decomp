@@ -1,0 +1,27 @@
+# Generated from deck_work_lit.steps by mkscript.py; edit the .steps file.
+0 -
+100 A
+104 -
+470 A
+474 -
+# main-menu: frame 994
+994 down
+998 -
+1028 down
+1032 -
+1092 A
+1096 -
+# card-menu-lit: frame 1466
+1466 down
+1470 -
+# give-lit: frame 1696
+1696 down
+1700 -
+# receive-lit: frame 1926
+1926 up
+1930 -
+2056 up
+2060 -
+2186 B
+2190 -
+# end: frame 2570

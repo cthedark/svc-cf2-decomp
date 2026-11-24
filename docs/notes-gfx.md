@@ -506,3 +506,41 @@ Inventory now 186 items (151 before; 35 added, 3 changed). Exports: `work/done/e
   card and Receive a card still need a sample with the cursor on them.
 - Open issue 4 (one-colour and repeated tiles): repeated tiles on scroll planes can now be
   changed in one place (position-keyed); sprites still cannot.
+
+## 2026-11-23 (wave 10: the last button forms, unreached place labels; bot worker)
+
+### Deck-work buttons with the cursor on them
+
+- New input script `tests/inputs/deck_work_lit.steps` (from the `deck_save` save): DECK
+  WORK, then the cursor rests about 200 frames on each button. Samples by `cf2-gfx-scan
+  --dump-at 1440,1650,1880 --png-at 1440,1650,1880,2500` (work/build-bot10) into
+  `work/gfx/scan/deck_work_lit/`. Frames viewed (`work/bot10/dws_sheet.png`): 1,440 the
+  cursor on カードメニュー (help bubble デッキを組んだり...), 1,650 on カードをあげる (bubble
+  お友達にカードをあげ ます。6種類まで...), 1,880 on カードをもらう (bubble お友達からカードを
+  もらえるの。), 2,500 the main menu. Confirmed.
+- Provenance (`work/bot10/prov.py`, gfxlib `provenance` over the sample's plane-1 cells):
+  the highlighted Give / Receive buttons (rows 40 and 56, palette 0x257) are tiles made at
+  run time (22 cells each, none from a ROM range), like the other `*_lit` items; the plain
+  カードメニュー button at row 24 (palette 0x256) is the ROM run 0x0D609D-0x0D61FD (22 tiles,
+  0x10 apart, the same 0x160-byte size as `btn.give_card`). Confirmed.
+- New items (`tools/gfx/text_graphics.json`, 186 -> 189): `btn.give_card_lit` (rect 72, 40,
+  88 x 16, p1; `deck_work_lit` 1,650), `btn.receive_card_lit` (72, 56; 1,880) and
+  `btn.card_menu` (the plain form, ROM 0x0D609D-0x0D61FD; 1,650), which closes "its plain
+  form was never sampled" of `btn.card_menu_lit`. Exported with
+  `export_text_graphics.py --out work/bot10/export_all` (all 189 items, no error) and viewed
+  at 4x (`work/bot10/new_items.png`: カードメニュー plain, カードをあげる and カードをもらう lit).
+  `docs/text-graphics.md` regenerated (`inventory_md.py --export work/bot10/export_all`;
+  only the three rows and the counts changed). All 12 menu buttons now have both forms.
+
+### デュエルルーム, G.O.F.アジト, CP号 (the three labels never shown)
+
+- The town map's place table (pointer at 0x287104, one list per map number - 0x10, read
+  by 0x20BD73) has one real list, map 0x10, with ten places: 9, 14, 11, 5, 7, 6, 0, 10,
+  12, 8 (`work/bot10/places_all.py`; the entry for map 0x11 is other data, the next
+  pointer is not a ROM address). Every bot run of this wave (15 runs, up to opponent 18)
+  opened those ten and no other. The 13 place-label sprites (wave 8) are three more than
+  the ten places, and the ten places show the other ten labels; so デュエルルーム,
+  G.O.F.アジト and CP号 have no town place to stand on and are most likely never drawn on
+  the town map (CP号 appears as a story scene, the ship, bot_opp12 633,000, not as a map
+  place). Method: ROM table, run logs. Likely (the label-for-place lookup itself was not
+  traced).

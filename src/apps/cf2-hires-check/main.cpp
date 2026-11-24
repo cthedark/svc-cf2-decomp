@@ -7,6 +7,7 @@
 //                   [--check N|cycle] [--every K] [--stats]
 //                   [--time N] [--filter nearest|epx]
 //                   [--shots F,...] [--shot-scale N] [--out DIR] [--check-art] [--no-tap]
+//                   [--edges] [--no-hires-text]
 //
 // --check N     every K-th frame (--every, default 1): render at scale N with the
 //               nearest filter and no hi-res art, compare with the native frame
@@ -14,7 +15,14 @@
 // --stats       how often the K2GE state changes between lines (RecordStats).
 // --time N      time the hi-res render at scale N (--filter, --hires) per frame.
 // --shots F,... at these frames write DIR/f_FFFFFF_native.png, _nearest.png and
-//               _epx.png at --shot-scale (default 4), and _hires.png with --hires.
+//               _epx.png at --shot-scale (default 4), and _hires.png with --hires,
+//               hi-res text or --edges: packs, text and the edge pass with the
+//               --filter given (epx when none is given).
+// --lang FILE   a language file, wired as cf2 does: its strings, override packs,
+//               "hires" packs (added to --hires) and, at scale >= 2, the hi-res text
+//               layer (its "hires_fonts") as the first art provider of _hires.png and
+//               --time (--no-hires-text: off). Checked renders never use it.
+// --edges       the cross-layer edge pass (Renderer::set_edges) in _hires and --time.
 // --check-art  the checked renders use the --hires packs too (a pack of nearest
 //               upscales must still give the native frame exactly).
 // --no-tap      run without the line record (no checks, timing or shots): with the
@@ -26,6 +34,9 @@
 #include "hires/art.h"
 #include "hires/record.h"
 #include "hires/render.h"
+#include "hires/text_art.h"
+#include "hires/text_layer.h"
+#include "hires/text_records.h"
 #include "ngpc/image.h"
 #include "ngpc/input_script.h"
 #include "ngpc/machine.h"
@@ -78,7 +89,7 @@ bool load_packs(const std::vector<std::string> &paths, cf2::gfx::Pack &out, std:
 const char *kUsage =
 	"usage: cf2-hires-check --rom PATH --input SCRIPT [--save PATH] [--frames N] [--pin] [--lang FILE.json]\n"
 	"       [--gfx PACK]... [--hires PACK]... [--check N|cycle] [--every K] [--stats] [--time N]\n"
-	"       [--filter nearest|epx] [--shots F,...] [--shot-scale N] [--out DIR]\n";
+	"       [--filter nearest|epx] [--shots F,...] [--shot-scale N] [--out DIR] [--edges] [--no-hires-text]\n";
 
 } // namespace
 
@@ -88,7 +99,8 @@ int main(int argc, char **argv)
 	std::vector<std::string> gfx_paths, hires_paths;
 	long frames = -1, every = 1;
 	int time_n = 0, shot_n = 4;
-	bool pin = false, stats = false, check_art = false, no_tap = false;
+	bool pin = false, stats = false, check_art = false, no_tap = false, edges = false, hires_text_arg = true;
+	bool filter_given = false;
 	Filter filter = Filter::Nearest;
 	std::set<long> shots;
 	for (int i = 1; i < argc; ++i) {
@@ -109,7 +121,10 @@ int main(int argc, char **argv)
 				std::fprintf(stderr, "unknown filter %s (nearest, epx)\n", argv[i]);
 				return 1;
 			}
+			filter_given = true;
 		}
+		else if (a == "--edges") edges = true;
+		else if (a == "--no-hires-text") hires_text_arg = false;
 		else if (a == "--shots" && i + 1 < argc) shots = parse_frames(argv[++i]);
 		else if (a == "--shot-scale" && i + 1 < argc) shot_n = std::clamp(std::atoi(argv[++i]), 1, 8);
 		else if (a == "--out" && i + 1 < argc) out_dir = argv[++i];
@@ -152,11 +167,24 @@ int main(int argc, char **argv)
 			return 1;
 		}
 		bool found = false;
-		if (!cf2::gfx::load_language_graphics(lang_path, gfx, &found, &err)) {
+		if (!cf2::gfx::load_language_graphics(lang_path, gfx, &found, &err) ||
+		    !cf2::gfx::load_language_hires(lang_path, hires_pack, &found, &err)) {
 			std::fprintf(stderr, "%s\n", err.c_str());
 			return 1;
 		}
 	}
+	// The hi-res text layer, as cf2 wires it (src/apps/cf2/main.cpp).
+	cf2::hires::text::Layer hires_text;
+	const bool text_on = hires_text_arg && !lang_path.empty();
+	if (text_on) {
+		if (!hires_text.load_pack(lang_path, &err)) {
+			std::fprintf(stderr, "%s\n", err.c_str());
+			return 1;
+		}
+		hires_text.set_native(&lang.fonts());
+		cf2::hires::text::records().on = true;
+	}
+	cf2::hires::text::TextArt text_art(hires_text);
 	PackArt art;
 	if (!hires_pack.items().empty() && !art.load(hires_pack, &err)) {
 		std::fprintf(stderr, "%s\n", err.c_str());
@@ -211,8 +239,11 @@ int main(int argc, char **argv)
 	Renderer timed;
 	timed.set_scale(time_n ? time_n : 1);
 	timed.set_filter(filter);
+	timed.set_edges(edges);
 	if (!art.empty())
 		timed.set_art(&art);
+	if (text_on && time_n >= 2)
+		timed.add_provider(&text_art);
 	std::vector<uint32_t> hi(size_t(1280 * 1216)), ref(hi.size());
 	long checked = 0, bad_frames = 0, first_bad = -1;
 	uint64_t bad_px = 0, checked_px = 0;
@@ -247,6 +278,8 @@ int main(int argc, char **argv)
 			}
 		}
 		if (time_n) {
+			if (text_on && text_art.trim())
+				timed.invalidate();
 			const auto t0 = std::chrono::steady_clock::now();
 			timed.render(rec, hi.data(), 160 * time_n);
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -260,13 +293,18 @@ int main(int argc, char **argv)
 			ngpc::write_png((fs::path(out_dir) / name).string(), m.framebuffer(), 160, 152);
 			const int W = 160 * shot_n, H = 152 * shot_n;
 			for (int k = 0; k < 3; ++k) {
-				if (k == 2 && art.empty())
+				if (k == 2 && art.empty() && !(text_on && shot_n >= 2) && !edges)
 					break;
 				Renderer r;
 				r.set_scale(shot_n);
-				r.set_filter(k == 0 ? Filter::Nearest : Filter::Epx);
-				if (k == 2)
-					r.set_art(&art);
+				r.set_filter(k == 0 ? Filter::Nearest : k == 1 || !filter_given ? Filter::Epx : filter);
+				if (k == 2) {
+					if (!art.empty())
+						r.set_art(&art);
+					if (text_on && shot_n >= 2)
+						r.add_provider(&text_art);
+					r.set_edges(edges);
+				}
 				r.render(rec, hi.data(), W);
 				std::snprintf(name, sizeof name, "f_%06ld_%s.png", fr, k == 0 ? "nearest" : k == 1 ? "epx" : "hires");
 				ngpc::write_png((fs::path(out_dir) / name).string(), hi.data(), W, H);
@@ -304,7 +342,12 @@ int main(int argc, char **argv)
 			            RecordStats::name(c), (unsigned long long)s.lines[c], (unsigned long long)s.frames_with[c],
 			            (unsigned long long)s.units[c], s.first_frame[c], s.first_line[c]);
 	}
+	if (text_on)
+		std::printf("hires text: %zu hi-res fonts, %llu runs recorded, %llu text tiles served\n",
+		            hires_text.fonts().size(), (unsigned long long)cf2::hires::text::records().runs_recorded(),
+		            (unsigned long long)text_art.served());
 	m.video().line_tap = nullptr;
+	cf2::hires::text::records().on = false;
 	if (ovr)
 		ovr->uninstall(m.video());
 	rt.detach();

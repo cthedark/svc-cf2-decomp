@@ -4,7 +4,9 @@
 //
 //   nearest  each pixel becomes an N x N block (the exactness reference)
 //   epx      EPX / Scale2x and Scale3x (AdvMAME2x/3x) rules, cascaded for N = 4,
-//            6, 8; N = 5 and 7 take the next larger cascade resampled nearest.
+//            6, 8; N = 5 and 7 take the 6x / 8x cascade with each source pixel's two
+//            middle sub-pixels joined (E if either is E, else the smaller index), so
+//            the result stays mirror/transpose-symmetric.
 //            Written from the published rule descriptions (Eric Johnston's EPX,
 //            Andrea Mazzoleni's Scale2x/3x pages); no code from any implementation.
 //

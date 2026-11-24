@@ -39,6 +39,10 @@ endif()
 if(TARGET cf2 AND TARGET cf2hires)
   target_link_libraries(cf2 PRIVATE cf2_hires_text_art)
 endif()
+# cf2-hires-check (src/hires/hires.cmake): --lang wires the layer as cf2 does.
+if(TARGET cf2-hires-check)
+  target_link_libraries(cf2-hires-check PRIVATE cf2_hires_text_art)
+endif()
 
 if(CF2_ROM)
   add_executable(cf2-hires-text-shot src/hires/text_shot.cpp)

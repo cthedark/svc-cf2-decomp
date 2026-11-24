@@ -59,6 +59,13 @@ public:
 	int height() const { return ngpc::kScreenH * m_n; }
 	void set_filter(Filter f);
 	Filter filter() const { return m_filter; }
+	// The cross-layer edge pass (docs/upscale.md "Polish: edges across layers"):
+	// after the frame is composed, EPX corner rules on the composited native colours
+	// round corners where the 3x3 neighbourhood mixes layers (a sprite over a plane,
+	// a plane over the back colour), which the per-tile filter never smooths. Only
+	// with a smoothing filter: with Filter::Nearest it does nothing (exactness).
+	void set_edges(bool on) { m_edges = on; }
+	bool edges() const { return m_edges; }
 	void set_art(PackArt *art) { m_art = art; m_art_primed = false; invalidate(); }  // not owned
 	void add_provider(ArtProvider *p) { m_providers.push_back(p); invalidate(); }
 	void invalidate() { ++m_gen; ++m_spr_gen; }
@@ -68,7 +75,7 @@ public:
 	void render(const FrameRecord &rec, uint32_t *out, int stride);
 
 	struct Stats {
-		uint64_t frames = 0, provider = 0, pack = 0, filtered = 0, detail = 0;
+		uint64_t frames = 0, provider = 0, pack = 0, filtered = 0, detail = 0, edge_corners = 0;
 	};
 	const Stats &stats() const { return m_stats; }
 
@@ -86,6 +93,11 @@ private:
 
 	int m_n = 1;
 	Filter m_filter = Filter::Nearest;
+	bool m_edges = false;
+	// Edge pass: per native pixel, the layer that drew it (0 back/window, 1 back
+	// plane, 2 front plane, 3-5 sprites of priority 1-3) and its colour.
+	std::array<uint8_t, ngpc::kScreenW * ngpc::kScreenH> m_tag{};
+	std::array<uint32_t, ngpc::kScreenW * ngpc::kScreenH> m_ncol{};
 	PackArt *m_art = nullptr;
 	bool m_art_primed = false;
 	uint64_t m_art_version = 0;  // PackArt::version() after this renderer's last update
@@ -118,8 +130,10 @@ private:
 	const Res &cell(int pc);
 	const Res &sprite(int i, const LineState &s);
 	const HiTile *filtered(const uint8_t *grid);
-	void draw_plane_row(int p, int y, int r, const LineState &s, uint32_t *row);
-	void draw_sprite_row(int prio, int y, int r, uint32_t *row);
+	void draw_plane_row(int p, int y, int r, const LineState &s, uint32_t *row, uint8_t tag, uint8_t *tags,
+	                    uint32_t *cols);
+	void draw_sprite_row(int prio, int y, int r, uint32_t *row, uint8_t *tags, uint32_t *cols);
+	void edge_pass(uint32_t *out, int stride);
 	int palcode_entry(uint16_t entry) const { return m_compat ? (entry >> 13) & 1 : (entry >> 9) & 15; }
 };
 

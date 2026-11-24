@@ -4,14 +4,14 @@ cf2-gfx/2") and the user's ROM.
 
   tools/hires/check_pack.py PACKDIR [--rom ROM] [--scale N]
 
-Checks: format string; every item's image is a binary PGM whose values are all 0-3 and
-whose size is a multiple of 8S; detail (if any) a P6 PPM of the same size; every tile's
+Checks: format string; every item's image is a binary PGM or greyscale PNG whose values are all 0-3 and
+whose size is a multiple of 8S; detail (if any) a P6 PPM or RGB PNG of the same size; every tile's
 `at` block lies inside the image; palette entries are 3 hex words of at most 12 bits;
 `data` (if any) is 32 hex digits; a key listed twice in an item has no `data`; cells
 are [1|2, 0-1023]; min_tiles is in range; one scale for the whole pack (and = --scale);
 every key is the FNV-1a 64 of 16 bytes at some ROM offset (keys of tiles the game makes
 at run time cannot be, and are reported, not failed, when their item is position-keyed,
-i.e. every listing has cells). Exit 1 on any error.
+i.e. every listing has cells, or a screen of tools/hires/export_screens.py). Exit 1 on any error.
 """
 import argparse
 import json
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from hireslib import load_rom
+from hireslib import load_rom, read_image, read_netpbm  # noqa: F401 (read_netpbm: old callers)
 
 
 def rom_keys(rom):
@@ -47,24 +47,6 @@ def glyph_form_keys(rom):
         o = 0x08D00C + 16 * g
         out.update(tile_key(f) for f in text_forms(rom[o:o + 16]))
     return out
-
-
-def read_netpbm(path):
-    data = path.read_bytes()
-    toks, pos = [], 0
-    while len(toks) < 4:
-        m = re.compile(rb"\s*(#[^\n]*\n\s*)*(\S+)").match(data, pos)
-        if not m:
-            raise ValueError("bad header")
-        toks.append(m.group(2))
-        pos = m.end()
-    magic, w, h, mx = toks[0], int(toks[1]), int(toks[2]), int(toks[3])
-    pos += 1
-    ch = {b"P5": 1, b"P6": 3}.get(magic)
-    if ch is None or mx > 255:
-        raise ValueError("not a binary 8-bit PGM/PPM (%r, maxval %d)" % (magic, mx))
-    px = np.frombuffer(data, dtype=np.uint8, count=w * h * ch, offset=pos)
-    return magic.decode(), w, h, mx, px.reshape(h, w, ch) if ch == 3 else px.reshape(h, w)
 
 
 def main():
@@ -100,9 +82,9 @@ def main():
                 errs.append("%s: scale %r not 2-8" % (iid, S))
                 continue
             try:
-                mg, w, h, mx, img = read_netpbm(d / hi["image"])
-                if mg != "P5":
-                    errs.append("%s: image is %s, not P5" % (iid, mg))
+                mg, w, h, mx, img = read_image(d / hi["image"])
+                if mg not in ("P5", "grey"):
+                    errs.append("%s: image is %s, not a greyscale PGM (P5) or PNG" % (iid, mg))
                 if w % (8 * S) or h % (8 * S):
                     errs.append("%s: image %dx%d not a multiple of %d" % (iid, w, h, 8 * S))
                 if img.max() > 3:
@@ -113,8 +95,8 @@ def main():
                 continue
             if "detail" in hi:
                 try:
-                    mg2, w2, h2, _, _ = read_netpbm(d / hi["detail"])
-                    if mg2 != "P6" or (w2, h2) != (w, h):
+                    mg2, w2, h2, _, _ = read_image(d / hi["detail"])
+                    if mg2 not in ("P6", "rgb") or (w2, h2) != (w, h):
                         errs.append("%s: detail %s %dx%d, image %dx%d" % (iid, mg2, w2, h2, w, h))
                     notes["items_with_detail"] += 1
                 except (OSError, ValueError) as e:
@@ -134,6 +116,10 @@ def main():
                     notes["keys_glyph_forms"] += 1
                 elif pos_keyed:
                     notes["keys_not_in_rom_position_keyed"] += 1
+                elif iid.startswith("screen."):
+                    # a screen of tools/hires/export_screens.py: tiles the game made at run
+                    # time (text, composed effects) are seen on screen, never in the ROM
+                    notes["keys_not_in_rom_screen"] += 1
                 else:
                     errs.append("%s: key %s is no 16-byte run of the ROM" % (iid, k))
             notes["listings"] += 1

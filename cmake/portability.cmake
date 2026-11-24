@@ -102,6 +102,22 @@ elseif(MINGW)
     endif()
   endforeach()
 endif()
+# Main-thread stack: 8 MiB on Windows too, as on Linux and macOS. The default there
+# (1 MiB MSVC, 2 MiB mingw) is too small for tools that keep the hi-res renderer's
+# frame buffers on the stack (cf2-hires-check: 11 Renderers of 233 KB and a 268 KB
+# FrameRecord); they crashed at start under Wine.
+if(WIN32)
+  foreach(_t IN LISTS _cf2_built_targets)
+    get_target_property(_type ${_t} TYPE)
+    if(_type STREQUAL "EXECUTABLE")
+      if(MSVC)
+        target_link_options(${_t} PRIVATE /STACK:8388608)
+      else()
+        target_link_options(${_t} PRIVATE -Wl,--stack,8388608)
+      endif()
+    endif()
+  endforeach()
+endif()
 if(TARGET cf2_gen_synth AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
   target_compile_options(cf2_gen_synth PRIVATE -Wno-unused-label)
 endif()

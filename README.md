@@ -1,32 +1,50 @@
 # cvs-cf2-decomp
 
 A native port of *SNK vs. Capcom: Card Fighters 2 Expand Edition* (Neo Geo Pocket Color,
-2001) for Windows, Linux and macOS, built from the user's own cartridge image. Korean and
-English translations and optional upscaled art come after the game is playable.
+2001) for Windows, Linux and macOS, built from the user's own cartridge image. The game's
+code is recompiled to C++ and is being rewritten as readable code; it can be translated to
+any language with a language pack and shown at higher resolution with upscaled art.
 
-This repository contains no ROM, BIOS, translation patch, extracted assets or generated
-code. Put your own ROM in `rom/` (git-ignored).
+This repository contains no ROM, BIOS, translation patch, extracted assets, generated code
+or packs. Put your own ROM in `rom/` (git-ignored).
 
-## Build and run (current state: emulator stage)
+## Play
 
-Requires CMake 3.20+, a C++20 compiler and SDL3 (`brew install sdl3` on macOS).
+See `docs/playing.md` for players: what you need, building and installing `cf2`, the
+in-game menu (F1 / Esc), controls, language and graphics packs, and where saves go. In
+short (macOS):
 
 ```
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew -DCF2_ROM="rom/<your rom>.ngc"
 cmake --build build -j8
-(cd build && ctest)
-./build/ngpc-play --rom "rom/<your rom>.ngc" --save          # window: arrows, Z = A, X = B, Enter = Option
-./build/ngpc-run  --rom "rom/<your rom>.ngc" --frames 600 --png-every 30 --out work/run1   # headless
+./build/cf2                                   # the ROM path is remembered after the first run
+./build/cf2 --scale 4 --filter epx --edges    # smoothed 4x picture
 ```
 
-Extraction tools (write only to `work/`): `tools/extract/{font,text,cards,tiles}.py`.
-Disassembly: `tools/ghidra/run_analysis.sh` (setup in `docs/environment.md`).
+## Develop
+
+Build details per OS: `docs/building.md`. Without `-DCF2_ROM` only the tools, emulator
+and ROM-free tests are built. Checks:
+
+```
+(cd build && ctest)
+./build/cf2-verify --rom "rom/<your rom>.ngc" --frames 47400 --input tests/inputs/story_duel.txt
+./build/cf2-gamecheck --rom "rom/<your rom>.ngc" --input tests/inputs/story_duel.txt --game all --poison
+./build/cf2-hires-check --rom "rom/<your rom>.ngc" --input tests/inputs/story_duel.txt --check cycle
+```
+
+Other tools write only to `work/`: extraction (`tools/extract/`), disassembly
+(`tools/ghidra/`, setup in `docs/environment.md`), translation (`tools/l10n/`), picture
+packs (`tools/gfx/`), hi-res packs (`tools/hires/`), the duel bot (`ngpc-run --bot`,
+`tools/bot/`).
 
 ## Docs
 
-- `docs/plan.md`: approach, phases and decisions.
-- `docs/research.md`: hardware, existing tools and their licenses.
-- `docs/findings.md`: dated evidence log of what has been learned about the ROM.
-- `docs/formats.md`: text encoding, card records, graphics formats.
-- `docs/environment.md`: Ghidra setup.
-- `docs/notes-data.md`, `docs/notes-disassembly.md`, `docs/notes-machine.md`: per-area evidence logs.
+- `docs/plan.md`: approach, phases, decisions and status.
+- `docs/findings.md`: dated evidence log, the summary of everything learned.
+- `docs/playing.md`, `docs/building.md`: for players and builders.
+- `docs/l10n.md`, `docs/text-graphics.md`, `docs/done-test.md`: for translators.
+- `docs/upscale.md`: the hi-res renderer and pack pipeline.
+- `docs/formats.md`: text, cards, graphics and RAM formats.
+- `docs/research.md`, `docs/environment.md`: sources, licenses, tool setup.
+- `docs/notes-*.md`: per-area evidence logs.

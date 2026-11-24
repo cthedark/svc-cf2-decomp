@@ -17,8 +17,10 @@ On disk (work/hires/export/pictures/<id>/, never committed: it is the game's own
   <layer>.png    RGBA, colour 0 transparent.
 """
 import json
+import re
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -321,3 +323,84 @@ def unflip(a, hflip, vflip):
     if vflip:
         a = a[::-1]
     return a
+
+
+# ---------------------------------------------------------------- pack image files
+# cf2-gfx/2 art: indexed images (colour indices 0-3) and RGB detail, as PNG (default) or
+# binary netpbm (PGM P5 / PPM P6). The renderer reads both (src/hires/art.h).
+
+def _png_chunk(t, data):
+    return struct.pack(">I", len(data)) + t + data + struct.pack(">I", zlib.crc32(t + data) & 0xFFFFFFFF)
+
+
+def write_index_png(path, a):
+    """Indexed art as a 2-bit greyscale PNG (values 0-3 stored as they are; 4 pixels a
+    byte). Our own writer: Pillow writes greyscale only at 8 bits."""
+    a = np.ascontiguousarray(a, dtype=np.uint8)
+    h, w = a.shape
+    if a.max(initial=0) > 3:
+        raise ValueError("index art holds a value > 3")
+    pw = (w + 3) // 4 * 4
+    p = np.zeros((h, pw), dtype=np.uint8)
+    p[:, :w] = a
+    packed = (p[:, 0::4] << 6) | (p[:, 1::4] << 4) | (p[:, 2::4] << 2) | p[:, 3::4]
+    raw = np.hstack([np.zeros((h, 1), dtype=np.uint8), packed]).tobytes()   # filter 0 per row
+    png = (b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 2, 0, 0, 0, 0)) +
+           _png_chunk(b"IDAT", zlib.compress(raw, 9)) + _png_chunk(b"IEND", b""))
+    Path(path).write_bytes(png)
+
+
+def write_rgb_png(path, a):
+    Image.fromarray(np.ascontiguousarray(a, dtype=np.uint8), "RGB").save(path, compress_level=9)
+
+
+def write_pgm(path, a):
+    a = np.ascontiguousarray(a, dtype=np.uint8)
+    Path(path).write_bytes(b"P5\n%d %d\n3\n" % (a.shape[1], a.shape[0]) + a.tobytes())
+
+
+def write_ppm(path, a):
+    a = np.ascontiguousarray(a, dtype=np.uint8)
+    Path(path).write_bytes(b"P6\n%d %d\n255\n" % (a.shape[1], a.shape[0]) + a.tobytes())
+
+
+def read_netpbm(path):
+    data = Path(path).read_bytes()
+    toks, pos = [], 0
+    pat = re.compile(rb"\s*(#[^\n]*\n\s*)*(\S+)")
+    while len(toks) < 4:
+        m = pat.match(data, pos)
+        if not m:
+            raise ValueError("bad header")
+        toks.append(m.group(2))
+        pos = m.end()
+    magic, w, h, mx = toks[0], int(toks[1]), int(toks[2]), int(toks[3])
+    pos += 1
+    ch = {b"P5": 1, b"P6": 3}.get(magic)
+    if ch is None or mx > 255:
+        raise ValueError("not a binary 8-bit PGM/PPM (%r, maxval %d)" % (magic, mx))
+    px = np.frombuffer(data, dtype=np.uint8, count=w * h * ch, offset=pos)
+    return magic.decode(), w, h, mx, px.reshape(h, w, ch) if ch == 3 else px.reshape(h, w)
+
+
+def read_image(path):
+    """(kind, w, h, maxval, pixels): kind 'P5'/'P6' for netpbm, 'grey'/'rgb' for PNG (the
+    stored grey values, unscaled, as the renderer reads them; palette PNGs refused)."""
+    path = Path(path)
+    with open(path, "rb") as f:
+        head = f.read(26)
+    if not head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return read_netpbm(path)
+    depth, ctype = head[24], head[25]
+    if ctype == 3:
+        raise ValueError("palette PNG (indexed art must be greyscale, detail RGB)")
+    im = Image.open(path)
+    if ctype in (0, 4):
+        a = np.asarray(im.convert("L") if im.mode not in ("L", "I", "I;16") else im)
+        if a.dtype != np.uint8:
+            a = (a >> 8).astype(np.uint8)
+        if depth < 8:
+            a = (a // (255 // ((1 << depth) - 1))).astype(np.uint8)   # Pillow scales low depths
+        return "grey", a.shape[1], a.shape[0], 255, a
+    a = np.asarray(im.convert("RGB"))
+    return "rgb", a.shape[1], a.shape[0], 255, a

@@ -94,6 +94,21 @@ bool load_netpbm(const std::string &path, Image &out, std::string *err)
 	return true;
 }
 
+bool load_image(const std::string &path, Image &out, std::string *err)
+{
+	std::ifstream f(path, std::ios::binary);
+	if (!f) {
+		*err = "cannot open " + path;
+		return false;
+	}
+	std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	if (!(is_png(bytes) ? parse_png(bytes, out, err) : parse_netpbm(bytes, out, err))) {
+		*err = path + ": " + *err;
+		return false;
+	}
+	return true;
+}
+
 bool PackArt::load(const cf2::gfx::Pack &pack, std::string *err)
 {
 	m_tiles.clear();
@@ -120,13 +135,13 @@ bool PackArt::load(const cf2::gfx::Pack &pack, std::string *err)
 		m_items.push_back(info);
 
 		Image img, det;
-		if (!load_netpbm(it.hires_image, img, err)) {
+		if (!load_image(it.hires_image, img, err)) {
 			*err = it.id + ": " + *err;
 			return false;
 		}
 		const int S = it.hires_scale, ts = 8 * S;
 		if (img.channels != 1 || img.w % ts || img.h % ts) {
-			*err = it.id + ": the hires image must be a PGM whose sides are multiples of " + std::to_string(ts);
+			*err = it.id + ": the hires image must be a greyscale PGM or PNG whose sides are multiples of " + std::to_string(ts);
 			return false;
 		}
 		for (uint8_t v : img.px)
@@ -136,12 +151,12 @@ bool PackArt::load(const cf2::gfx::Pack &pack, std::string *err)
 			}
 		const bool has_det = !it.hires_detail.empty();
 		if (has_det) {
-			if (!load_netpbm(it.hires_detail, det, err)) {
+			if (!load_image(it.hires_detail, det, err)) {
 				*err = it.id + ": " + *err;
 				return false;
 			}
 			if (det.channels != 3 || det.w != img.w || det.h != img.h) {
-				*err = it.id + ": the detail image must be a PPM of the image's size";
+				*err = it.id + ": the detail image must be an RGB PPM or PNG of the image's size";
 				return false;
 			}
 		}

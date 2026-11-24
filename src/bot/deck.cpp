@@ -21,6 +21,7 @@ constexpr Known kKnownCards[] = {
 	{ 332, 700 },  // しゅりゅうだん: 300 damage to the opponent
 	{ 344, 150 },  // きあいだ!: 5 SP (SP piles up unused anyway)
 	{ 329, 600 },  // えんごしゃげき: 300 damage to a character
+	{ 337, 450 },  // ダブルKO: KO one own and one opponent character (two targets; below バカンス, wave 10)
 	{ 387, 600 },  // ロボットパンチ (RE): 300 damage to an attacker
 	{ 350, 550 },  // かくせい: +300 BP
 	{ 399, 550 },  // バカンス (RE): +300 BP
@@ -49,6 +50,9 @@ int deck_value(int card, const CardTable &cards)
 		// ■ abilities the duel code plays (choose_ability: effects 1-3 hit a character).
 		if (c.ability_kind == 1 && c.ability_effect >= 1 && c.ability_effect <= 3)
 			v += 300;
+		// Eチェイサー (effect 17, wave 10): a field clearer the bot can use.
+		if (c.ability_kind == 1 && c.ability_effect == 17)
+			v += 200;
 		return std::max(v, 1);
 	}
 	for (const Known &k : kKnownCards)

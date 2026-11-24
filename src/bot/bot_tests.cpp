@@ -355,3 +355,77 @@ TEST_SUITE(ability)
 	v.me.slots[1].state = SLOT_NEW;
 	CHECK_EQ(choose_ability(v, cards, TurnMemory{}).slot, -1);
 }
+
+TEST_SUITE(stall)
+{
+	using namespace cf2bot;
+	// Cards 60, 4, 148: our damaged field (100 BP each); card 19: 1500 BP in the hand.
+	FakeMem m;
+	for (int n = 0; n < 425; ++n)
+		m.u32(0x280000 + 4 * uint32_t(n), 0x281000 + 0x40 * uint32_t(n));
+	m.u8(0x281000 + 0x40 * 19 + 0x28, 15);
+	m.u8(0x281000 + 0x40 * 60 + 0x28, 5);
+	CardTable cards;
+	cards.load(m.view());
+	GameView v = field({ slot(60, 100, SLOT_READY), slot(4, 200, SLOT_READY), slot(148, 100, SLOT_FROZEN) },
+	                   { slot(164, 900, SLOT_READY), slot(209, 900, SLOT_READY), slot(222, 1000, SLOT_READY) },
+	                   3000, 3000);
+	v.me.hand = { 19 };
+	TurnMemory mem;
+	mem.stall_turns = 2;
+	CHECK_EQ(stall_breaker(v, cards, mem), 0);  // the weakest that can attack
+	CHECK_EQ(next_own_action(v, cards, mem).kind, OwnAction::Attack);
+	mem.stall_turns = 1;  // not yet
+	CHECK_EQ(stall_breaker(v, cards, mem), -1);
+	CHECK_EQ(next_own_action(v, cards, mem).kind, OwnAction::EndTurn);
+	mem.stall_turns = 3;
+	v.me.slots[2] = E;  // a free slot: play the card instead
+	CHECK_EQ(stall_breaker(v, cards, mem), -1);
+	v.me.slots[2] = slot(148, 100, SLOT_READY);
+	v.me.hand = { 4 };  // nothing 300 BP stronger to bring in (card 4: 0 BP here)
+	CHECK_EQ(stall_breaker(v, cards, mem), -1);
+}
+
+TEST_SUITE(ability_self)
+{
+	using namespace cf2bot;
+	// Card 116: 400 BP, ■ effect 17 (discard the hand, 100 damage per card to every
+	// other character); card 101: 700 BP, effect 44 (KO itself, 100 HP per hand card).
+	FakeMem m;
+	for (int n = 0; n < 425; ++n)
+		m.u32(0x280000 + 4 * uint32_t(n), 0x281000 + 0x40 * uint32_t(n));
+	m.u8(0x281000 + 0x40 * 116 + 0x22, 17);
+	m.u8(0x281000 + 0x40 * 116 + 0x23, 1);
+	m.u8(0x281000 + 0x40 * 116 + 0x28, 4);
+	m.u8(0x281000 + 0x40 * 101 + 0x22, 44);
+	m.u8(0x281000 + 0x40 * 101 + 0x23, 1);
+	m.u8(0x281000 + 0x40 * 101 + 0x28, 7);
+	CardTable cards;
+	cards.load(m.view());
+	// Three cards in hand: 300 damage KOs two 300-BP opponents and hurts a 900.
+	GameView v = field({ slot(116, 400, SLOT_READY), E, E },
+	                   { slot(8, 300, SLOT_READY), slot(9, 300, SLOT_READY), slot(10, 900, SLOT_READY) }, 2000, 2000);
+	v.me.hand = { 321, 322, 323 };
+	AbilityUse u = choose_ability(v, cards, TurnMemory{});
+	CHECK_EQ(u.slot, 0);
+	CHECK_EQ(u.target, -1);
+	// Our own field would take as much: not used.
+	v.me.slots[1] = slot(11, 300, SLOT_READY);
+	v.me.slots[2] = slot(12, 300, SLOT_READY);
+	CHECK_EQ(choose_ability(v, cards, TurnMemory{}).slot, -1);
+	// ふしちょう: low HP and a big hand.
+	v = field({ slot(101, 700, SLOT_READY), E, E }, { slot(8, 900, SLOT_READY), E, E }, 800, 2000);
+	v.me.hand = { 321, 322, 323, 324, 325, 326 };
+	CHECK_EQ(choose_ability(v, cards, TurnMemory{}).slot, 0);
+	v.me.hp = 2500;
+	CHECK_EQ(choose_ability(v, cards, TurnMemory{}).slot, -1);
+	// ダブルKO: our 100-BP character for their 1200.
+	v = field({ slot(5, 100, SLOT_FROZEN), slot(6, 700, SLOT_READY), E },
+	          { slot(8, 1200, SLOT_READY), slot(9, 500, SLOT_READY), E }, 2000, 2000);
+	v.me.hand = { 337 };
+	OwnAction a = next_own_action(v, cards, TurnMemory{});
+	CHECK_EQ(a.kind, OwnAction::UseAction);
+	CHECK_EQ(a.card, 337);
+	CHECK_EQ(a.target, 0);
+	CHECK_EQ(a.target2, 3);
+}

@@ -29,6 +29,7 @@ struct OwnAction {
 	std::vector<int> attackers; // Attack: own slots, in order
 	bool united = false;        // Attack: the attackers attack together (2 or 3)
 	int target = -1;            // UseAction with a target: field index (0-2 own, 3-5 opponent's)
+	int target2 = -1;           // a second target (ダブルKO: own first, then the opponent's)
 };
 
 // Things already tried this turn, so a refused action is not repeated.
@@ -39,6 +40,9 @@ struct TurnMemory {
 	bool support_done = false;
 	bool attack_failed = false;
 	int actions = 0;
+	// Own turns in a row (this one included) that began with our field full and
+	// both players' HP unchanged since the turn before (set by the policy).
+	int stall_turns = 0;
 };
 
 // Action cards the bot knows how to use without choosing a target, and when.
@@ -50,6 +54,10 @@ int field_effect_gain(int card, const GameView &v);
 bool reaction_no_target_useful(int card, const GameView &v);
 
 OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnMemory &mem);
+// A stalled field (mem.stall_turns >= 2, our three slots full, a hand character at
+// least 300 BP above our weakest ready one): that weakest slot, to attack alone and
+// free its place; -1 otherwise. Used only when choose_attack finds no attack.
+int stall_breaker(const GameView &v, const CardTable &cards, const TurnMemory &mem);
 
 // A ■ (activated) ability worth using now: the user's own slot and the target as a
 // field index (3-5 = the opponent's slots), or slot -1. Only abilities that hit one

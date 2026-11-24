@@ -20,6 +20,7 @@ enum : int {
 	AC_SHOWTIME = 352,      // own characters +200 BP
 	AC_ENGOKOUGEKI = 381,   // 100 damage to the opponent
 	AC_ENGOSHAGEKI = 329,   // 300 damage to one character (target)
+	AC_DOUBLE_KO = 337,     // KO one own and one opponent character (two targets)
 	AC_KAKUSEI = 350,       // one character +300 BP (target)
 	RE_SHIKKARI = 385,      // unfreeze all own characters
 	RE_ROBOT_PUNCH = 387,   // 300 damage to one character (target)
@@ -37,11 +38,15 @@ enum : int {
 constexpr int kClearGain = 700;
 
 // ■ ability effects (card record +0x22 with kind 1; texts 2000 + card): the ones
-// choose_ability plays. All target one opponent character.
+// choose_ability plays. The first three target one opponent character; the others
+// take no target (wave 10).
 enum : int {
 	kEffDamage300Both = 1,  // もえろ!しんご (card 74): 300 damage to this and a character
 	kEffDamage500Both = 2,  // らいこうけん (card 62): 500 damage to this and a character
 	kEffKoBoth = 3,         // Sダイナマイト (card 233): KO this and a character
+	kEffDiscardDamageAll = 17,  // Eチェイサー (card 116): discard the hand, 100 damage per card to every other character
+	kEffDiscardRedraw = 29,     // へんげのじゅつ (card 4): discard the hand, draw one more than discarded
+	kEffKoSelfHeal = 44,        // ふしちょう (card 101): KO this, 100 HP per hand card
 };
 
 // SP a united attack needs (help text 3109): 5 for two, 10 for three.
@@ -189,6 +194,49 @@ AbilityUse choose_ability(const GameView &v, const CardTable &cards, const TurnM
 		const CardInfo &c = cards[s.card];
 		if (c.kind != CardKind::Character || c.ability_kind != 1)
 			continue;
+		const int hand = int(v.me.hand.size());
+		int self_gain = 0;  // abilities without a target
+		switch (c.ability_effect) {
+		case kEffDiscardDamageAll: {
+			// 100 x hand damage to every character but this one; the hand is lost
+			// (counted at 80 a card).
+			const int dmg = 100 * hand;
+			int g = -80 * hand;
+			for (int side = 0; side < 2; ++side)
+				for (int j = 0; j < 3; ++j) {
+					const Slot &o = (side ? v.opp : v.me).slots[size_t(j)];
+					if (o.empty() || (side == 0 && j == i))
+						continue;
+					const int took = std::min(o.bp, dmg) + (o.bp <= dmg ? kKoValue : 0);
+					g += side ? took : -took;
+				}
+			if (g >= 600)
+				self_gain = g;
+			break;
+		}
+		case kEffKoSelfHeal:
+			// Low on HP with a big hand: 100 HP a card for this character.
+			if (v.me.hp <= 1200 && hand >= 4)
+				self_gain = 100 * hand * std::clamp(60 + 80 * (2000 - v.me.hp) / 2000, 60, 140) / 100 - s.bp - kKoValue + 400;
+			break;
+		case kEffDiscardRedraw: {
+			// A hand with no character worth playing: draw a new one, one card more.
+			int best = 0;
+			for (int h : v.me.hand)
+				if (cards[h].kind == CardKind::Character)
+					best = std::max(best, int(cards[h].bp));
+			if (hand >= 2 && best < 600)
+				self_gain = 100 + 50 * hand;
+			break;
+		}
+		default:
+			break;
+		}
+		if (self_gain > best_gain) {
+			best_gain = self_gain;
+			best.slot = i;
+			best.target = -1;
+		}
 		for (int j = 0; j < 3; ++j) {
 			const Slot &o = v.opp.slots[size_t(j)];
 			if (o.empty())
@@ -222,6 +270,34 @@ AbilityUse choose_ability(const GameView &v, const CardTable &cards, const TurnM
 		}
 	}
 	return best;
+}
+
+int stall_breaker(const GameView &v, const CardTable &cards, const TurnMemory &mem)
+{
+	// b101 (wave 10) lost opponent 17 this way: three 100-BP characters held the
+	// field for 11 own turns while the hand filled up with 600-1500 BP characters
+	// and the opponent did not attack. Sending the weakest into a counter frees its
+	// slot for the next turn; only after two such turns, so a damaged character
+	// still blocks while the duel moves.
+	if (mem.stall_turns < 2)
+		return -1;
+	const Side &me = v.me;
+	for (const Slot &s : me.slots)
+		if (s.empty())
+			return -1;
+	int best_hand = 0;
+	for (int c : me.hand)
+		if (cards[c].kind == CardKind::Character && !mem.failed_cards.count(c))
+			best_hand = std::max(best_hand, int(cards[c].bp));
+	int weakest = -1;
+	for (int i = 0; i < 3; ++i) {
+		const Slot &s = me.slots[size_t(i)];
+		if (can_attack(s) && (weakest < 0 || s.bp < me.slots[size_t(weakest)].bp))
+			weakest = i;
+	}
+	if (weakest < 0 || me.slots[size_t(weakest)].bp + 300 > best_hand)
+		return -1;
+	return weakest;
 }
 
 OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnMemory &mem)
@@ -331,6 +407,28 @@ OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnM
 		}
 	}
 
+	// 3b'. ダブルKO (two targets): our least valuable character for the opponent's
+	// strongest, when that trade is clearly ahead.
+	if (std::count(me.hand.begin(), me.hand.end(), AC_DOUBLE_KO) && !mem.failed_cards.count(AC_DOUBLE_KO) &&
+	    me.sp >= cards[AC_DOUBLE_KO].sp) {
+		int mine = -1, theirs = -1;
+		for (int i = 0; i < 3; ++i) {
+			const Slot &s = me.slots[size_t(i)];
+			if (!s.empty() && (mine < 0 || s.bp < me.slots[size_t(mine)].bp))
+				mine = i;
+			const Slot &o = v.opp.slots[size_t(i)];
+			if (!o.empty() && (theirs < 0 || o.bp > v.opp.slots[size_t(theirs)].bp))
+				theirs = i;
+		}
+		if (mine >= 0 && theirs >= 0 && v.opp.slots[size_t(theirs)].bp >= me.slots[size_t(mine)].bp + 500) {
+			a.kind = OwnAction::UseAction;
+			a.card = AC_DOUBLE_KO;
+			a.target = mine;
+			a.target2 = 3 + theirs;
+			return a;
+		}
+	}
+
 	// 3c. +300 BP to one character (かくせい): onto the strongest ready character
 	// when that lifts it over every ready opponent, so it can attack safely.
 	if (std::count(me.hand.begin(), me.hand.end(), AC_KAKUSEI) && !mem.failed_cards.count(AC_KAKUSEI) &&
@@ -373,6 +471,12 @@ OwnAction next_own_action(const GameView &v, const CardTable &cards, const TurnM
 			a.kind = OwnAction::Attack;
 			a.attackers = c.attackers;
 			a.united = c.united;
+			return a;
+		}
+		const int w = stall_breaker(v, cards, mem);
+		if (w >= 0) {
+			a.kind = OwnAction::Attack;
+			a.attackers = { w };
 			return a;
 		}
 	}

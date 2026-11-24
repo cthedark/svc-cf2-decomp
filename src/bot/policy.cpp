@@ -71,6 +71,9 @@ bool is_error_text(int id)
 	case 1104:  // "このターンの間は攻撃できない!" (an opponent's card stops attacks)
 	case txt::kNoReThisTurn:
 	case txt::kReBlocked:
+	case 1335:  // "{card:name} は攻撃できない!"
+	case 1337:  // "「…」により、BP800以上のキャラを場に出せない!" (m304, wave 10: 180,000 frames)
+	case 1341:  // "このターンの間は応戦できない!"
 		return true;
 	default:
 		return false;
@@ -141,6 +144,9 @@ private:
 	int m_last_me_hp = 0, m_last_opp_hp = 0, m_duel_turns = 0;
 	bool m_scripted = true;   // duel mode: the script drives until the first duel
 	TurnMemory m_turn;
+	int m_stall = 0, m_stall_hp = -1;
+	int m_targets_done = 0;  // target prompts answered for the current action
+	bool m_retrade_pending = false;
 	OwnAction m_action;
 	int m_action_turn = -1, m_action_copies = 0;
 	int m_last_prompt = -1;   // last non-menu text id seen (context of a yes/no)
@@ -205,6 +211,7 @@ private:
 	bool decide_shop(const GameView &v);
 	bool decide_want_list(const Memory &mem, const GameView &v);
 	int m_want_pick = -1, m_want_presses = 0;  // want list: page * 4 + row to take
+	bool m_bargain_pick = false, m_bargain_done = false;  // bargain-day list (text 578)
 	int m_shop_exchanges = 0, m_shop_rights = 0, m_shop_last_item = -1;
 	uint8_t m_trade_last = 0;
 	int m_trades = 0, m_milestone_text = -1;
@@ -224,6 +231,14 @@ private:
 	uint64_t m_flags_hash = 0;
 	int m_target = -1;
 	int m_reset_wins = -1, m_reset_open = -1;
+	// Rematches (wave 10, s421: opponent 17 again and again in MUランド's C.O.Fアジト room):
+	// opponents beaten in this run, the room (menu, item) chosen last, the room a duel
+	// came from, and rooms whose duel was a rematch (not entered again).
+	std::set<int> m_beaten;
+	std::pair<int, int> m_last_room{ -1, -1 }, m_duel_room{ -1, -1 };
+	std::set<std::pair<int, int>> m_rematch_rooms;
+	int m_duel_opp = -1, m_progress_wins = 0;
+	bool m_rematch = false;
 	std::map<int, std::set<int>> m_menu_chosen;  // menu text id -> items chosen during this place visit
 	int m_name_entry_presses = 0;
 	int m_optional = 0;                   // optional duels accepted
@@ -235,6 +250,9 @@ private:
 	std::set<int> m_hinted;
 	bool m_hints_done = false, m_hint_list_done = false, m_hint_counted = false, m_in_hint_list = false;
 	int m_hint_repeats = 0, m_hint_moves = 0;
+	std::set<int> m_hint_tried;  // cards chosen in the hint list (wave 10)
+	bool m_hint_list_seen = false;
+	int m_hint_tab = 0, m_hint_seq = -1;  // hint list: 0 SNK / 1 CAP pass; step of the tab switch
 	int m_hint_visits = 0;
 	int m_hint_block_wins = -1;  // the club room had no hint item when this many duels were won
 	bool hints_wanted() const { return m_opt.hints && !m_hints_done && m_hint_block_wins != m_duels_won; }
@@ -369,6 +387,19 @@ bool PolicyBot::decide_duel(const Memory &mem, const GameView &v, Ctx c)
 		m_re_card = 0;
 		m_turn = TurnMemory{};
 		m_turn.turn = v.turn;
+		// Stalled field: full at the start of this own turn and nobody's HP moved
+		// since the last one (stall_breaker in duel.cpp).
+		{
+			bool full = true;
+			for (const Slot &s : v.me.slots)
+				full = full && !s.empty();
+			const int hp = v.me.hp * 10000 + v.opp.hp;
+			m_stall = full && hp == m_stall_hp ? m_stall + 1 : 0;
+			m_stall_hp = hp;
+			m_turn.stall_turns = m_stall;
+			if (m_stall >= 2)
+				logf("stalled field: %d turns", m_stall);
+		}
 		m_hand_a.clear();
 		m_action = OwnAction{};
 		logf("turn %d: me hp %d sp %d, opp hp %d sp %d | %s", v.turn, v.me.hp, v.me.sp, v.opp.hp, v.opp.sp,
@@ -399,6 +430,7 @@ bool PolicyBot::decide_duel(const Memory &mem, const GameView &v, Ctx c)
 		if (m_action.kind == OwnAction::Attack && m_action_turn == v.turn && ++m_turn.actions >= 3)
 			m_turn.attack_failed = true;
 		m_action = next_own_action(v, m_cards, m_turn);
+		m_targets_done = 0;
 		m_action_turn = v.turn;
 		m_action_copies = int(std::count(v.me.hand.begin(), v.me.hand.end(), m_action.card));
 		int want = 5;
@@ -668,14 +700,25 @@ bool PolicyBot::decide_duel(const Memory &mem, const GameView &v, Ctx c)
 		if (m_opt.verbose >= 2)
 			logf("target view: %s", v.summary(m_cards).c_str());
 		int want = m_action.target;
+		if (m_targets_done > 0 && m_action.target2 >= 0)
+			want = m_action.target2;  // the second prompt of a two-target card
 		const int cur = v.target_cursor >= 0 ? v.target_cursor : v.field_cursor;
 		// Card targets are counted from the side playing the card (0x4B80): a
 		// reaction card played while defending names our slots 3-5.
 		if (want >= 0 && v.side == 1)
 			want = (want + 3) % 6;
 		if (want >= 0 && !(v.target_mask & (1 << want)) && v.target_mask) {
-			logf("target %d: %d not allowed (mask %02X)", v.text_id, want, v.target_mask);
-			want = -1;
+			// Two-target cards (ダブルKO): the second prompt allows only the other row.
+			int w2 = m_action.target2;
+			if (w2 >= 0 && v.side == 1)
+				w2 = (w2 + 3) % 6;
+			if (w2 >= 0 && (v.target_mask & (1 << w2))) {
+				logf("target %d: second target %d (mask %02X)", v.text_id, w2, v.target_mask);
+				want = w2;
+			} else {
+				logf("target %d: %d not allowed (mask %02X)", v.text_id, want, v.target_mask);
+				want = -1;
+			}
 		}
 		if (want < 0 || cur > 5) {
 			logf("target %d: default (cursor %d)", v.text_id, cur);
@@ -687,6 +730,8 @@ bool PolicyBot::decide_duel(const Memory &mem, const GameView &v, Ctx c)
 		                     : want >= 3          ? ring_step(cur % 3, want % 3, 3, LEFT, RIGHT)
 		                                          : ring_step(cur % 3, want % 3, 3, RIGHT, LEFT);
 		move_or_press(cur, want, step, "target", 8);
+		if (m_pad == BTN_A)
+			++m_targets_done;
 		return true;
 	}
 	case Ctx::Error:
@@ -741,6 +786,9 @@ constexpr int kCardGet = 64, kCardsReceived = 360;
 constexpr int kSchoolRooms = 6201;
 constexpr int kKidoShopChoice = 5401, kTradeShopChoice = 5501;
 constexpr int kShopWantList = 560;  // "ほしいカードを選んでくれ!"
+// "今日は、とくべつバーゲンセールだ!": the bargain-day want list (flag 165, stock 0x5ADC; any
+// card for three C-or-better cards). Seen right after an exchange (p401, wave 10).
+constexpr int kShopBargain = 578;
 constexpr int kGotCharCard = 569, kGotReactionCard = 571;  // "…を入手しました"
 constexpr int kTradePickRarity = 572;  // "トレードマシンに入れるカードのレアリティを…"
 constexpr int kTradeCardOut = 576;     // "カードが出てきました"
@@ -773,6 +821,10 @@ constexpr uint32_t kViewerPc = 0x24DB43, kViewerPage2Pc = 0x24DB88;
 constexpr uint32_t kDuelViewerPc = 0x24D944, kDuelViewerPage2Pc = 0x24D9CB;
 int album_tab(int card) { return card <= 160 ? 0 : card <= 320 ? 1 : card <= 384 ? 2 : 3; }
 constexpr uint32_t kCardGetPc = 0x24E886;      // CARD GET card viewer (B ends it)
+constexpr int kTradePlace = 7;                 // town place of the trade machine (menu 5501)
+// 6231 "はやく、カードを出すロボ!" (おう! / やだ!): ロボマント's rematch at MUランド after 6001
+// was declined; accepting gave a duel with no CARD GET (q412, wave 10), so decline it too.
+constexpr int kRobotRematch = 6231;
 constexpr uint32_t kMainMenuPc = 0x246AA7;     // STORY / BATTLE / DECK WORK / SAVE
 constexpr uint32_t kBattleMenuPc = 0x246D02;   // FREE BATTLE / LINK x2 / TUTORIAL / GLOSSARY
 constexpr uint32_t kFreeChoicePc = 0x2480B7;   // free battle opponent choice (child task)
@@ -811,12 +863,12 @@ bool PolicyBot::decide_town(const Memory &mem, const GameView &v)
 	for (const Place &p : places)
 		open_count += p.open ? 1 : 0;
 	if (h != m_flags_hash) {
-		const bool progress = m_duels_won != m_reset_wins || open_count != m_reset_open;
+		const bool progress = m_progress_wins != m_reset_wins || open_count != m_reset_open;
 		if (m_flags_hash != 0 && progress)
 			logf("town: story flags changed, visits reset");
 		if (progress || m_flags_hash == 0) {
 			m_visits.clear();
-			m_reset_wins = m_duels_won;
+			m_reset_wins = m_progress_wins;
 			m_reset_open = open_count;
 		}
 		m_flags_hash = h;
@@ -846,6 +898,10 @@ bool PolicyBot::decide_town(const Memory &mem, const GameView &v)
 			}
 		}
 	}
+	if (m_retrade_pending && !hints_wanted())
+		for (const Place &p : places)
+			if (p.id == kTradePlace && p.open)
+				target = &p, best_visits = m_visits[p.id];
 	if (!target)
 		return false;
 	if (target->id != m_target) {
@@ -854,6 +910,8 @@ bool PolicyBot::decide_town(const Memory &mem, const GameView &v)
 	}
 	if (v.place_here == target->id || target->contains(v.px, v.py)) {
 		++m_visits[target->id];
+		if (target->id == kTradePlace)
+			m_retrade_pending = false;
 		m_walker.forget_move();
 		m_menu_chosen.clear();
 		m_hints_this_visit = false;
@@ -896,6 +954,11 @@ void PolicyBot::note_milestones(const GameView &v)
 	if ((got || traded) && v.text_id != m_milestone_text) {
 		if (got) {
 			++m_shop_exchanges;
+			m_want_pick = -1;
+			m_want_presses = 0;
+			if (m_bargain_pick)
+				m_bargain_done = true;
+			m_bargain_pick = false;
 			note("card shop exchange done");
 			milestone_jobs();
 		} else {
@@ -919,13 +982,28 @@ void PolicyBot::note_milestones(const GameView &v)
 bool PolicyBot::decide_want_list(const Memory &mem, const GameView &v)
 {
 	const uint32_t t = v.task_at(0x20F3DC);
-	if (!t || m_shop_exchanges != 0 || v.text_id != stxt::kShopWantList)
+	const bool bargain = v.text_id == stxt::kShopBargain;
+	if (!t || (v.text_id != stxt::kShopWantList && !bargain))
 		return false;
+	if (bargain ? m_bargain_done : m_shop_exchanges != 0)
+		return false;
+	// Before the first deck make the owned / planned tables are empty: read the
+	// collection (0x550E + card, bits 0-6 = copies) and plan from it.
+	if (std::all_of(m_owned.begin(), m_owned.end(), [](int n) { return n == 0; })) {
+		for (int n = 1; n < kCardSlots; ++n)
+			m_owned[size_t(n)] = mem.u8(0x550E + uint32_t(n)) & 0x7F;
+		m_want = plan_deck(m_owned, m_cards);
+	}
 	if (m_stable < 8)
 		return true;
 	const int row = mem.u8(t + 0x32), page = mem.u8(t + 0x33);
-	const int rows = std::clamp(int(mem.u8(t + 0x34)), 1, 4), pages = std::clamp(int(mem.u8(t + 0x35)), 1, 16);
-	auto card_at = [&](int p, int r) { return int(mem.u16(0x5ABC + 8 * uint32_t(p) + 2 * uint32_t(r))); };
+	// +0x34 / +0x35 are the last row and page (0x20C1DF wraps past them), set at
+	// 0x20F1CF: 3 rows; pages D and C, B from 30% of the album collected, A from 70%
+	// (0x2124ED: cards whose 0x550E byte has bit 7), one bargain page with flag 165.
+	const int rows = std::clamp(int(mem.u8(t + 0x34)) + 1, 1, 4),
+	          pages = std::clamp(int(mem.u8(t + 0x35)) + 1, 1, 16);
+	const uint32_t base = uint32_t(mem.u16(t + 0x38)) - 8 * uint32_t(page);  // 0x5ABC, or 0x5ADC on a bargain day
+	auto card_at = [&](int p, int r) { return int(mem.u16(base + 8 * uint32_t(p) + 2 * uint32_t(r))); };
 	if (m_want_pick < 0) {
 		int best_bp = -1;
 		std::string all;
@@ -935,14 +1013,15 @@ bool PolicyBot::decide_want_list(const Memory &mem, const GameView &v)
 				all += " " + std::to_string(c);
 				if (c <= 0 || c >= kCardSlots || m_cards[c].kind != CardKind::Character)
 					continue;
-				if (m_cards[c].rarity > 1) {
+				if (m_cards[c].rarity > 1 || bargain) {
 					// B/A: three spare copies (owned, not in the planned deck) of that
-					// rarity or higher pay for it.
+					// rarity or higher pay for it; on a bargain day C or higher.
+					const int pay = bargain ? 1 : m_cards[c].rarity;
 					int spare = 0;
 					for (int n = 1; n < kCardSlots; ++n)
-						if (m_cards[n].rarity >= m_cards[c].rarity)
+						if (m_cards[n].rarity >= pay)
 							spare += std::max(0, m_owned[size_t(n)] - m_want[size_t(n)]);
-					if (!m_opt.shop_any || spare < 3)
+					if ((!m_opt.shop_any && !bargain) || spare < 3)
 						continue;
 				}
 				if (m_cards[c].bp > best_bp) {
@@ -952,8 +1031,13 @@ bool PolicyBot::decide_want_list(const Memory &mem, const GameView &v)
 			}
 		logf("want list (%d pages of %d):%s; pick page %d row %d", pages, rows, all.c_str(), m_want_pick / 4,
 		     m_want_pick % 4);
+		if (m_want_pick < 0 && bargain) {
+			m_bargain_done = true;  // nothing worth it: leave the bargain (rule below)
+			return false;
+		}
 		if (m_want_pick < 0)
 			m_want_pick = page * 4 + row;
+		m_bargain_pick = bargain;
 	}
 	if (++m_want_presses > 40 || (page == m_want_pick / 4 && row == m_want_pick % 4)) {
 		const int c = mem.u16(uint32_t(mem.u16(t + 0x38)) + 2 * uint32_t(row));
@@ -1465,22 +1549,69 @@ bool PolicyBot::decide_story(const Memory &mem, const GameView &v)
 	m_shop_tried.clear();
 	// Zett's hint card list: the story task waits at 0x208764 while a story
 	// sub-screen runs (kind 5 = the hint card choice, 0x4275; result card in 0x422D,
-	// code 0x2087A8). Not yet reached by a run, so this is a guess: DOWN to the next
-	// card (more DOWNs after repeats), then A.
+	// code 0x2087A8). The list is the CARD CHOICE widget (a task waiting in
+	// 0x24C400-0x24C8FF; +0x40 the row, +0x42 the card under the cursor; wave 10, h1
+	// dump frames 1310-1690): DOWN until a card not asked about yet, A, then the
+	// "「…」でいいですか?" yes (text 14); RIGHT for the next page when DOWN stops moving.
 	if (m_in_hint_list && !v.menu_up && v.scene_pc == 0x208764 && mem.u8(0x4275) == 5) {
 		if (m_stable < 10)
 			return false;
-		if (m_hint_moves < 1 + m_hint_repeats) {
-			++m_hint_moves;
-			press(DOWN);
-		} else {
-			m_hint_moves = 0;
-			logf("hints: card list A");
+		uint32_t list = 0;
+		for (int i = 1; i < v.chain_n; ++i)
+			if (v.chain_pc[size_t(i)] >= 0x24C400 && v.chain_pc[size_t(i)] < 0x24C900)
+				list = v.chain_task[size_t(i)];
+		if (!list || v.text_id == 14) {
 			press(BTN_A);
+			return true;
 		}
+		const int card = mem.u16(list + 0x42);
+		if (card > 0 && !m_hint_tried.count(card)) {
+			m_hint_tried.insert(card);
+			m_hint_moves = 0;
+			m_hint_seq = -1;
+			m_hint_list_seen = false;
+			logf("hints: card list A on %d", card);
+			press(BTN_A);
+			return true;
+		}
+		// Presses since the last new card: DOWN through the page (DOWN wraps to its
+		// top row), every 9th a RIGHT to the next page. 60 without a new card: the
+		// next tab (UP from the top row goes to the tab row SNK / CAP / AC / RE, RIGHT
+		// the next tab, DOWN back into the list; frames viewed, work/bot10/tabx2.png);
+		// only the SNK and CAP tabs hold characters. After CAP: done.
+		++m_hint_moves;
+		if (m_hint_moves > 60 && m_hint_tab == 0) {
+			// B leaves the list for 5093 (ある reopens it on the SNK tab's top row).
+			logf("hints: CAP tab next (%zu tried)", m_hint_tried.size());
+			m_hint_tab = 1;
+			m_hint_moves = 0;
+			m_hint_seq = -1;
+			m_hint_list_seen = false;
+			press(BTN_B);
+			return true;
+		}
+		// Each choice reopens the list on the SNK tab's top row: on the CAP pass, UP
+		// to the tab row, RIGHT to CAP, DOWN into its list as soon as it opens (+0x42
+		// still holds the last card then, so the opening is what counts).
+		if (m_hint_tab == 1 && m_hint_seq == -1 && !m_hint_list_seen)
+			m_hint_seq = 0;
+		m_hint_list_seen = true;
+		static const uint8_t to_cap[] = { UP, RIGHT, DOWN };
+		if (m_hint_seq >= 0 && m_hint_seq < int(sizeof to_cap)) {
+			press(to_cap[m_hint_seq++]);
+			return true;
+		}
+		if (m_hint_moves > 60) {
+			m_hint_list_done = true;
+			logf("hints: card list exhausted (%zu tried)", m_hint_tried.size());
+			press(BTN_B);
+			return true;
+		}
+		press(m_hint_moves % 9 == 0 ? RIGHT : DOWN);
 		return true;
 	}
-	if (v.text_id == stxt::kShopWantList && m_shop_exchanges > 0 && m_stable >= 20) {
+	if (((v.text_id == stxt::kShopWantList && m_shop_exchanges > 0) || (v.text_id == stxt::kShopBargain && m_bargain_done)) &&
+	    m_stable >= 20) {
 		press(BTN_B);  // one exchange is enough: leave the shop
 		return true;
 	}
@@ -1492,7 +1623,7 @@ bool PolicyBot::decide_story(const Memory &mem, const GameView &v)
 		// last choice (5031: ハルナと対戦 / ゼットと対戦 / prompt / 用はない): read the whole
 		// record; "leave" is then the last item that is not a prompt.
 		int leave = n - 1;
-		if (v.menu_id >= 5000 && v.menu_id < 6200) {
+		if ((v.menu_id >= 5000 && v.menu_id < 6200) || v.menu_id == kRobotRematch) {
 			const auto rec = read_menu_record(mem, mem.u32(ram::kMenuRecord), v.menu_count);
 			if (int(rec.size()) > n) {
 				items = rec;
@@ -1512,11 +1643,11 @@ bool PolicyBot::decide_story(const Memory &mem, const GameView &v)
 			const bool club_only = m_opt.free_duels > m_optional || hints_wanted();
 			const int rooms = (v.menu_id == stxt::kSchoolRooms && club_only) ? 1 : n - 1;
 			for (int i = 0; i < rooms; ++i)
-				if (!chosen.count(i)) {
+				if (!chosen.count(i) && !m_rematch_rooms.count({ v.menu_id, i })) {
 					want = i;
 					break;
 				}
-		} else if (v.menu_id >= 5000 && v.menu_id < 6200) {
+		} else if ((v.menu_id >= 5000 && v.menu_id < 6200) || v.menu_id == kRobotRematch) {
 			// Texts 5000-6199 are the revisit talks at places: optional duels
 			// ("また来たでゴザルか?"). Decline them ("やだ!", "しない!", "用はない") unless
 			// asked to play them.
@@ -1585,6 +1716,8 @@ bool PolicyBot::decide_story(const Memory &mem, const GameView &v)
 			want = 0;
 		if (v.menu_cursor == want) {
 			chosen.insert(want);
+			if (v.menu_id == stxt::kSchoolRooms || v.menu_id == 6202 || v.menu_id == 6203)
+				m_last_room = { v.menu_id, want };
 			logf("menu %d: item %d of %d", v.menu_id, want, n);
 		}
 		move_or_press(v.menu_cursor, want, menu_step(items, v.menu_cursor, want), "story-menu");
@@ -1609,7 +1742,7 @@ bool PolicyBot::decide_story(const Memory &mem, const GameView &v)
 	// and the trade machine.
 	if (v.menu_up && (v.text_id == stxt::kKidoShopChoice || v.text_id == stxt::kTradeShopChoice)) {
 		// ショップ / トレードマシン once; after that, B leaves the place.
-		const bool done = v.text_id == stxt::kKidoShopChoice ? m_shop_exchanges != 0 : trade_done();
+		const bool done = v.text_id == stxt::kKidoShopChoice ? (m_shop_exchanges != 0 || m_bargain_done) : trade_done();
 		if (done) {
 			if (m_stable >= 10)
 				press(BTN_B);
@@ -1690,14 +1823,24 @@ uint8_t PolicyBot::next(const Memory &mem, uint64_t frame, uint8_t scripted)
 		m_in_duel = true;
 		m_scripted = false;
 		m_turn = TurnMemory{};
+		m_stall = 0;
+		m_stall_hp = -1;
 		m_counter_key = -1;
 		m_duel_turns = 0;
 		m_optional_duel = m_optional_armed;
 		if (m_optional_armed)
 			++m_optional;
-		logf("duel start: me hp %d, opp hp %d, opponent %d%s", v.me.hp, v.opp.hp, mem.u16(ram::kOpponent),
-		     m_optional_armed ? " (optional)" : m_in_free ? " (free battle)" : "");
+		int flags_set = 0;  // story flags set (0x5A64-0x5AE3): a progress measure for the log
+		for (uint32_t a = 0; a < 0x80; ++a)
+			for (unsigned b = mem.u8(ram::kStoryFlags + a); b; b &= b - 1)
+				++flags_set;
+		logf("duel start: me hp %d, opp hp %d, opponent %d%s (flags %d)", v.me.hp, v.opp.hp, mem.u16(ram::kOpponent),
+		     m_optional_armed ? " (optional)" : m_in_free ? " (free battle)" : "", flags_set);
 		m_optional_armed = false;
+		m_duel_opp = m_in_free || m_optional_duel ? -1 : mem.u16(ram::kOpponent);
+		m_duel_room = m_last_room;
+		m_last_room = { -1, -1 };
+		m_rematch = m_duel_opp >= 0 && m_beaten.count(m_duel_opp);
 	}
 	if (m_in_duel && duel_scene) {
 		// "<name> の援護!" in our turn: the one support of the turn is used (a
@@ -1716,9 +1859,30 @@ uint8_t PolicyBot::next(const Memory &mem, uint64_t frame, uint8_t scripted)
 	if (m_in_duel && (m_out_of_duel > 60 || (!duel_scene && after_duel))) {
 		m_in_duel = false;
 		const char *res = m_last_opp_hp <= 0 ? "WON" : m_last_me_hp <= 0 ? "LOST" : "ENDED";
+		if (m_duel_opp >= 0 && m_rematch && m_duel_room.first >= 0) {
+			m_rematch_rooms.insert(m_duel_room);
+			logf("rematch with opponent %d: room %d item %d not entered again", m_duel_opp, m_duel_room.first,
+			     m_duel_room.second);
+		}
+		if (m_last_opp_hp <= 0 && m_duel_opp >= 0 && !m_rematch) {
+			m_beaten.insert(m_duel_opp);
+			++m_progress_wins;
+		}
+		m_duel_opp = -1;
 		if (m_last_opp_hp <= 0) {
 			++m_duels_won;
 			milestone_jobs();
+			// retrade=N: after every N duels won, the trade machine and Kido's shop
+			// may be used again (free battles bring D cards; wave 7 traded only at
+			// the first place-7 visit of a run).
+			if (m_opt.retrade > 0 && m_duels_won % m_opt.retrade == 0 && (trade_done() || m_shop_exchanges != 0)) {
+				m_trades = 0;
+				m_shop_exchanges = 0;
+				m_shop_tried.clear();
+				m_bargain_done = false;
+				m_retrade_pending = true;
+				logf("retrade: trade machine and shop open again");
+			}
 		} else if (m_last_me_hp <= 0) {
 			++m_duels_lost;
 		}

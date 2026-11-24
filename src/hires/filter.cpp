@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "filter.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace cf2::hires {
@@ -112,9 +113,45 @@ void filter_tile(Filter f, const uint8_t *grid, int n, HiTile &out)
 		m *= s;
 	}
 	const int off = kRing * m;
+	if (m == n + 1) {
+		// N = 5, 7: the 6x / 8x cascade, each source pixel's n + 1 sub-pixels merged
+		// into n by joining its two middle ones (output k < mid: sub-pixel k; mid: k
+		// and k + 1; > mid: k + 1). A joined pair (or 2 x 2 block) keeps E, the
+		// source pixel's own index, if any of them has it, else the smallest index:
+		// both are the same under mirroring and transposition, so the result is as
+		// symmetric as the rules (taking either middle sub-pixel was not), and the
+		// edge sub-pixels, where the rules round corners, all survive.
+		const int mid = (n - 1) / 2;
+		auto subs = [&](int k, int *s) {  // sub-pixels of output k of a source pixel
+			const int base = (k / n) * m, j = k % n;
+			s[0] = base + (j <= mid ? j : j + 1);
+			s[1] = j == mid ? s[0] + 1 : s[0];
+		};
+		for (int y = 0; y < ts; ++y) {
+			int sy[2];
+			subs(y, sy);
+			for (int x = 0; x < ts; ++x) {
+				int sx[2];
+				subs(x, sx);
+				const uint8_t E = src(x / n, y / n);
+				uint8_t best = 0xff;
+				bool has_e = false;
+				for (int a = 0; a < 2; ++a)
+					for (int b = 0; b < 2; ++b) {
+						uint8_t v = g.v[size_t((sy[a] + off) * g.w + sx[b] + off)];
+						if (v > 3)
+							v = E;
+						has_e |= v == E;
+						best = std::min(best, v);
+					}
+				out.idx[size_t(y * ts + x)] = has_e ? E : best;
+			}
+		}
+		return;
+	}
 	for (int y = 0; y < ts; ++y)
 		for (int x = 0; x < ts; ++x) {
-			const int gx = x * m / n, gy = y * m / n;  // nearest M -> n
+			const int gx = x * m / n, gy = y * m / n;  // M = n here
 			uint8_t v = g.v[size_t((gy + off) * g.w + gx + off)];
 			if (v > 3)
 				v = src(x / n, y / n);

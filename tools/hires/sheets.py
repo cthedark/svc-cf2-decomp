@@ -2,13 +2,14 @@
 """Before/after sheets of pictures drawn from a cf2-gfx/2 pack, without the game
 (docs/upscale.md, "Asset pipeline").
 
-  tools/hires/sheets.py --out PNG --ids ID,ID,... [--export DIR] [--detail] PACKDIR [PACKDIR ...]
+  tools/hires/sheets.py --out PNG --ids ID,ID,... [--export DIR] [--detail] [--first] PACKDIR [PACKDIR ...]
 
 For each picture ID (tools/hires/export.py ids, e.g. card.001 story_bg.01 portrait.48
 inv.menu.main) one row: the native picture scaled by nearest, then the picture as each
-pack draws it. Every cell takes the pack's art for its key the way the renderer picks it
-for a slot (first non-position-keyed listing over the pack's items in order; a
-position-keyed listing never applies here, there are no map cells), flipped by the
+pack draws it. Every cell takes the picture's own item's art for its key (what the
+renderer draws while that item is active; a position-keyed one for the cell's own map
+cell when the picture knows it, `vcell`), else the first non-position-keyed listing over
+the pack's items in order, flipped by the
 cell's flips and coloured with the cell's palette (with --detail: the RGB detail where
 its palette equals the cell's). A cell with no art is drawn by nearest (the renderer
 would use its filter) and counted. Prints per pack and picture: cells with art, without
@@ -23,7 +24,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from hireslib import OUT, TRANSPARENT, colour_image, composed, load_pictures, nearest, rgb_of, rgba_image, tile_px
-from check_pack import read_netpbm
+from hireslib import read_image
 
 
 class PackView:
@@ -32,32 +33,42 @@ class PackView:
         self.dir = d
         doc = json.loads((d / "pack.json").read_text())
         self.scale = None
-        self.art = {}
+        self.art = {}       # key -> first listing over the pack
+        self.own = {}       # (item id, key) -> that item's first listing
+        self.cells = {}     # (item id, key, (plane, cell)) -> that item's position-keyed listing
         for it in doc["items"]:
             hi = it.get("hires")
             if not hi:
                 continue
             S = hi["scale"]
             self.scale = S
-            img = read_netpbm(d / hi["image"])[4]
-            det = read_netpbm(d / hi["detail"])[4] if "detail" in hi else None
+            img = read_image(d / hi["image"])[4]
+            det = read_image(d / hi["detail"])[4] if "detail" in hi else None
             for i, t in enumerate(it["tiles"]):
-                if t.get("cells") or t["key"] in self.art:
-                    continue
                 cx, cy = t.get("at", [i, 0])
                 bs = 8 * S
                 a = img[cy * bs:(cy + 1) * bs, cx * bs:(cx + 1) * bs]
                 dd = det[cy * bs:(cy + 1) * bs, cx * bs:(cx + 1) * bs] if det is not None and "palette" in t else None
-                self.art[t["key"]] = (a, dd, tuple(int(x, 16) for x in t.get("palette", hi.get("palette", []))))
+                v = (a, dd, tuple(int(x, 16) for x in t.get("palette", hi.get("palette", []))))
+                if t.get("cells"):
+                    for pc in t["cells"]:
+                        self.cells.setdefault((it["id"], t["key"], tuple(pc)), v)
+                    continue
+                self.own.setdefault((it["id"], t["key"]), v)
+                self.art.setdefault(t["key"], v)
 
 
-def draw(pic, pv, use_detail):
+def draw(pic, pv, use_detail, a_own_only=False, first=False):
     S = pv.scale
     imgs, stats = {}, dict(art=0, none=0)
     for lay in pic.layers:
         im = np.zeros((pic.height * S, pic.width * S, 4), dtype=np.uint8)
         for c in lay["cells"]:
-            got = pv.art.get(c["key"])
+            if first:
+                got = pv.art.get(c["key"])
+            else:
+                got = (pv.cells.get((pic.id, c["key"], tuple(c["vcell"]))) if c.get("vcell") else None) or \
+                    pv.own.get((pic.id, c["key"])) or (None if a_own_only else pv.art.get(c["key"]))
             if got is None:
                 a = nearest(tile_px(bytes.fromhex(c["tile"])), S)
                 det = None
@@ -93,6 +104,9 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--export", default=str(OUT / "export"))
     ap.add_argument("--detail", action="store_true")
+    ap.add_argument("--first", action="store_true",
+                    help="every cell takes the first non-position-keyed listing in the pack (what the "
+                         "renderer draws when that listing's item is active and no cell-keyed art applies)")
     ap.add_argument("--max-width", type=int, default=0, help="crop wide pictures to this many native pixels")
     ap.add_argument("--ids", required=True, help="picture ids, comma-separated")
     ap.add_argument("packs", nargs="+")
@@ -108,7 +122,7 @@ def main():
         cells = [native.resize((pic.width * S, pic.height * S), Image.NEAREST)]
         labels = ["native x%d (nearest)" % S]
         for pv in pvs:
-            im, stv = draw(pic, pv, a.detail)
+            im, stv = draw(pic, pv, a.detail, first=a.first)
             im = im.convert("RGB")
             if pv.scale != S:
                 im = im.resize((pic.width * S, pic.height * S), Image.NEAREST)
