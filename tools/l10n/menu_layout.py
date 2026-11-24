@@ -118,10 +118,15 @@ def _holds(c, values):
 
 # --- lists with fixed columns (layout::ColumnList, l10n.cpp columnize) ----------
 
-def column_list(text_id, schema=None):
+def column_list(text_id, schema=None, values=None):
+    """The column list of `text_id`, its columns from the pack's layout `values`
+    (layout::on_table: the fields named in "col_keys"), or None."""
     schema = schema or load_schema()
     for c in schema.get("column_lists", []):
         if c["first_id"] <= text_id <= c["last_id"]:
+            c = dict(c)
+            if values and "col_keys" in c:
+                c["col"] = [values.get(k, v) for k, v in zip(c["col_keys"], c["col"])]
             return c
     return None
 

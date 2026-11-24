@@ -506,6 +506,193 @@ void shop_blink(Bus &bus, Regs &r, bool redraw)
 	blink_off = uint8_t(blink_off ^ 1);
 }
 
+// --- the card gift list (CARD TRADE GIFT -> CARD CHOICE; wave 8) -------------------
+
+void chosen_count_cell(Bus &bus, Regs &r, uint16_t tiles)
+{
+	const uint32_t row_bc = r.xbc, de = r.xde;
+	const uint16_t first = ListScreen(bus, r.xiz).first_card;
+	r.xix = uint16_t(kInDeck + first);
+	wa(r, bus.read8(r.xix + int16_t(lo16(r.xde))));  // copies chosen
+	bc(r, 0xFF02);                                    // width 2, big digits
+	r.xhl = kScratch;
+	call_routine(NUMBER_TEXT, r, bus);
+	bus.write8(r.xhl, 0x2F);  // '/'
+	r.xhl += 1;
+	r.xix = uint16_t(kOwned + first);
+	wa(r, bus.read8(r.xix + int16_t(lo16(r.xde))));  // copies owned (the whole byte)
+	bc(r, 0xFF02);
+	call_routine(NUMBER_TEXT, r, bus);
+	bc(r, uint16_t(byte0(row_bc) * kCountWidth + tiles));
+	r.xde = kScratch;
+	r.xwa = kTextColours | lo16(r.xwa);
+	set_lo16(r.xhl, kCountWidth << 8 | kCountWidth);  // 5 tiles, rows of 5
+	call_routine(DRAW_TEXT, r, bus);
+	bus.charge(100);  // cf2-fntest (card_gift): ROM 1,922 states per entry
+	set_lo16(r.xde, lo16(de));  // 16-bit pops
+	bc(r, lo16(row_bc));
+}
+
+void gift_page(Bus &bus, Regs &r)
+{
+	bus.charge(300);
+	call_routine(LIST_SETUP_1, r, bus);
+	call_routine(LIST_SETUP_2, r, bus);
+	set_byte0(r.xde, kRows);
+	for (uint32_t a : { uint32_t(SHOP_SETUP), uint32_t(LIST_SETUP_4), uint32_t(LIST_SETUP_5) })
+		call_routine(a, r, bus);
+	const uint8_t name_tiles = uint8_t(layout::get(layout::LIST_NAME_TILES));
+	const uint16_t counts = count_tiles(name_tiles, kListCountTilesMoved);
+	// blank the cells: names, counts (opaque blank), kind icons (transparent)
+	bc(r, kNameTiles);
+	h(r, uint8_t(name_tiles * kRows));
+	fill_tiles(bus, r, 0x40);
+	bc(r, counts);
+	h(r, kCountWidth * kRows);
+	fill_tiles(bus, r, 0x40);
+	wa(r, 0x20);
+	bc(r, kKindTiles);
+	h(r, kRows);
+	fill_tiles(bus, r, 0x20);
+	call_routine(ROWS_RESET, r, bus);
+	call_routine(CLEAR_ITEMS, r, bus);
+	r.xix = kOwned;
+	set_byte0(r.xbc, kRows);
+	call_routine(SKIP_PAGES, r, bus);  // WA = the first index of the page
+
+	// one row for each owned card, in display order, until 8 rows or the tab ends
+	ListScreen s(bus, r.xiz);
+	bc(r, 0);
+	for (;;) {
+		bus.charge(kIndexCost);
+		r.xix = kDisplayOrder;
+		set_lo16(r.xde, bus.read8(r.xix + int16_t(lo16(r.xwa))));  // DE = the card's offset in the tab
+		set_lo16(r.xix, uint16_t(kOwned + s.first_card + lo16(r.xde)));
+		if (bus.read8(r.xix) != 0) {
+			bus.charge(120);
+			const uint16_t index = lo16(r.xwa);
+			name_cell(bus, r, name_tiles);
+			chosen_count_cell(bus, r, counts);
+			for (uint32_t a : { KIND_CELL, ROW_ITEM, ROWS_ADD })
+				call_routine(a, r, bus);
+			wa(r, index);
+			bc(r, uint16_t(lo16(r.xbc) + 1));
+			if (lo16(r.xbc) >= kRows)
+				break;
+		}
+		wa(r, uint16_t(lo16(r.xwa) + 1));
+		r.xix = kTabSizes;
+		set_lo16(r.xhl, uint16_t(s.tab * 2));
+		if (lo16(r.xwa) >= bus.read16(r.xix + int16_t(lo16(r.xhl))))
+			break;
+	}
+
+	// the cells on the map, with the deck list's records (and so its layout)
+	const uint8_t top = uint8_t(layout::get(layout::LIST_TOP));
+	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::LIST_NAME_X)), top, name_tiles,
+	          uint8_t(name_tiles * kRows), 0x0200 | kNameTiles, kKindRecord + kRecordSize);
+	put_cells(bus, r, display::PLANE2, uint8_t(layout::get(layout::LIST_COUNT_X)), top, kCountWidth,
+	          kCountWidth * kRows, uint16_t(0x0200 | counts), kKindRecord + 2 * kRecordSize);
+	put_cells(bus, r, 0, uint8_t(layout::get(layout::LIST_KIND_X)), top, 1, kRows, 0x2000 | kKindTiles, kKindRecord);
+	call_routine(FIX_CURSOR, r, bus);
+}
+
+void gift_step(Bus &bus, Regs &r)
+{
+	enum : uint32_t {
+		PAD_B = 0x2008FB, PAD_A = 0x200900, PAD_LEFT_RIGHT = 0x2008C5,  // Z clear / carry set: pressed
+		GIFT_ROOM = 0x252A7D,    // A = 0xFF: card WA is not chosen yet and 6 kinds already are
+		KINDS_LEFT = 0x252A3B,   // counts the kinds chosen (+0x52), draws 6 - that at tile 0x1F0
+		SOUND = 0x207A09, KINDS_RECORD = 0x24B2E1,
+	};
+	ListScreen s(bus, r.xiz);
+	Ref<uint8_t> blink_timer(bus, r.xiz + 0x0E), blink_off(bus, r.xiz + 0x0F);
+	bus.charge(92);  // cf2-fntest (card_gift): ROM 316 states per entry
+	// B: the row is drawn again; A: the count kept at +0x51; LEFT/RIGHT: one copy
+	// more or less, 0 to the copies owned, at most 6 kinds of card
+	enum { NONE, SET, REDRAW } act = NONE;
+	call_routine(PAD_B, r, bus);
+	if (!(r.f & FLAG_Z)) {
+		blink_timer = 0;
+		blink_off = 0;
+		act = REDRAW;
+	} else {
+		call_routine(PAD_A, r, bus);
+		if (!(r.f & FLAG_Z)) {
+			call_routine(CURSOR_CARD, r, bus);
+			set_lo16(r.xde, lo16(r.xwa));
+			set_byte0(r.xhl, bus.read8(r.xiz + 0x51));
+			blink_timer = 0;
+			blink_off = 0;
+			act = SET;
+		} else {
+			call_routine(PAD_LEFT_RIGHT, r, bus);  // C = +1 / -1
+			if (r.carry()) {
+				call_routine(CURSOR_CARD, r, bus);
+				set_lo16(r.xde, lo16(r.xwa));
+				call_routine(GIFT_ROOM, r, bus);
+				if (byte0(r.xwa) == 0) {
+					r.xix = kInDeck;
+					const uint8_t l = uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) + byte0(r.xbc));
+					set_byte0(r.xhl, l);
+					if (l == 0xFF)
+						return;
+					r.xiy = kOwned;
+					if (l > bus.read8(r.xiy + int16_t(lo16(r.xde))))
+						return;
+					wa(r, 0x4005);
+					call_routine(SOUND, r, bus);
+					act = SET;
+				}
+			}
+		}
+	}
+	if (act == SET) {
+		r.xix = kInDeck;
+		bus.write8(r.xix + int16_t(lo16(r.xde)), byte0(r.xhl));
+		call_routine(KINDS_LEFT, r, bus);
+		r.xiy = KINDS_RECORD;
+		call_routine(0x200919, r, bus);
+		blink_timer = 0;
+		blink_off = 0;
+		act = REDRAW;
+	}
+	// the cursor's row blinks: drawn for 17 ticks, blank for 17
+	if (act == REDRAW || blink_timer == 0) {
+		const uint8_t name_tiles = uint8_t(layout::get(layout::LIST_NAME_TILES));
+		const uint16_t counts = count_tiles(name_tiles, kListCountTilesMoved);
+		call_routine(CURSOR_CARD, r, bus);
+		set_lo16(r.xde, uint16_t(lo16(r.xwa) - s.first_card));
+		bc(r, bus.read8(r.xiz + 0x38));
+		const uint16_t row_bc = lo16(r.xbc), de = lo16(r.xde);
+		if (blink_off == 0) {
+			chosen_count_cell(bus, r, counts);
+			name_cell(bus, r, name_tiles);
+			call_routine(KIND_CELL, r, bus);
+		} else {
+			bc(r, uint16_t(byte0(row_bc) * kCountWidth + counts));
+			h(r, kCountWidth);
+			fill_tiles(bus, r, 0x40);
+			set_lo16(r.xde, de);
+			bc(r, uint16_t(byte0(row_bc) * name_tiles + kNameTiles));
+			h(r, name_tiles);
+			fill_tiles(bus, r, 0x40);
+			set_lo16(r.xde, de);
+			bc(r, uint16_t(byte0(row_bc) + kKindTiles));
+			wa(r, 0x20);
+			h(r, 1);
+			fill_tiles(bus, r, 0x20);
+			set_lo16(r.xde, de);
+			bc(r, row_bc);
+		}
+	}
+	blink_timer = uint8_t(blink_timer + 1);
+	if (blink_timer <= 0x10)
+		return;
+	blink_timer = 0;
+	blink_off = uint8_t(blink_off ^ 1);
+}
+
 uint32_t number_text(Bus &bus, uint32_t buf, uint16_t value, uint8_t width, bool big)
 {
 	bus.charge(560);

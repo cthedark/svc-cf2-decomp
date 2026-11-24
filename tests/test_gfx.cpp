@@ -195,4 +195,91 @@ TEST_SUITE(gfx_override)
 	put_tile(k2, 9, solid(0));     // the required tile goes: the item goes off
 	k2.render_line(0, line);
 	CHECK(o2.active_items().empty());
+
+	// "solo": replaced while the item is off (its other tile is not loaded).
+	const std::string solo = std::string(R"({"format":"cf2-gfx/1","items":[{"id":"s","tiles":[)") + R"({"key":")" +
+	                         key_hex(a) + R"(","data":")" + hex(ra.data(), 16) + R"(","solo":true},{"key":")" +
+	                         key_hex(b) + R"(","data":")" + hex(rb.data(), 16) + R"("}]}]})";
+	Pack p3;
+	CHECK(p3.parse(solo, "", &err));
+	CHECK(p3.items()[0].tiles[0].solo);
+	K2GE k3;
+	setup_screen(k3);
+	TileOverrides o3(p3);
+	o3.install(k3);
+	put_tile(k3, 5, a);
+	map_cell(k3, 0, 5);
+	k3.render_line(0, line);
+	CHECK(o3.active_items().empty());
+	CHECK_EQ(line[0], uint16_t(0x000f));
+}
+
+TEST_SUITE(gfx_override_cells)
+{
+	// A position-keyed solo tile: replaced in plane 1 cell 1 only; the same tile
+	// in cell 0 keeps the game's picture, and no item needs to be active.
+	const Tile a = stripes(0x12, 0x34), b = stripes(0x56, 0x78);
+	const Tile ra = solid(1);
+	const std::string doc = std::string(R"({"format":"cf2-gfx/1","items":[{"id":"c","tiles":[)") + R"({"key":")" +
+	                        key_hex(a) + R"(","data":")" + hex(ra.data(), 16) + R"(","solo":true,"cells":[[1,1]]},{"key":")" +
+	                        key_hex(b) + R"(","data":")" + hex(ra.data(), 16) + R"("}]}]})";
+	Pack p;
+	std::string err;
+	CHECK(p.parse(doc, "", &err));
+	CHECK_EQ(p.items()[0].tiles[0].cells.size(), size_t(1));
+	CHECK_EQ(int(p.items()[0].tiles[0].cells[0]), 1);
+	K2GE k;
+	setup_screen(k);
+	TileOverrides ovr(p);
+	ovr.install(k);
+	put_tile(k, 5, a);
+	map_cell(k, 0, 5);
+	map_cell(k, 1, 5);
+	uint16_t line[160], plain[160];
+	k.render_line(0, line);
+	k.render_hook = nullptr;
+	k.render_line(0, plain);
+	k.render_hook = &ovr;
+	CHECK(ovr.active_items().empty());
+	CHECK(ovr.chars == nullptr);  // never in the character shadow
+	for (int x = 0; x < 8; ++x)
+		CHECK_EQ(line[x], plain[x]);
+	for (int x = 8; x < 16; ++x)
+		CHECK_EQ(line[x], uint16_t(0x000f));
+	// The game moves the tile away from cell 1: the cell shows the game's tile again.
+	put_tile(k, 6, b);
+	map_cell(k, 1, 6);
+	k.render_line(0, line);
+	CHECK(ovr.cell_chars[0] == nullptr);
+	// Two items name the same tile in the same cell (highlighted buttons of one
+	// menu row): the active one is drawn, though the other comes first.
+	{
+		const Tile rb = solid(2), c = stripes(0x9a, 0xbc);
+		const std::string two = std::string(R"({"format":"cf2-gfx/1","items":[)") + R"({"id":"x","tiles":[{"key":")" +
+		                        key_hex(a) + R"(","data":")" + hex(ra.data(), 16) + R"(","cells":[[1,0]]},{"key":")" +
+		                        key_hex(b) + R"(","data":")" + hex(ra.data(), 16) + R"("}]},)" +
+		                        R"({"id":"y","tiles":[{"key":")" + key_hex(a) + R"(","data":")" + hex(rb.data(), 16) +
+		                        R"(","cells":[[1,0]]},{"key":")" + key_hex(c) + R"(","data":")" + hex(rb.data(), 16) +
+		                        R"("}]}]})";
+		Pack p2;
+		CHECK(p2.parse(two, "", &err));
+		K2GE k2;
+		setup_screen(k2);
+		TileOverrides o2(p2);
+		o2.install(k2);
+		put_tile(k2, 5, a);
+		map_cell(k2, 0, 5);
+		put_tile(k2, 6, c);  // y's other tile: y is active, x is not
+		k2.render_line(0, line);
+		CHECK_EQ(o2.active_items().size(), size_t(1));
+		CHECK_EQ(line[0], uint16_t(0x00f0));
+	}
+	// Refused: plane 3, cell out of range.
+	Pack bad;
+	CHECK(!bad.parse(std::string(R"({"format":"cf2-gfx/1","items":[{"id":"c","tiles":[{"key":")") + key_hex(a) +
+	                     R"(","data":")" + hex(ra.data(), 16) + R"(","cells":[[3,1]]}]}]})",
+	                 "", &err));
+	CHECK(!bad.parse(std::string(R"({"format":"cf2-gfx/1","items":[{"id":"c","tiles":[{"key":")") + key_hex(a) +
+	                     R"(","data":")" + hex(ra.data(), 16) + R"(","cells":[[1,1024]]}]}]})",
+	                 "", &err));
 }

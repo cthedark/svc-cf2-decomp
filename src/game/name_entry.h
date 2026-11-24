@@ -104,16 +104,20 @@ private:
 };
 
 // A language pack's name entry screen (the "name_entry" object of a language
-// file, docs/l10n.md): the alphabet laid onto the ROM's grid of 4 rows of 17
-// cells per page, and the label of the "end" key.
-constexpr int kGridRows = 4, kGridCols = 17;
+// file, docs/l10n.md): the alphabet laid onto a grid of 4 rows of 17 cells per
+// page (the ROM's), or of up to 19 when a row is longer (wave 8: the readable
+// grid cursor, cursor.h; columns 17 and 18 in tiles names::kWideTile..), and
+// the label of the "end" key.
+constexpr int kGridRows = 4, kGridCols = 17, kMaxGridCols = 19;
 struct Pack {
 	Alphabet alphabet;
 	std::u32string end_label = U"END";
-	// Checks of the ROM grid's size on top of Alphabet::parse (at most 4 rows of
-	// at most 17 cells per page).
+	// Checks of the grid's size on top of Alphabet::parse (at most 4 rows of at
+	// most 19 cells per page).
 	bool parse(const l10n::Json &obj, std::string *err);
-	// The character of cell `cell` (row * 17 + column) of page `page`; 0 = empty.
+	// The grid's columns: 17 (the ROM's), or the longest row when that is longer.
+	int cols() const;
+	// The character of cell `cell` (row * cols() + column) of page `page`; 0 = empty.
 	char32_t cell(int page, int cell) const;
 	int page_count() const { return int(alphabet.pages().size()); }
 	// A byte that tells this pack's names from other bytes in the player's

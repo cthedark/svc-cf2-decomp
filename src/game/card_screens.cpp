@@ -3,10 +3,13 @@
 // (0x24DE7D-0x24DFBF, 0x24DFEB-0x24E066). Evidence: docs/notes-game.md (wave 6, cards).
 #include "card_screens.h"
 
+#include "cards.h"
 #include "display.h"
+#include "l10n.h"
 #include "layout_cards.h"
 #include "routines.h"
 #include "screens.h"
+#include "text_render.h"
 
 namespace cf2::game::card_screens {
 
@@ -62,6 +65,64 @@ void put_record(Bus &bus, Regs &r, uint32_t record, bool changed, uint8_t x, uin
 	screens::put_panel(bus, r, flags, x, y, cols, tiles, entry, record);
 }
 
+// (wave 8) hand.name.rows = 2: each name may go on into the map row under it
+// (an entry is two rows high: its icons). Row k's second row is tiles 0x100 +
+// tiles * k (0x100-0x127 are unused on the duel screen while the list shows:
+// tools/game/tiles_used.py over story_duel's 12 hand list frames), on scroll
+// plane 1 at (hand.name.x, hand.top + 2k + 1). The name is laid out in 2 rows
+// of `tiles` (word wrap, the language's rules) in 16 scratch tiles 0x130-0x13F
+// and copied.
+constexpr uint16_t kHandSecondRowTiles = 0x100, kHandScratchTiles = 0x130;
+
+void copy_tile(Bus &bus, uint16_t from, uint16_t to)
+{
+	for (uint32_t i = 0; i < 16; ++i)
+		bus.write8(text::tile_address(to) + i, bus.read8(text::tile_address(from) + i));
+	bus.charge(kHandTileCost);
+}
+
+void second_row_on_map(Bus &bus, int row, uint8_t tiles)
+{
+	const int x = layout::get(layout::HAND_NAME_X), y = layout::get(layout::HAND_TOP) + 2 * row + 1;
+	for (int i = 0; i < tiles; ++i)
+		bus.write16(display::record_address(uint8_t(x + i), uint8_t(y)), uint16_t(kHandSecondRowTiles + tiles * row + i));
+}
+
+void blank_second_rows(Bus &bus, uint8_t tiles)
+{
+	Regs t;
+	set_lo16(t.xbc, kHandSecondRowTiles);
+	set_byte1(t.xhl, uint8_t(tiles * kHandRows));
+	screens::fill_glyph(bus, t, 0x20, kHandTileCost);
+	for (int row = 0; row < kHandRows; ++row)
+		second_row_on_map(bus, row, tiles);
+}
+
+void hand_name_two_rows(Bus &bus, uint16_t card, int row, uint8_t tiles)
+{
+	Regs t;
+	set_lo16(t.xbc, kHandScratchTiles);
+	set_byte1(t.xhl, uint8_t(2 * tiles));
+	screens::fill_glyph(bus, t, 0x20, kHandTileCost);
+	text::TextArea a;
+	a.dest = text::tile_address(kHandScratchTiles);
+	a.capacity = uint8_t(2 * tiles);
+	a.row_width = tiles;
+	a.colours = { 0, 3 };
+	// a translated name is word-wrapped by the text path; a ROM name (two-byte
+	// glyphs, no control codes) flows on into the second row
+	const uint32_t name = cards::record_address(bus, card) + cards::NAME;
+	if (l10n::remap(name) != name)
+		text::draw_text(bus, name, a);
+	else
+		text::draw_plain(bus, name, a);
+	for (int i = 0; i < tiles; ++i) {
+		copy_tile(bus, uint16_t(kHandScratchTiles + i), uint16_t(kHandTiles + tiles * row + i));
+		copy_tile(bus, uint16_t(kHandScratchTiles + tiles + i), uint16_t(kHandSecondRowTiles + tiles * row + i));
+	}
+	second_row_on_map(bus, row, tiles);
+}
+
 } // namespace
 
 void hand_list(Bus &bus, Regs &r)
@@ -69,7 +130,8 @@ void hand_list(Bus &bus, Regs &r)
 	bus.charge(120);
 	const uint32_t saved_de = r.xde, saved_ix = r.xix;
 	const uint8_t tiles = uint8_t(layout::get(layout::HAND_NAME_TILES));
-	const bool rom_layout = tiles == 8 && layout::get(layout::HAND_NAME_X) == 3 && layout::get(layout::HAND_TOP) == 3;
+	const bool rom_layout = tiles == 8 && layout::get(layout::HAND_NAME_X) == 3 && layout::get(layout::HAND_TOP) == 3 &&
+	                        layout::get(layout::HAND_NAME_ROWS) == 1;
 	wa(r, 0);
 	const uint8_t first = uint8_t(bus.read8(r.xix) - bus.read8(r.xix + 2));  // first index shown
 	set_byte0(r.xwa, uint8_t(first + first));
@@ -83,6 +145,9 @@ void hand_list(Bus &bus, Regs &r)
 	set_byte1(r.xde, first);
 	set_byte0(r.xde, kHandRows);
 	r.xwa = kHandRowTiles;
+	const bool two_rows = layout::get(layout::HAND_NAME_ROWS) == 2;
+	if (two_rows)
+		blank_second_rows(bus, tiles);
 	// a name for each shown index below the list's count, at most 5
 	while (byte1(r.xde) < bus.read8(r.xix + 1)) {
 		bus.charge(60);
@@ -93,6 +158,15 @@ void hand_list(Bus &bus, Regs &r)
 		const uint32_t row_ptr = r.xwa;
 		wa(r, uint16_t(bus.read16(r.xiy) & 0x01FF));
 		r.xiy += 2;
+		if (two_rows) {
+			hand_name_two_rows(bus, lo16(r.xwa), row, tiles);
+			r.xwa = row_ptr;
+			set_byte1(r.xde, uint8_t(byte1(r.xde) + 1));
+			set_byte0(r.xde, uint8_t(byte0(r.xde) - 1));
+			if (byte0(r.xde) == 0)
+				break;
+			continue;
+		}
 		set_hi16(r.xwa, 3);  // paper 0, ink 3
 		h(r, tiles);
 		call_routine(DRAW_CARD_NAME, r, bus);

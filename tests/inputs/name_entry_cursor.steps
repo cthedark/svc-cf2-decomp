@@ -1,0 +1,43 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# DECK WORK -> CARD MENU -> DECK NAME -> deck 1 -> the deck name entry, then the
+# grid cursor's hand-overs the other name scripts do not make (layouts worker,
+# wave 8; cursor.h): down off the grid from columns 5, 11 and 16 (page line items
+# column / 6), up off the grid from row 0, OPTION while the cursor is on the grid
+# (to END), END and yes.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 100
+tap A g80             # CONTINUE
+wait 200
+mark main-menu
+tap down x2 g30       # DECK WORK
+tap A g60
+wait 120
+tap A g80             # CARD MENU
+wait 60
+tap right g30         # the menu: BUILD DECK, DECK IN USE / CARD ALBUM, DECK NAME
+tap down g30
+tap A g80             # DECK NAME
+wait 30
+tap A g80             # deck 1 (SNK deck)
+wait 60
+mark deck-name        # SNK, 10 cells, then "deck"
+wait 30
+mark grid
+tap right x5 g12      # row 0, column 5
+tap down x4 g12       # off the grid: page line item 0 (5 / 6)
+tap up g16            # back: row 3, column 5
+tap right x6 g12      # column 11
+tap down g16          # page line item 1
+tap up g16
+tap right x5 g12      # column 16
+tap down g16          # page line item 2 (END)
+tap up g16            # back: column 12 + 16 % 6 = 16
+tap up x3 g12         # row 0
+tap up g16            # up off the grid: the page line
+tap up g16            # up off the page line: the grid's last row
+mark option
+tap O g40             # OPTION on the grid: the cursor to END
+tap A g60             # END
+tap A g60             # "is this OK?" yes
+wait 300

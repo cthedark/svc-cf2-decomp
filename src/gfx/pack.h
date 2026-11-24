@@ -21,6 +21,16 @@ uint64_t tile_key(const uint8_t *tile16);
 struct PackTile {
 	uint64_t key = 0;  // hash of the original tile
 	Tile data{};       // the replacement, same 2bpp format
+	// Replaced wherever it is in character RAM, even while its item is not
+	// active (a tile only this lettering uses: no loading lag). JSON "solo".
+	bool solo = false;
+	// Position-keyed: when not empty, the tile is replaced only in these scroll
+	// plane map cells (plane << 10 | cell, plane 0 = plane 1 at VRAM 0x9000,
+	// 1 = plane 2 at 0x9800, cell = 32 * row + column), never in its character
+	// slot, so the same original tile elsewhere keeps its picture. JSON
+	// "cells": [[plane 1|2, cell], ...]. Like any tile it is drawn replaced while
+	// its item is active, or always when it is also "solo".
+	std::vector<uint16_t> cells;
 };
 
 struct PackItem {

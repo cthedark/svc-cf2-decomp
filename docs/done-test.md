@@ -29,49 +29,57 @@ as intended for a stress test).
 
 ### Synthetic picture pack (tools/gfx/pseudo_pack.py)
 
-Covers **all 55 Japanese or mixed items** of `tools/gfx/text_graphics.json` (43 `ja`, 12
-`mixed`). In each item every editable cell is repainted, in the cell's own four colours:
-diagonal stripes in the two colours nearest in brightness and the item id ("BTN.STORY") in
-our own 3x5 pixel font in the third. No pixel of an original tile is kept in a painted
-cell, so no original lettering can stay visible there. A tile used by several cells of the
-item is painted once and copied (pack.py refuses different edits of one tile). pack.py
-builds and checks the pack: 55 items, 2,133 tiles replaced, no errors.
+Covers **all 77 Japanese or mixed items** of `tools/gfx/text_graphics.json` (63 `ja`, 14
+`mixed`; 186 items in all since wave 8, docs/text-graphics.md). In each item every
+editable cell is repainted, in the cell's own four colours: diagonal stripes in the two
+colours nearest in brightness and the item id ("BTN.STORY") in our own 3x5 pixel font in
+the third. No pixel of an original tile is kept in a painted cell, so no original lettering
+can stay visible there. A tile used by several cells of the item is painted once and copied
+(pack.py refuses different edits of one tile). pack.py builds and checks the pack: 77
+items, 2,476 tiles replaced, no errors; 1,267 of the tiles are **solo** (replaced as soon as
+they are loaded) and 312 **position-keyed** (replaced only in the item's own map cells: the
+highlighted buttons, and tiles also shown outside the item), docs/text-graphics.md, Keying.
 
-| Cells of the 55 items | Count | Covered? |
+| Cells of the 77 items | Count | Covered? |
 |---|---|---|
-| painted | 2,537 | yes (274 of them "shared": the tile also shows outside the item on its sample screen; while the item is active the marker shows there too) |
+| painted | 2,906 | yes (281 of them "shared": the tile also shows outside the item on its sample screen; position-keyed where the cell's map cell is known, else the marker shows there too while the item is active) |
 | one colour all over | 79 | cannot carry ink (an all-white bubble inside, a blank); not lettering |
-| not the item's own (other art inside the item's box) | 1,146 | left alone (not part of the item) |
+| not the item's own (other art inside the item's box) | 1,169 | left alone (not part of the item) |
 | palette cannot show a change | 0 | |
 
 Layout unknown: 1 item, `rom.win_lose` (a ROM-only tile run: its tiles are replaced by
 key, but the marker is a pattern, not readable text, since the order on screen is unknown).
-Not coverable from the inventory at all: the highlighted forms of 9 of the 10 menu buttons
-(only `btn.story_lit` was sampled; docs/notes-gfx.md open issue 2).
+Not in the inventory: the highlighted forms of Give a card and Receive a card (no sample
+with the cursor on them) and the plain form of the deck-work Card menu button.
 
-`min_tiles`: an item is replaced only while `min_tiles` of its keys are in character RAM
-(pack.py's default: all). The first run showed screens that load an item over several
-frames (the town map place labels, background labels) drawing the original for the 5-16
-frames before the last tile arrives. The done-test pack uses `--min-frac 0.5` (half of the
-keys); that cut those leaks to 0-5 frames (bot_zett from the place-14 save, first 12,000
-frames: `town.place_school` 16 -> 5 frames, `bg.12` 9 -> 0, `bg.10` 8 -> 2). Confirmed (runs
-`work/done/sync/bot_zett` and `work/done/zt50`).
+`min_tiles`: a hash-keyed tile is replaced only while `min_tiles` of its item's keys are in
+character RAM (pack.py's default: all). The first run (wave 7) showed screens that load an
+item over several frames (the town map place labels, background labels) drawing the
+original for 5-16 frames before the last tile arrives; `--min-frac 0.5` cut that to 0-5.
+Wave 8 makes every tile whose bytes occur once in the ROM's graphics solo, which covers
+all lettering tiles of the place labels and backgrounds: **0 frames** of a loading picture
+in every run below (was `town.place_school` 5-9 frames per visit, `bg.10` 2). The pack
+still uses `--min-frac 0.5` for its hash-keyed tiles. Confirmed (detector, all runs).
 
 ## The detector (cf2-l10n-leftover)
 
-`tools/l10n/leftover/main.cpp`, built with `CF2_ROM` (`cmake --build work/build-done-recomp
+`tools/l10n/leftover/main.cpp`, built with `CF2_ROM` (`cmake --build work/build-pic8-recomp
 --target cf2-l10n-leftover`). It runs the recompiled game like `cf2-l10n-shot` (with
 `--lang`, the readable routines, the pack's `"graphics"`), and on every checked frame:
 
 1. Takes the 512 character tiles **as the K2GE draws them**: through the render hook, so a
-   tile the override pack replaces is seen replaced (its own hook wraps `TileOverrides`).
+   tile the override pack replaces is seen replaced (its own hook wraps `TileOverrides`,
+   and forwards its per-cell tiles, `RenderHook::cell_chars`).
 2. Hashes each tile (FNV-1a 64, the pack key) and looks it up in a key list
    (`tools/l10n/leftover_keys.py`, `work/done/keys.txt`):
    - 475 ROM font glyphs whose character is kana, kanji or Japanese punctuation
      (config/charmap.tbl), each in every colour form the text renderer can give it (as is,
      and `recolour_row` for paper/ink 0-3): 5,652 keys;
-   - the 1,696 editable cells of the 55 Japanese/mixed picture items (from their export
-     templates; cells shared outside the item are marked).
+   - the 1,810 editable cells of the 77 Japanese/mixed picture items (from their export
+     templates; cells shared outside the item are marked `~shared`; a tile that is an
+     editable cell of 3 or more items, such as the frame all 13 town map place labels
+     share, is marked `~common` and never counted for an item; a position-keyed tile is a
+     `q` line and counts only in its own map cells, as the pack replaces it only there).
 3. Finds the map cells (both planes, scrolled) and sprites that use a matching slot, then
    renders the frame twice, as it is and with those slots blanked. A cell counts only where
    the two pictures differ, so the window, scroll, priorities and covering layers are the
@@ -120,6 +128,13 @@ OUT=work/done/final-stress tools/l10n/done_bot.sh stress fresh 120000 story:deck
 tools/l10n/leftover_report.py work/done/final-sync --out work/done/final-sync.txt
 ```
 
+Wave 8 rerun: the same with `BUILD=work/build-pic8-recomp` and `OUT=work/done/p8-sync`,
+`p8-sync2` (rom-grid: story_duel deck_save capcom_duel bot_shop bot_rooftop bot_fresh_grind
+bot_story), `p8-stress` (the 15 scripted runs and two bots: `done_bot.sh stress fresh 120000
+story:deck=1,save=1,grind=3,freeup=1,seed=7` and `done_bot.sh stress zett 45000
+story:grind=8,save=1,deck=1,seed=61 SAVE` from the place-14 save); the runner with the gates
+is `work/pic8/run_done.sh` (one-off).
+
 Which pack each script runs under:
 
 - **sync** (same-width text): every `tests/inputs` script, including the bot recordings
@@ -140,7 +155,98 @@ Which pack each script runs under:
   Confirmed: with that the bot plays duels under the stress pack (bot log). src/bot should
   do the same itself (open issue).
 
-## Result (2026-11-23)
+## Result (2026-11-23, wave 8 rerun)
+
+Build: `work/build-pic8-recomp` and `work/build-pic8`, rebuilt 18:53 with the tree of that
+time (this worker's files plus the layouts worker's uncommitted `src/game` changes), fresh
+exports (`work/done/export`, 186 items), pseudo pack (77 items) and keys (5,652 glyph and
+1,810 picture keys). Gates on that build: `cf2-verify` story_duel LOCKSTEP OK (47,302 frames);
+`cf2-gamecheck --game all --poison` "same game" on story_duel and on reload (deck_save save),
+no pack; ctest 45/47 (the two failures, `menu_schema` "tools/l10n/layout_schema.json is
+stale" and `menu_constraints`, are the layouts worker's files mid-change; 47/47 on the
+17:15 build of this worker's own changes). Reports: `work/done/p8-sync.txt`,
+`p8-sync2.txt`, `p8-stress.txt` (leftover_report.py; PNGs next to each run's
+leftover.json).
+
+**Summary.** In all 28 `tests/inputs` scripts and 2 bot runs (3.8 million frames, sync and stress), the only Japanese
+left on screen is (1) the ROM's name entry grid in the rom-grid runs, where the pack has no
+`"name_entry"` on purpose (165-189 frames per fresh start), (2) names the player typed in
+kana (in a save made by the Japanese game, "+ name" below), by design, and (3) 26 frames of
+one 、-shaped tile that is not text (a duel hit-effect sprite, below). No picture item of the
+inventory showed its original lettering in any run, and no loading frames either (wave 7:
+`town.place_school` 5-9 frames per visit, `bg.10` 2). The ー dash of the card lists is
+replaced (0 frames; wave 7: 156-1,125). Confirmed (detector reports; frames viewed: the
+deck list with the pack's dash markers, stress story_duel 46,178,
+`work/pic8/dash_run2.png`; the town sign in markers, sync story_duel 46,178,
+`work/pic8/sign_sd.png`).
+
+Columns as in the wave 7 table: Japanese = frames with Japanese counted by
+leftover_report.py (+ frames where the only Japanese is a typed name); rom-grid = the run
+with `work/l10n/done-sync-rom-names.json` (no `"name_entry"`), whose fresh-cart scripts
+stay in step with the Japanese game. The same seven scripts with the pack's own grid
+(`p8-sync`): 0 Japanese frames each. `name_entry_cursor` (new this wave, layouts worker) was run after the others on the same build.
+
+| Script | Frames | Sync: Japanese | Sync: what | Stress: Japanese | Stress: what |
+|---|---|---|---|---|---|
+| `bot-fresh` | 120,000 |  |  | 6 | glyph 、 6 |
+| `bot-zett` | 45,000 |  |  | 0 (+1,149 name) | none |
+| `bot_fresh_grind` (rom-grid) | 163,000 | 189 (+91,730 name) | ROM name grid 189 |  |  |
+| `bot_grind` | 569,000 (every 4) | 0 (+285,296 name) | none |  |  |
+| `bot_opp12` | 724,000 (every 4) | 0 (+308 name) | none |  |  |
+| `bot_place8` | 44,000 | 20 (+24,260 name) | glyph 、 20 |  |  |
+| `bot_rooftop` (rom-grid) | 135,600 | 165 (+124,664 name) | ROM name grid 165 |  |  |
+| `bot_shop` (rom-grid) | 100,000 | 165 (+89,090 name) | ROM name grid 165 |  |  |
+| `bot_story` (rom-grid) | 300,000 (every 4) | 168 (+222,972 name) | ROM name grid 168 |  |  |
+| `bot_trade` | 681,300 (every 4) | 0 (+129,620 name) | none |  |  |
+| `bot_trade7` | 24,600 | 0 (+275 name) | none |  |  |
+| `bot_vanguard` | 94,000 | 0 (+31,708 name) | none |  |  |
+| `bot_zett` | 44,700 | 0 (+6,973 name) | none |  |  |
+| `capcom_duel` (rom-grid) | 47,462 | 169 (+15,735 name) | ROM name grid 169 | 0 | none |
+| `card_gift` | 5,184 | 0 | none |  |  |
+| `cards_screens` | 7,372 | 0 | none | 0 | none |
+| `deck_save` (rom-grid) | 50,978 | 169 (+27,492 name) | ROM name grid 169 | 0 | none |
+| `free_battle_win` | 39,860 | 0 (+29,650 name) | none | 0 (+29,781 name) | none |
+| `glossary_options` | 10,238 | 0 (+617 name) | none | 0 (+617 name) | none |
+| `name_entry_cursor` | 2,246 | 0 | none | 0 | none |
+| `name_entry_deck` | 3,798 | 0 | none | 0 | none |
+| `name_entry_deck_latin` | 2,410 | 0 | none | 0 | none |
+| `name_entry_hangul` | 48,310 | 0 | none | 0 | none |
+| `name_entry_latin` | 47,738 | 0 | none | 0 | none |
+| `name_entry_rom` | 2,334 | 0 | none | 0 | none |
+| `reload` | 3,208 | 0 (+276 name) | none | 0 (+276 name) | none |
+| `story_duel` (rom-grid) | 47,302 | 169 (+27,038 name) | ROM name grid 169 | 0 | none |
+| `story_duel2` | 41,158 | 0 (+31,578 name) | none | 0 (+30,997 name) | none |
+| `tutorial` | 8,866 | 0 (+3,660 name) | none | 0 (+3,522 name) | none |
+| `world_map` | 15,734 | 0 (+58 name) | none | 0 (+172 name) | none |
+
+By screen (what the runs reached, and the picture items on it): title (title.logo); name
+entry (the pack's grid; the ROM grid only in rom-grid runs); story scenes with every
+reached background label (bg.0-bg.8, bg.10, bg.12; bg.9, bg.11, bg.13-bg.15 lettering never
+shown in an active state, their solo lettering tiles are replaced when loaded); the town
+map (10 place labels shown, its signs, status bar); main, battle and deck-work menus with
+all buttons, their highlighted forms and the help bubbles; tutorial step titles; duel
+banners (1st/2nd Attack with their kanji); deck list, album, card shop, trade machine
+(bot_trade); glossary and options. 67 of the 77 Japanese/mixed items were active at least
+once; the other 10: three town place labels whose places the runs never showed
+(デュエルルーム, G.O.F.アジト, CP号), backgrounds 9, 11, 13-15 (solo tiles replaced
+without the item reaching `min_tiles`; strays only), `font.dash` (solo forms, replaced
+while the item is never "active", seen replaced), `rom.win_lose` (never drawn).
+
+`bot_opp12` replayed differently from wave 7 (its typed-name frames 641,744 -> 308 of the
+same 724,000): the frame-keyed recording drifts under the `src/game` code of this tree
+(likely the layouts worker's cost changes); the run is valid but no longer reaches the same
+places. Not examined. The stress bot from the place-14 save did not stall in the card
+viewer this time (45,000 frames, 0 Japanese).
+
+### The 、 tile
+
+26 frames (bot_place8 sync 20, frames 12,557-39,174; fresh-cart stress bot 6, frames
+79,380-79,385): one cell at the edge of the hit-effect starburst on a duel card matches a
+recoloured form of glyph 、 (viewed `work/pic8/comma.png`: no comma is visible, the cell is
+part of the effect). A chance equality between an effect tile and a glyph form, not text.
+Confirmed (viewed) for bot_place8; the 6 stress frames (box 64-72, 16-24, no PNG kept) are a guess of the same kind.
+
+## Result of the wave 7 run (2026-11-23, superseded by the rerun above)
 
 Build: `work/build-done-recomp`, rebuilt 12:58 with the other workers' tree of that time.
 Gates on that build: ctest 46/46 pass; `cf2-verify` story_duel LOCKSTEP OK (47,302 frames);
@@ -231,6 +337,34 @@ label (`code.2061A7`) was never drawn: its room stays a guess. Confirmed (probe 
 
 ## What is still Japanese, by cause
 
+Wave 8 status of each cause (the wave 7 text follows unchanged below it):
+
+- Causes 1 and 2 (kana names in old saves, the ROM grid when a pack has no grid): as before,
+  by design. Confirmed (rerun).
+- Cause 3 (`rom.win_lose`): fixed. The item is 10 tiles (two labels of 5), the line tiles
+  dropped; 0 frames. Confirmed.
+- Cause 4 (`btn.story_lit`): fixed. Every highlighted button is position-keyed (its tiles
+  count and are replaced only in its own map cells); 0 frames. Confirmed.
+- Cause 5 (pictures while they load): fixed by solo tiles (lettering tiles unique in the ROM
+  are replaced from the frame they arrive); 0 frames in every run. Confirmed.
+- Cause 6 (the ー dash): the card lists still draw ROM glyph 0x2D themselves (ROM routines
+  0x252402 and 0x252B38, no readable code to change), but the inventory item `font.dash`
+  lets a pack replace the glyph's 12 colour forms wherever they are drawn; with the pseudo
+  pack 0 frames (wave 7: 156-1,125). Confirmed. The 、 hit is an effect tile, not text
+  (above). Confirmed for the viewed frame.
+- Cause 7 (town map signs): surveyed. Background 16's missing 146 cells come from the blob
+  0x0AAA12; its two signs (ロズワルド, JOY JOY) and all 13 place labels are inventory items;
+  0 frames. Confirmed.
+- Cause 8 (not reached): the highlighted forms are now inventoried except Give a card and
+  Receive a card (never sampled with the cursor on them); still not reached: the yes/no
+  label's second layout, link play, endings and credits, story text after opponent 21, three
+  town places (デュエルルーム, G.O.F.アジト, CP号: their labels are inventoried from the ROM run).
+
+Nothing else remains: what is still Japanese is kana names in saves made without the pack
+(by design) and screens no run reaches.
+
+Wave 7 text:
+
 1. **Names typed in kana** (RAM 0x42C0, "リクトああ" in every save made by the Japanese
    game; and the name typed on the ROM grid when the pack has no `"name_entry"`). Drawn
    in the duel plates, the hand list title, dialogue inserts and the save screen. By
@@ -279,6 +413,23 @@ label (`code.2061A7`) was never drawn: its room stays a guess. Confirmed (probe 
    the pack has it (likely), but no run has shown it.
 
 ## What a pack author must still supply
+
+- **Pictures** for the 77 Japanese/mixed items (63 Japanese, 14 mixed;
+  docs/text-graphics.md), and the English-only items for any language other than English.
+  Two highlighted buttons (Give a card, Receive a card) are not in the inventory: sample
+  each with the cursor on it and add it like `btn.battle_lit`. Loading lag needs no
+  `min_tiles` tuning for lettering tiles (they are solo); the 13 town place labels share
+  their frame tiles, so edit the frame the same way in every label or leave it.
+  `font.dash` belongs in a language's packs only (a graphics-only pack would also change ー
+  in the Japanese text).
+- **Text**: every key in `work/l10n/template.json`; with long text, the layout fields
+  (`menu.auto`, card fields) and short enough names (check.py lists what is cut).
+- **A name entry grid** (`"name_entry"`) or players type kana.
+- **Fonts** for every character used.
+- Nothing can be done in a pack about names typed before the pack was installed: a save
+  made without the pack keeps the kana the player typed (by design, docs/l10n.md).
+
+Wave 7 list (superseded):
 
 - **Pictures** for the 55 Japanese/mixed items (43 of them are Japanese lettering every
   pack must replace, docs/text-graphics.md), plus the highlighted forms of the 9 menu

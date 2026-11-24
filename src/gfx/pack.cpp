@@ -123,6 +123,25 @@ bool Pack::parse(const std::string &text, const std::string &dir, std::string *e
 				*err = item.id + ": key " + t.get_string("key") + " is listed twice";
 				return false;
 			}
+			if (const Json *solo = t.get("solo"); solo && solo->type == Json::Bool)
+				pt.solo = solo->boolean;
+			if (const Json *cells = t.get("cells")) {
+				if (cells->type != Json::Array || cells->array.empty()) {
+					*err = item.id + ": \"cells\" must be a non-empty array of [plane, cell]";
+					return false;
+				}
+				for (const Json &c : cells->array) {
+					const bool ok = c.type == Json::Array && c.array.size() == 2 &&
+					                c.array[0].type == Json::Number && c.array[1].type == Json::Number;
+					const long plane = ok ? std::lround(c.array[0].number) : 0;
+					const long cell = ok ? std::lround(c.array[1].number) : -1;
+					if (!ok || (plane != 1 && plane != 2) || cell < 0 || cell > 1023) {
+						*err = item.id + ": a cell must be [plane 1 or 2, cell 0-1023]";
+						return false;
+					}
+					pt.cells.push_back(uint16_t((plane - 1) << 10 | cell));
+				}
+			}
 			item.tiles.push_back(pt);
 		}
 		if (const Json *req = it.get("require"); req && req->type == Json::Array)

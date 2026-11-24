@@ -232,6 +232,33 @@ const std::vector<Constraint> &constraints()
 		  "card_shop: the name and the count overlap (both on scroll plane 2)" },
 		{ Constraint::Disjoint, { { "card_shop.name.x", "card_shop.name.tiles", 0 }, { "card_shop.copies.x", nullptr, kAlbumCountTiles } }, 0,
 		  "card_shop: the name and the trade machine's copies count overlap (both on scroll plane 2)" },
+		// (wave 8) the card lists' cursor arrow (a sprite, every list) beside each list's cells
+		// (pairwise: a name and a kind icon may share columns, they are on different planes)
+		{ Constraint::Disjoint, { { "card_list.cursor.x", nullptr, 1 }, { "card_list.name.x", "card_list.name.tiles", 0 } }, 0,
+		  "card_list: the cursor arrow must not stand on the name" },
+		{ Constraint::Disjoint, { { "card_list.cursor.x", nullptr, 1 }, { "card_list.kind.x", nullptr, 1 } }, 0,
+		  "card_list: the cursor arrow must not stand on the kind icon" },
+		{ Constraint::Disjoint, { { "card_list.cursor.x", nullptr, 1 }, { "card_shop.name.x", "card_shop.name.tiles", 0 } }, 0,
+		  "card_shop: the cursor arrow (card_list.cursor.x) must not stand on the name" },
+		{ Constraint::Disjoint, { { "card_list.cursor.x", nullptr, 1 }, { "card_shop.kind.x", nullptr, 1 } }, 0,
+		  "card_shop: the cursor arrow (card_list.cursor.x) must not stand on the kind icon" },
+		{ Constraint::Disjoint,
+		  { { "card_list.cursor.x", nullptr, 1 }, { "card_album.number.x", nullptr, 4 } },
+		  0, "card_album: the cursor arrow (card_list.cursor.x) must not stand on the card number" },
+		// (wave 8) a list's right column at least 2 past its left one: a tile for
+		// the left entry, then the right entry's cursor
+		{ Constraint::Less, { { "glossary.col0", nullptr, 0 }, { "glossary.col1", nullptr, 0 } }, 0,
+		  "glossary.col0 must be left of glossary.col1" },
+		{ Constraint::Disjoint, { { "glossary.col0", nullptr, 2 }, { "glossary.col1", nullptr, 1 } }, 0,
+		  "glossary.col1 must be at least glossary.col0 + 2 (a tile for the left entry, then the right cursor)" },
+		{ Constraint::Less, { { "card_menu.col0", nullptr, 0 }, { "card_menu.col1", nullptr, 0 } }, 0,
+		  "card_menu.col0 must be left of card_menu.col1" },
+		{ Constraint::Disjoint, { { "card_menu.col0", nullptr, 2 }, { "card_menu.col1", nullptr, 1 } }, 0,
+		  "card_menu.col1 must be at least card_menu.col0 + 2 (a tile for the left entry, then the right cursor)" },
+		{ Constraint::Less, { { "build_choice.col0", nullptr, 0 }, { "build_choice.col1", nullptr, 0 } }, 0,
+		  "build_choice.col0 must be left of build_choice.col1" },
+		{ Constraint::Disjoint, { { "build_choice.col0", nullptr, 2 }, { "build_choice.col1", nullptr, 1 } }, 0,
+		  "build_choice.col1 must be at least build_choice.col0 + 2 (a tile for the left entry, then the right cursor)" },
 	};
 	return c;
 }
@@ -315,7 +342,8 @@ std::string schema_json()
 		const ColumnList &c = column_lists()[i];
 		j += std::string(i ? ", " : "") + "{\"first_id\": " + std::to_string(c.first_id) + ", \"last_id\": " +
 		     std::to_string(c.last_id) + ", \"row_tiles\": " + std::to_string(c.row_tiles) + ", \"col\": [" +
-		     std::to_string(c.col[0]) + ", " + std::to_string(c.col[1]) + "]}";
+		     std::to_string(c.col[0]) + ", " + std::to_string(c.col[1]) + "], \"col_keys\": [" + q(c.col_key[0]) + ", " +
+		     q(c.col_key[1]) + "]}";
 	}
 	j += "],\n";
 	j += " \"checked_in_code_only\": \"check_card_fields (layout_cards.cpp): the card screens' fields together\"\n}\n";
@@ -362,11 +390,20 @@ const std::vector<ColumnList> &column_lists()
 	// U+3000 at columns 1 / 11 and 2 / 12; their cursors (drawn by the screens'
 	// own code, 0x248BC0 and the build menu) stand one column left of each.
 	static const std::vector<ColumnList> c = {
-		{ 351, 352, 13, { 0, 7 } },
-		{ 41, 41, 18, { 1, 11 } },
-		{ 44, 44, 18, { 2, 12 } },
+		{ 351, 352, 13, { 0, 7 }, { "glossary.col0", "glossary.col1" } },
+		{ 41, 41, 18, { 1, 11 }, { "card_menu.col0", "card_menu.col1" } },
+		{ 44, 44, 18, { 2, 12 }, { "build_choice.col0", "build_choice.col1" } },
 	};
 	return c;
+}
+
+ColumnList on_table(const ColumnList &cl, const Table &t)
+{
+	ColumnList out = cl;
+	for (int k = 0; k < 2; ++k)
+		if (const Field *f = find(cl.col_key[k]))
+			out.col[k] = t.get(f->id);
+	return out;
 }
 
 const ColumnList *column_list(int text_id)

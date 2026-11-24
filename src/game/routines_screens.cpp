@@ -115,6 +115,10 @@ void run_count_step(Regs &r, Bus &bus) { count_step(bus, r); }
 void run_shop_page(Regs &r, Bus &bus) { shop_page(bus, r); }
 void run_shop_blink(Regs &r, Bus &bus) { shop_blink(bus, r, false); }
 void run_shop_blink_redraw(Regs &r, Bus &bus) { shop_blink(bus, r, true); }
+// (wave 8) the card gift list
+void run_gift_page(Regs &r, Bus &bus) { gift_page(bus, r); }
+void run_gift_step(Regs &r, Bus &bus) { gift_step(bus, r); }
+void run_chosen_count_cell(Regs &r, Bus &bus) { chosen_count_cell(bus, r, kCountTiles); }
 
 // card_screens.h: every register as the ROM routine leaves it.
 void run_hand_list(Regs &r, Bus &bus) { card_screens::hand_list(bus, r); }
@@ -165,6 +169,9 @@ const std::vector<Routine> &screen_routines()
 		{ 0x252C64, "list.shop_page", "list", run_shop_page, { .f = kAllFlags }, "card shop / trade machine list: draw a page of 5 rows (layout card_shop.*)" },
 		{ 0x252DE3, "list.shop_blink", "list", run_shop_blink, { .f = kAllFlags }, "shop list count steps' tail: the cursor row blinks (layout card_shop.*)" },
 		{ 0x252DE9, "list.shop_blink_redraw", "list", run_shop_blink_redraw, { .f = kAllFlags }, "shop list count steps' tail, row redrawn now" },
+		{ 0x2526F3, "list.gift_page", "list", run_gift_page, { .f = kAllFlags }, "card gift list: draw a page of 8 rows (layout card_list.*)" },
+		{ 0x252799, "list.gift_step", "list", run_gift_step, { .f = kAllFlags }, "card gift list count mode: LEFT/RIGHT/A, at most 6 kinds, the cursor row blinks" },
+		{ 0x2529E7, "list.chosen_count_cell", "list", run_chosen_count_cell, { .f = kAllFlags }, "gift / shop list row C: chosen / owned cell" },
 		{ 0x2195C9, "cards.hand_list", "cards", run_hand_list, { .f = kAllFlags }, "duel hand list: 5 card names (layout hand.*)" },
 		{ 0x24DE7D, "cards.view_ability", "cards", run_view_ability, { .f = kAllFlags }, "card viewer page 1: kind, ability name, ability text (layout card_view.*)" },
 		{ 0x24DFEB, "cards.view_profile", "cards", run_view_profile, { .f = kAllFlags }, "card viewer page 2: heading and profile text (layout card_view.*)" },

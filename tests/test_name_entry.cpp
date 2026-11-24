@@ -128,10 +128,16 @@ TEST_SUITE(name_entry_screen)
 	e.set_text(U"\uAC12");
 	e.erase();
 	CHECK(e.text() == U"\uAC11");
-	// The ROM grid: 4 rows of 17 at most.
+	// The grid: 4 rows of 17 (the ROM's), or up to 19 columns (wave 8, cursor.h).
 	pack(R"({"pages":[{"label":"x","rows":["A","B","C","D","E"]}]})", false);
-	pack(R"({"pages":[{"label":"x","rows":["ABCDEFGHIJKLMNOPQR"]}]})", false);
+	pack(R"({"pages":[{"label":"x","rows":["ABCDEFGHIJKLMNOPQRST"]}]})", false);
+	const Pack wide = pack(R"({"pages":[{"label":"x","rows":["ABCDEFGHIJKLMNOPQRS","T"]}]})", true);
+	CHECK(wide.cols() == 19);
+	CHECK(wide.cell(0, 18) == U'S');
+	CHECK(wide.cell(0, 19) == U'T');
+	CHECK(wide.cell(0, 20) == 0);
 	const Pack latin = pack(R"({"pages":[{"label":"ABC","rows":["ABCDEFGHIJKLMNOPQ"]}]})", true);
+	CHECK(latin.cols() == 17);
 	CHECK(latin.end_label == U"END");
 	// The tag is never 0 and follows both the alphabet and the name's bytes.
 	const uint8_t riku[] = { 0x52, 0x49, 0x4B, 0x55 }, rika[] = { 0x52, 0x49, 0x4B, 0x41 };

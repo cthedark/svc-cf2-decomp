@@ -1,0 +1,54 @@
+# Run with --save PATH holding the save made by deck_save. Title -> CONTINUE ->
+# DECK WORK -> カードをあげる (give cards; no link cable needed to choose them) ->
+# CARD CHOICE: the gift list (page 0x2526F3) and its count mode (0x252799):
+# RIGHT / LEFT on a card, past its copies owned, A, the "これでいいですか?" prompt
+# answered NO, then back out with B. Layouts worker, wave 8.
+wait 100
+tap A                 # title: PRESS A BUTTON
+wait 240
+wait 100
+tap A g80             # CONTINUE
+wait 240
+wait 200
+mark main-menu
+tap down g30          # STORY, BATTLE, DECK WORK
+tap down g30
+wait 30
+tap A g60             # DECK WORK
+wait 240
+wait 70
+tap down g26          # カードをあげる
+tap A g80
+wait 300
+mark gift-intro
+tap A g80             # "相手に あげるカードを 選んでください"
+wait 240
+wait 60
+mark gift-list
+tap down g30
+tap down g30
+tap A g80             # the card: count mode
+wait 240
+mark gift-count
+tap right g36         # one copy more
+tap right g36         # past the copies owned: refused
+tap left g36
+tap left g36          # below 0: refused
+tap right g36
+wait 40
+tap A g80             # done with the card
+wait 200
+tap down g36
+tap A g80             # "これでいいですか?"
+wait 300
+mark gift-prompt
+tap right g40         # NO
+tap A g80
+wait 300
+mark gift-back
+tap B g80
+wait 300
+tap B g80
+wait 300
+tap B g80
+wait 300

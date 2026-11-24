@@ -213,3 +213,26 @@ A dated evidence log. Every entry names the method used and a confidence level
     opponent 16 (ロボマント). Support hints need flag 100, set in Zett's club-room talk, which
     runs only with flag 55, most likely post-ending. Measured string room 1,764 (was 1,540).
     `cf2-verify --save` added; `bot_opp12` in lockstep for 724,000 frames.
+- Wave 8 (phase 6a finish). Parent re-check: ctest 47/47 with and without ROM (after
+  regenerating `tools/l10n/layout_schema.json`); LOCKSTEP OK story_duel 47,400 frames; with
+  every readable routine on, poisoned, no pack: story_duel 47,353 ticks, reload 3,259,
+  cards_screens 7,429, card_gift 5,241, glossary_options 10,286, name_entry_cursor 2,303,
+  0 differing. Layouts worker's runs: bot_opp12 724,028 ticks same game; bot_trade 680,988
+  ticks with 8 differing, all RAM 0x6F82 only (the joypad-copy artifact noted for wave 7).
+  - Pictures (`docs/text-graphics.md`, `docs/notes-gfx.md`): inventory 151 -> 186 items
+    (13 town place labels at 0x0BDBFA + 0xFE*n, town signs, 9 highlighted buttons, trade
+    machine lettering, RARITY C, the ー dash glyph). Background 16's extra tiles are slot
+    48+k; tiles 364-410 come from 0x0AAA12. Overrides gained position keys (`cells`, via a
+    per-cell hook in `src/ngpc/k2ge.*`) and `solo` tiles (unique in the ROM's graphics,
+    replaced from the frame they load: loading lag 0 frames). The ー dash is drawn by ROM
+    0x252402 / 0x252B38 and is replaced as a solo glyph.
+  - Layouts (`docs/notes-game.md`, `docs/l10n.md`): grid cursor movement readable
+    (0x25100B and helpers, 0x250636 name grid); name grid rows up to 19 cells; glossary and
+    text 41/44 columns are layout fields moving text and cursor together; duel hand list
+    names can wrap to 2 rows; `card_list.cursor.x` moves the list arrow on every card list
+    (descriptor 0x249B8F, correcting wave 7); gift list 0x2526F3 readable. Still fixed: card
+    data panel name, deck list top row (no free cells), unreached pages 0x252856 / 0x252B85
+    / 0x252F27.
+  - Done test (`docs/done-test.md`): 0 Japanese frames in every sync and stress run except
+    the ROM name grid (only when a pack has no grid) and 26 frames of a duel effect tile that
+    equals a recoloured 、 (not text, viewed). Phase 6a recorded as done in `docs/plan.md`.

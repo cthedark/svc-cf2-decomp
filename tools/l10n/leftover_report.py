@@ -18,6 +18,8 @@ Sources:
             builds from pieces)
   picture   tiles of a Japanese or mixed picture item still drawn as in the ROM, when at
             least max(3, 25%) of the item's editable cells show at once
+  (a hit on a key leftover_keys.py marks "~common", a tile of three or more items such as
+  the frame of the town map place labels, never counts for an item: stray)
   stray     fewer cells of an item than that: tiles the item shares with other art (a
             background's sky, a portrait), not the item's lettering; listed, not counted
 Frames are 0-based input frames.
@@ -170,9 +172,16 @@ def analyse(d, ix):
                 add("unknown glyphs " + s, "unknown", seg, (x0, y, x1, y + 8), s)
             real = True
         per = defaultdict(list)
+        common = defaultdict(int)
         for kind, gid, layer, x, y in seg["hits"]:
             if kind == "p":
+                if items[gid].endswith("~common"):  # art several items share (a label frame)
+                    common[items[gid].split("~")[0]] += 1
+                    continue
                 per[items[gid].split("~")[0]].append((x, y, layer, items[gid].endswith("~shared")))
+        for item in common:
+            if item not in per:
+                stray = True
         for item, cells in per.items():
             n = arranged(cells, ix.layout.get(item))
             total = max(1, ix.cells.get(item, 1))

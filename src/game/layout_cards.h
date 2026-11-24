@@ -36,6 +36,18 @@ enum CardId : uint8_t {
 	DECK_BAR_CURSOR_X,
 	DECK_BAR_CURSOR_Y,
 	DECK_BAR_CURSOR_STEP,
+	// (wave 8) Lists with fixed columns (layout::column_lists): the two text
+	// columns of each, the cursor one column left of each (descriptors 0x247FA8,
+	// 0x24903B, 0x24904B, cursor.h); the loader splits a translation at them.
+	GLOSSARY_COL0, GLOSSARY_COL1,          // text 351/352, rows of 13
+	CARD_MENU_COL0, CARD_MENU_COL1,        // text 41, dialogue box rows of 18
+	BUILD_CHOICE_COL0, BUILD_CHOICE_COL1,  // text 44, dialogue box rows of 18
+	// (wave 8) duel hand list: 2 = a name may go on into the map row under it
+	// (each entry is 2 rows high: the icons), card_screens.cpp hand_list
+	HAND_NAME_ROWS,
+	// (wave 8) the card lists' cursor arrow (descriptors 0x249B8F, 0x24B325,
+	// cursor.h): deck building, album, gift, shop, trade machine
+	LIST_CURSOR_X,
 	CARD_FIELDS_END
 };
 

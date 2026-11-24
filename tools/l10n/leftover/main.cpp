@@ -73,6 +73,9 @@ uint64_t fnv(const uint8_t *b)
 struct KeyInfo {
 	char kind;
 	int id;
+	// Position-keyed picture key ("q" lines): counts only in these plane cells
+	// (plane 0/1 << 10 | VRAM map cell); empty = anywhere.
+	std::vector<int> cells;
 };
 
 // Chains to the override pack's hook and can force a character image for the
@@ -85,6 +88,8 @@ struct ViewHook final : ngpc::RenderHook {
 		if (inner) {
 			inner->before_line(line, k);
 			chars = inner->chars;
+			cell_chars[0] = inner->cell_chars[0];
+			cell_chars[1] = inner->cell_chars[1];
 		}
 		if (forced)
 			chars = forced;
@@ -96,6 +101,7 @@ struct ViewHook final : ngpc::RenderHook {
 struct Cell {
 	char layer;  // '1', '2', 's'
 	int x, y, slot;
+	int cell = -1;  // planes: plane 0/1 << 10 | VRAM map cell; sprites -1
 };
 
 std::vector<Cell> visible_cells(const ngpc::K2GE &k)
@@ -113,7 +119,8 @@ std::vector<Cell> visible_cells(const ngpc::K2GE &k)
 				if (x >= 160 || y >= 152 || x <= -8 || y <= -8)
 					continue;
 				const int a = p.base + 2 * (32 * ty + tx);
-				out.push_back({ p.l, x, y, (v[size_t(a)] | v[size_t(a + 1)] << 8) & 0x1FF });
+				out.push_back({ p.l, x, y, (v[size_t(a)] | v[size_t(a + 1)] << 8) & 0x1FF,
+				                (p.l == '1' ? 0 : 1) << 10 | (32 * ty + tx) });
 			}
 	}
 	int cx = 0, cy = 0;
@@ -130,7 +137,7 @@ std::vector<Cell> visible_cells(const ngpc::K2GE &k)
 		if (y > 248) y -= 256;
 		if (x >= 160 || y >= 152)
 			continue;
-		out.push_back({ 's', x, y, d & 0x1FF });
+		out.push_back({ 's', x, y, d & 0x1FF, -1 });
 	}
 	return out;
 }
@@ -312,7 +319,28 @@ int main(int argc, char **argv)
 				auto [it, added] = item_index.emplace(what, int(items.size()));
 				if (added)
 					items.push_back(what);
-				keys.emplace(k, KeyInfo{ 'p', it->second });  // a key in two items: the first one named
+				keys.emplace(k, KeyInfo{ 'p', it->second, {} });  // a key in two items: the first one named
+			} else if (kind == "q") {
+				// "q KEY ITEM@PLANE:CELL,PLANE:CELL...": a position-keyed picture key (plane 1 or 2)
+				const size_t at = what.find('@');
+				const std::string name = what.substr(0, at);
+				auto [it, added] = item_index.emplace(name, int(items.size()));
+				if (added)
+					items.push_back(name);
+				KeyInfo ki{ 'p', it->second, {} };
+				if (at != std::string::npos) {
+					std::stringstream cs(what.substr(at + 1));
+					std::string one;
+					while (std::getline(cs, one, ',')) {
+						const size_t colon = one.find(':');
+						if (colon == std::string::npos)
+							continue;
+						ki.cells.push_back((std::atoi(one.c_str()) - 1) << 10 | std::atoi(one.c_str() + colon + 1));
+					}
+				}
+				auto [kit, kadded] = keys.emplace(k, ki);
+				if (!kadded && !kit->second.cells.empty())
+					kit->second.cells.insert(kit->second.cells.end(), ki.cells.begin(), ki.cells.end());
 			}
 		}
 	}
@@ -509,8 +537,10 @@ int main(int argc, char **argv)
 						changed |= a[i] != b[i];
 						one_colour &= fb[i] == first;
 					}
+				const KeyInfo &ki = slot_info[size_t(c.slot)];
+				if (!ki.cells.empty() && std::find(ki.cells.begin(), ki.cells.end(), c.cell) == ki.cells.end())
+					continue;  // a position-keyed tile somewhere else: not this item
 				if (changed && !one_colour) {
-					const KeyInfo &ki = slot_info[size_t(c.slot)];
 					hits.emplace_back(ki.kind, ki.id, c.layer, c.x, c.y);
 				}
 			}

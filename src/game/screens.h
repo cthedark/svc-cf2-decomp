@@ -97,6 +97,22 @@ void shop_page(Bus &bus, Regs &r);
 // timer counts to 0x10 and flips +0x0F. The row's name uses card_shop.name.tiles.
 void shop_blink(Bus &bus, Regs &r, bool redraw);
 
+// (wave 8) The card gift list (DECK WORK -> カードをあげる -> CARD CHOICE:
+// choosing the cards to give, at most 6 kinds; callers 0x24A9E3-0x24ABC2).
+// 0x2526F3: a page of 8 rows like the deck list's (set-up 0x2529B1 with E = 8,
+// the deck list's map records 0x251F1A-0x251F43, so the layout is card_list.*),
+// the count cell "chosen/owned" (0x2529E7). ROM registers with the ROM's layout.
+void gift_page(Bus &bus, Regs &r);
+// 0x252799: one tick of the gift list's count mode: B redraws the row, A sets
+// the count kept at +0x51, LEFT/RIGHT (C = +-1) one copy more or less (0 to the
+// copies owned, refused by 0x252A7D for a 7th kind); then 0x252A3B and record
+// 0x24B2E1 ("6 - kinds chosen" at tile 0x1F0). The cursor's row blinks as in
+// the deck list's count mode (0x251F44), with card_list.* tiles.
+void gift_step(Bus &bus, Regs &r);
+// 0x2529E7 with the count tiles at `tiles` + 5 * row (row = C): "chosen/owned"
+// (0x510E / 0x64F6 + card, the whole bytes) as " n/ m". BC and DE kept.
+void chosen_count_cell(Bus &bus, Regs &r, uint16_t tiles);
+
 // 0x2522C9 with the count tiles at `tiles` + 5 * row (row = C): "in deck/owned"
 // of the row's card (DE = index in the tab) as " n/ m" in the big digits. BC and
 // DE (16 bits) kept; the rest as the text renderer leaves it.

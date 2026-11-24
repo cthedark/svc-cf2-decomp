@@ -20,11 +20,15 @@ class K2GE;
 // (src/gfx/, docs/notes-gfx.md). before_line() runs before each visible line is
 // drawn. While `chars` is set, the renderer draws character tiles from it (512
 // tiles x 16 bytes, the layout of VRAM 0xA000) instead of from VRAM. The CPU
-// still reads and writes VRAM, so the game cannot see the hook.
+// still reads and writes VRAM, so the game cannot see the hook. While
+// cell_chars[p] is set (p 0 = plane 1, 1 = plane 2), a map cell c (32 * row +
+// column) with a non-null cell_chars[p][c] is drawn from those 16 bytes instead
+// of its character slot (position-keyed overrides).
 struct RenderHook {
 	virtual ~RenderHook() = default;
 	virtual void before_line(int line, const K2GE &k2ge) = 0;
 	const uint8_t *chars = nullptr;
+	const uint8_t *const *cell_chars[2] = { nullptr, nullptr };
 };
 
 class K2GE {

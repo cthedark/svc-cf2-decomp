@@ -367,8 +367,8 @@ bool Pack::parse(const l10n::Json &obj, std::string *err)
 			return false;
 		}
 		for (const std::u32string &r : p.rows)
-			if (r.size() > size_t(kGridCols)) {
-				*err = "name_entry: a row has at most 17 cells (the ROM grid)";
+			if (r.size() > size_t(kMaxGridCols)) {
+				*err = "name_entry: a row has at most 19 cells (the screen's width)";
 				return false;
 			}
 	}
@@ -376,12 +376,22 @@ bool Pack::parse(const l10n::Json &obj, std::string *err)
 	return true;
 }
 
+int Pack::cols() const
+{
+	size_t n = size_t(kGridCols);
+	for (const Page &p : alphabet.pages())
+		for (const std::u32string &r : p.rows)
+			n = std::max(n, r.size());
+	return int(n);
+}
+
 char32_t Pack::cell(int page, int cell) const
 {
 	const auto &pages = alphabet.pages();
 	if (page < 0 || page >= int(pages.size()) || cell < 0)
 		return 0;
-	const size_t row = size_t(cell / kGridCols), col = size_t(cell % kGridCols);
+	const int w = cols();
+	const size_t row = size_t(cell / w), col = size_t(cell % w);
 	const Page &p = pages[size_t(page)];
 	if (row >= p.rows.size() || col >= p.rows[row].size())
 		return 0;

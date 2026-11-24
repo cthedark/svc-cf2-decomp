@@ -16,7 +16,11 @@ allowed with a warning (the change also shows where the tile is used outside the
 
 Writes PACKDIR/pack.json ("cf2-gfx/1"): per item the changed tiles {key, data} and the
 keys of its unchanged editable tiles as "require", so the item is recognised only when
-all of its original tiles are loaded. Exit code 1 on any error (nothing is written).
+all of its original tiles are loaded. A changed tile gets "solo": true when its bytes
+occur once in the ROM's graphics and it never shows outside the item (replaced as soon
+as it is loaded), and "cells" (position-keyed: only in the item's own map cells) when the
+item is made at run time or the tile also shows outside the item and its map cells are
+known (gfxlib.tile_modes). Exit code 1 on any error (nothing is written).
 """
 import argparse
 import json
@@ -26,7 +30,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from gfxlib import decode_tile, encode_tile, rgb12
+from gfxlib import decode_tile, encode_tile, rgb12, tile_modes
 
 KEY = (255, 0, 255)
 
@@ -127,7 +131,17 @@ def main():
         if not tiles:
             warnings.append("%s: nothing changed; left out" % tpl["id"])
             continue
-        it = dict(id=tpl["id"], tiles=[dict(key=k, data=v) for k, v in sorted(tiles.items())], require=require)
+        modes = tile_modes(tpl)
+        tl = []
+        for k, v in sorted(tiles.items()):
+            t = dict(key=k, data=v)
+            md = modes.get(k, {})
+            if md.get("solo"):
+                t["solo"] = True
+            if md.get("cells"):
+                t["cells"] = [list(c) for c in md["cells"]]
+            tl.append(t)
+        it = dict(id=tpl["id"], tiles=tl, require=require)
         if hires:
             it["hires"] = dict(scale=hires[0], image="%s@%dx.png" % (tpl["id"], hires[0]))
             it["_src"] = str(hires[1])

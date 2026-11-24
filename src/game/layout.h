@@ -138,13 +138,19 @@ std::string schema_json();
 // entry. Cell k starts at column col[k] and is cut to the room before the next
 // column's cursor cell (or the row's end). The loader rewrites the translation
 // that way (l10n.cpp); ROM text is not touched.
+// (wave 8) The columns are layout fields (`col_key`, ROM values in `col`): the
+// cursor's descriptor follows them (cursor.h), and the loader splits with
+// on_table(), so text and cursor move together.
 struct ColumnList {
 	int first_id, last_id;
 	int row_tiles;
 	int col[2];
+	const char *col_key[2];
 };
 const std::vector<ColumnList> &column_lists();
 const ColumnList *column_list(int text_id);
+// `cl` with its columns from table `t`.
+ColumnList on_table(const ColumnList &cl, const Table &t);
 
 // Ranges of a "menu.<id>" override (also in tools/l10n/layout_schema.json).
 constexpr int kMenuIdMax = 6249;     // main text table ids (docs/l10n.md, Keys)

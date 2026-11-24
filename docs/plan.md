@@ -45,6 +45,13 @@ and menus.
 
 ## Decisions (defaults; can be changed)
 
+- Phase 6a status (2026-11-23): done for every screen the scripts and the bot reach. The
+  done test (`docs/done-test.md`, 28 scripts + bot runs, 3.8 M frames) finds no Japanese
+  under the pseudo-locale and pseudo picture pack except kana names in saves made without
+  a pack (by design) and the ROM name grid when a pack defines none. Accepted limits: story
+  text past the bot's furthest point keeps a guessed room; screens never reached (link
+  play, endings, credits, three town places) are inventoried from the ROM only; the card
+  data panel name (7 tiles) and the deck list top row cannot move (no free cells).
 - Translation source (2026-11-22, user decision): translations are made from the Japanese
   text only. The fan English IPS is never used as a source of translation text, locally or
   committed. Phase 6a makes the game translatable to any language; the translations

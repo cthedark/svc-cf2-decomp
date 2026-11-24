@@ -93,6 +93,11 @@ TEST_SUITE(constraints)
 		const int c0 = t.get(LIST_COUNT_X), c1 = c0 + 5;
 		if (n1 > 20 || (n0 < c1 && c0 < n1))
 			return false;
+		// (wave 8) the card lists' cursor arrow, card_list.cursor.x (a card field: the ROM's 1 here)
+		constexpr int cursor = 1;
+		if ((n0 <= cursor && cursor < n1) || t.get(LIST_KIND_X) == cursor ||
+		    (t.get(ALBUM_NUMBER_X) <= cursor && cursor < t.get(ALBUM_NUMBER_X) + 4))
+			return false;
 		const int s[3][2] = { { t.get(ALBUM_NUMBER_X), t.get(ALBUM_NUMBER_X) + 4 },
 			                  { t.get(ALBUM_NAME_X), t.get(ALBUM_NAME_X) + t.get(ALBUM_NAME_TILES) },
 			                  { t.get(ALBUM_COUNT_X), t.get(ALBUM_COUNT_X) + 2 } };

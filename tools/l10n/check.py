@@ -136,7 +136,8 @@ def check_entry(key, target, src, chain, charmap, layout=({}, {})):
         lay = cf2text.analyse(toks, chain, line, "wrap", fixed=fixed)
     if lay["missing"]:
         warns.append("not in the fonts (drawn as '?'): %s" % "".join(sorted(lay["missing"])))
-    cl = menu_layout.column_list(int(key[5:])) if key.startswith("text.") and key[5:].isdigit() else None
+    cl = (menu_layout.column_list(int(key[5:]), values=layout[0])
+          if key.startswith("text.") and key[5:].isdigit() else None)
     if cl:  # a list with fixed columns: the loader puts each entry in its column and cuts it
         for r, k, n, room_k in menu_layout.column_cells(toks, cl, chain):
             if n > room_k:

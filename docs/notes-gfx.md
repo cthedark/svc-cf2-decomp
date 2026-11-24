@@ -333,3 +333,176 @@ Method and results: `docs/done-test.md`. Exports re-made into `work/done/export`
   now skips cells that are one colour in the drawn frame, and the ー hits remain: they are
   glyph 0x2D drawn by the deck list as the "no BP" dash of action cards (viewed,
   `work/done/dash2.png`). The first view was of a frame where that cell was plain.
+
+## 2026-11-23 (wave 8: picture inventory gaps, position-keyed overrides, pictures worker)
+
+Inventory now 186 items (151 before; 35 added, 3 changed). Exports: `work/done/export`
+(`export_text_graphics.py --out work/done/export`), viewed as contact sheets
+`work/pic8/new_items.png`, `work/pic8/trade_items.png`.
+
+### The town map (background 16)
+
+- **Where the "missing" tiles come from** (confirmed). `tools/gfx/town_map.py` over every
+  town map sample (`work/gfx/scan`, `work/bot6/gfxscan`, `work/bot7/gfxscan`: 888 samples
+  whose plane 2 holds background 16's 281 tiles at character slot 48, provenance on 9 of
+  them): the game loads the set at slot 48 and writes the map into the plane-2 VRAM map as
+  ROM entry + 48, map column x into VRAM column x mod 32 (best offset (0, 0), 392 of the
+  visible cells equal on `glossary_options` 10,080). An entry k >= 281 therefore draws slot
+  48 + k, which other blobs fill. The 146 such cells use 82 tile numbers, 337-459:
+  - 364-410 (slots 412-458): the blob at **0x0AAA12**, on 7 of the 9 provenance samples
+    and on every sample where those cells are visible. It is the same blob as the status
+    bar (`town.status_bar`, 0x0AAA12-0x0AAD81): status bar tiles (plane 1) and town map art
+    (plane 2) in one blob. This range holds the map's lettering;
+  - 337-361 (0x09F0AE or 0x0A5D63), 414-443 (0x0CECE0 or 0x0BC9ED), 449-459 (0x0BCC1D):
+    they change with what else is loaded; the cells using them show no lettering on any
+    sample (viewed). Likely sprites' or other screens' tiles drawn into map cells the
+    status bar covers, or cells at the map's edge.
+  The survey's "map as the samples show it" (`work/gfx/town_all/map_game_x3.png`, and the
+  second most common form `map_game_alt_x3.png`) and "map as the ROM's entries draw it"
+  (`map_x3.png`) were viewed. Rows 28-31 are never visible (under the status bar).
+- **Lettering in the map's art** (viewed): a yellow katakana sign ロズワルド on the
+  building at the lower left (map cells 4-7, row 20, tiles 397-400 = 0x0AAC22-0x0AAC52;
+  this is the sign of docs/done-test.md cause 7) and JOY JOY (cells 17-20, row 25, tiles
+  407-408 twice). Nothing else reads as lettering; the structure at cells 1-4, rows 9-10
+  is a picture (a ferris wheel or gate; guess), not letters. New items `town.sign_shop`
+  (ja) and `town.sign_joyjoy` (en), source `"town"` (a map rectangle, exported from the ROM
+  map with tiles 364-410 read from 0x0AAA12).
+- `town.status_bar` was keyed from a sample box that included those plane-2 town map
+  cells (the shop sign among them, as English); it is now limited to plane 1
+  (`"layers": ["p1"]`, 45 editable cells as before on p1, 37 plane-2 cells left out).
+- **Place labels**: 13 labels of 16 tiles (8 x 2 sprites, palette 0x14A, like
+  `town.place_school`), 0xFE bytes apart from 0x0BDBFA to 0x0BE8E2 (method: the known
+  starts 0x0BDBFA, 0x0BE0F0, 0x0BE3EA, 0x0BE7E2 differ by 5, 3 and 4 times 0xFE; the run
+  rendered with that step, `work/pic8/lab2.png`, `lab34.png`, viewed: every step starts a
+  label). Readings (from the renders): CFスクール, デュエルルーム, VS.Corp., G.O.F.アジト,
+  パワードラボ (likely), MUランド, ...教会 (likely), CP号, ヴァンガード, ロストワールド,
+  ジョイジョイ, CFスクール屋上, ジョイフル公園. 11 new items (`tiles` source with
+  `"palette": "0x14A"`, `"layer": "spr"`, 8 columns): MUランド (0x0BE0F0) and ヴァンガード
+  (0x0BE3EA) are the two the bot saw. Each label is 0x100 bytes, so its last two bytes are
+  also the next label's first (both are the same frame row; likely).
+
+### Other new items
+
+- **Highlighted buttons** (confirmed, samples found by palette): every scan sample with
+  15+ plane-1 cells in game palette 0x257, grouped by the menu background on plane 2 and
+  the row (`work/pic8/lit.py`). Rows 24/40/56/72 of the main menu, 24-88 of the battle
+  menu and row 24 of the deck-work menu have lit samples. New: `btn.battle_lit`,
+  `btn.deck_work_lit`, `btn.save_lit`, `btn.free_battle_lit`, `btn.link_exhibition_lit`,
+  `btn.link_deathmatch_lit`, `btn.tutorial_lit`, `btn.glossary_lit`, `btn.card_menu_lit`
+  (deck work, row 24: カードメニュー; its plain form was never sampled). Not found lit:
+  Give a card, Receive a card (deck work rows 40, 56). Also a missing plain button:
+  `btn.link_exhibition` (battle row 40, 0x0C1526-0x0C1686, 通信エキシビジョン).
+- `head.rarity_c` (RARITY C, 0x0BEE7C, 22 tiles, `bot_trade7` 5,025; sample copied to
+  `work/gfx/scan/bot_trade7/`).
+- Trade machine lettering of the wave-6 bot table (English or neutral; samples copied to
+  `work/gfx/scan/bot_trade/`): `trade.searching`, `trade.dots`, `trade.card`,
+  `trade.out_put`, `trade.grid` (VS.NET), `trade.machine`, `trade.machine_label`,
+  `trade.complete` (at 15,960 the blob shows arrows and a small label, not COMPLETE),
+  `duel.vs_white`, `duel.vs_banner`.
+- `font.dash`: ROM glyph 0x2D in its 12 text colour forms (below).
+
+### Inventory fixes
+
+- `rom.win_lose`: 10 tiles (two labels of 5), the 4 line tiles after them dropped
+  (viewed at 6x, `work/pic8/winlose.png`). Confirmed.
+- `btn.story_lit` and all other `*_lit` items: position-keyed (below). The Battle-row hits
+  of the last done test were plain lit-button tiles the other buttons' lit forms share:
+  with the first pack of this wave (cells not yet shared between items) the detector found
+  the same tiles at the Story row on the battle and deck-work menus (viewed
+  `work/pic8/lit1.png`, `lit2.png`: the cursor's button showed its own markers, its four
+  corner tiles plain); fixed by letting several items name one (tile, cell).
+
+### Position-keyed and solo tiles (src/gfx, K2GE hook)
+
+- Design: docs/text-graphics.md, Keying. `PackTile::solo` and `PackTile::cells`;
+  `TileOverrides` keeps a (key, plane, cell) table and points `RenderHook::cell_chars[p]`
+  at the replacements; `K2GE::draw_plane` draws a cell from `cell_chars` when set (9 lines
+  added, 2 changed in `src/ngpc/k2ge.*`). Unavoidable: the character shadow can only give
+  one picture per slot, so the same tile cannot differ by position without the renderer
+  asking per cell. With no hook or no position-keyed tile, nothing changes (the pointers
+  stay null).
+- Tests (`cf2-gfx-tests`): `gfx_override` (solo tile replaced while its item is off),
+  `gfx_override_cells` (replaced in cell 1 only, not in cell 0 with the same tile; gone
+  when the game moves the tile; two items naming one cell: the active one is drawn; bad
+  planes/cells refused). Confirmed (pass).
+- `cf2-l10n-leftover` follows: its hook forwards `cell_chars`, and keys file lines
+  `q KEY ITEM@P:C,...` count a hit only in those cells (`tools/l10n/leftover_keys.py`
+  writes them for position-keyed tiles, by the same rule as pack.py, `gfxlib.tile_modes`).
+- Pseudo pack (`pseudo_pack.py --min-frac 0.5`): 77 items, 2,476 tiles replaced: 1,267
+  solo, 312 position-keyed, 897 hash-only (gated by `min_tiles`). Confirmed (counted in
+  `work/done/pseudo-pack/pack.json`).
+
+### The "no BP" dash (ー, glyph 0x2D)
+
+- Code (disassembly, `work/data-dasm/linear.txt`; likely, not traced): 0x252402 builds one
+  row of a card list at RAM 0x64D6 and draws it with draw_text 0x205FE2 at tiles 0x1A0 +
+  10 * row. For a card number <= 0x140 it writes the card's byte +0x28 then "00" (the BP);
+  otherwise three spaces and, at 0x25243E, glyph 0x2D when byte +0x29 is not 0 (else a
+  space); then byte +0x29 as two digits, a space, '*' and a one-digit count. 0x252B38 does
+  the same dash + number for another list (0x252B56; tiles 0x1A5 + 8 * row). On screen
+  (stress story_duel frame 46,178, the deck list, viewed `work/pic8/dash_new.png`) the
+  glyph sits in the last cell of the BP column and the byte +0x29 under SP: it is the "no
+  BP" dash of action/reaction cards (the done test's reading holds), written only when
+  that byte is not 0. Both are ROM routines with no readable version (not in
+  `src/game/screens.cpp` / `card_screens.cpp`), so there is no glyph choice in readable code
+  to edit.
+- Done instead (no code change): the text renderer draws a RAM-built string in the ROM's
+  glyphs (a pack has no translation for it), each glyph recoloured to the area's paper and
+  ink. `font.dash` lists the 12 colour forms of glyph 0x2D (`"forms": "text"`,
+  `gfxlib.text_forms`, the same forms `leftover_keys.py` uses) and marks them solo, so a
+  pack replaces the dash wherever the game draws it, in every colour; without a pack the
+  ROM glyph stays. Seen: with the pseudo pack the dash cells of the deck list show the
+  pack's striped marker (stress story_duel 46,178, `work/pic8/dash_new.png`, viewed), and
+  the stress runs that reach the list have 0 ー frames (1,080 / 1,125 / 765 before).
+  Confirmed. With a language pack, every string the pack translates is drawn with the
+  pack's fonts, never with ROM glyph 0x2D, so only game-built strings (these lists) show it.
+  A graphics-only pack (`cf2 --gfx`, no language) with `font.dash` would also replace ー in
+  the Japanese text: pack authors should put it only in a language's packs (noted in
+  docs/text-graphics.md).
+- Which lists: 0x252402 and 0x252B38 are the only two `ld A,0x2d`
+  in the list code 0x2522AD-0x253463 (grep of the listing's lines 112,446-114,082:
+  confirmed); the album count cell
+  (0x252672) and the count cell (0x2522C9) write digits and '/' only (readable code in
+  screens.cpp). Likely.
+
+### Town sign and place-label frame (later the same day)
+
+- Seen with the pack: the town sign cells show the pack's markers
+  (story_duel sync 46,178, `work/pic8/sign_sd.png`, viewed). The "1 of 4 cells" stray of
+  `town.sign_shop` in bot_opp12 / bot_trade / bot_trade7 is at y 120, the map row under the
+  status bar's raster split: the detector re-renders with the end-of-frame scroll, so it
+  places the row wrongly there; the drawn frame shows a triangle edge, no lettering
+  (`work/pic8/sign_stray_r.png`, viewed). Likely a detector artefact; counted as stray.
+- Shared label frame: the 13 town map place labels share their frame and fill tiles (all
+  keyed in each item). `leftover_keys.py` now marks a key that is an editable cell of 3+
+  items `~common` and the report never counts it for an item: the 12-frame
+  `town.place_school` "lag" of bot_opp12 (frames 27,076-27,086, viewed
+  `work/pic8/opp12_lab.png`) was the English VS.Corp label loading (English, not in the
+  pseudo pack) whose frame tiles are also `town.place_school` keys. Pack authors: edit the
+  label frame identically in every label, or not at all (the first active item's
+  replacement is drawn).
+
+### The 、 hit
+
+- bot_place8 frame 12,557 (sync run, viewed `work/pic8/comma.png`): the "glyph 、" cell is
+  an edge cell of the hit-effect sprite (the starburst on the left card of a duel); no comma
+  is visible there. A chance equality between an effect tile and one of the recoloured
+  forms of glyph 、, not text. Confirmed (viewed); the same kind as the 26-frame hit of the
+  last fresh-cart bot run (box [64, 16, 156, 79], duel frames; guess that it is the same
+  effect).
+
+### Done test rerun and gates (wave 8)
+
+- Done test on `work/build-pic8-recomp` (built 18:53 with the tree of that time), new
+  exports, pseudo pack and keys: 0 Japanese picture frames and 0 loading frames in every
+  run; remaining: ROM name grid (rom-grid runs only), typed kana names, 26 frames of the
+  effect tile that matches 、. Per-script table: docs/done-test.md (wave 8 rerun).
+  Confirmed (reports `work/done/p8-*.txt`).
+- Gates (no pack): `cf2-verify` story_duel LOCKSTEP OK, 47,302 frames; `cf2-gamecheck --game
+  all --poison` "same game" on story_duel and reload. ctest on `work/build-pic8` and
+  `work/build-pic8-recomp`: 45/47, the failures `menu_schema` (layout_schema.json stale) and
+  `menu_constraints` are in the layouts worker's files; 47/47 on the 17:15 build.
+- Open issue 2 (highlighted forms of the other buttons): 9 of 11 now inventoried; Give a
+  card and Receive a card still need a sample with the cursor on them.
+- Open issue 4 (one-colour and repeated tiles): repeated tiles on scroll planes can now be
+  changed in one place (position-keyed); sprites still cannot.

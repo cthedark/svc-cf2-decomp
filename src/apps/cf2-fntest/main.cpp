@@ -679,6 +679,44 @@ struct Tester {
 				run_case(*r, in, "viewer card " + std::to_string(card));
 			}
 		}
+		// grid cursor movement (layouts worker, wave 8): grid sizes 1-19 x 1-8,
+		// positions at and past the edges, wrap bits, every direction pad state
+		// (diagonals included), origins above 127 and the +0x59/+0x5A divisors
+		for (uint32_t a : { 0x25100Bu, 0x25108Au, 0x25106Eu, 0x251064u, 0x2510CFu, 0x2510E3u, 0x2510FBu, 0x25110Fu }) {
+			const Routine *r = selected(a);
+			if (!r)
+				continue;
+			const uint8_t sizes[][2] = { { 1, 1 }, { 1, 5 }, { 3, 1 }, { 2, 7 }, { 17, 4 }, { 19, 4 }, { 4, 8 } };
+			for (const auto &sz : sizes)
+				for (uint8_t pos = 0; pos < 4; ++pos)
+					for (uint8_t pad = 0; pad < 16; ++pad)
+						for (uint8_t mode : { 0x00, 0x01, 0x02, 0x13 }) {
+							snap_mem = base_mem;
+							const uint32_t rec = 0x6100;
+							const uint8_t col = pos == 0 ? 0 : pos == 1 ? uint8_t(sz[0] - 1) : pos == 2 ? uint8_t(sz[0] / 2) : 0;
+							const uint8_t row = pos == 0 ? 0 : pos == 1 ? uint8_t(sz[1] - 1) : pos == 2 ? uint8_t(sz[1] / 2) : uint8_t(sz[1] - 1);
+							poke(snap_mem, rec + 0x50, col);
+							poke(snap_mem, rec + 0x51, row);
+							poke(snap_mem, rec + 0x52, sz[0]);
+							poke(snap_mem, rec + 0x53, sz[1]);
+							poke(snap_mem, rec + 0x54, uint8_t(1 + pos * 3));
+							poke(snap_mem, rec + 0x55, uint8_t(1 + (pos & 1)));
+							poke(snap_mem, rec + 0x56, uint8_t(pos == 3 ? 0xF0 : 8 * pos));
+							poke(snap_mem, rec + 0x57, uint8_t(pos == 3 ? 0x90 : 24));
+							poke(snap_mem, rec + 0x58, mode);
+							poke(snap_mem, rec + 0x59, uint8_t(pos));
+							poke(snap_mem, rec + 0x5A, uint8_t(3 - pos));
+							poke(snap_mem, 0x4FDA, pad);                                         // held
+							poke(snap_mem, 0x4FDD, uint8_t(pos == 2 ? (pad & 0x0C) : pad));      // repeat
+							CpuState in = base_cpu;
+							const int bank = (in.sr >> 8) & 3;
+							in.bank[bank][0] = uint32_t(0xAB00u | (mode & 1 ? 0xFF00u : 0)) | sz[pos & 1];  // W wrap, A count
+							in.xiz = rec;
+							char lb[96];
+							std::snprintf(lb, sizeof(lb), "cursor %ux%u at %u,%u pad %X mode %02X", sz[0], sz[1], col, row, pad, mode);
+							run_case(*r, in, lb);
+						}
+		}
 		if (const Routine *r = selected(0x2459CC)) {
 			for (uint32_t g = 0; g < 0x2F0; ++g)
 				for (const auto &col : colours) {

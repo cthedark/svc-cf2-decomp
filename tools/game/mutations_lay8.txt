@@ -1,0 +1,37 @@
+# Mutations of the grid cursor movement and the wave 8 layout code (layouts worker) for
+# tools/game/mutate.py:
+#   tools/game/mutate.py --muts tools/game/mutations_lay8.txt [--only NAME ...]
+# One per line: path|old|new|name|script|routines; SCRIPT@N runs the first N frames only
+# (no "|" or line breaks inside a pattern: the line is split at every "|").
+src/game/cursor.cpp|if (count <= 1) {|if (count < 1) {|cursor8: one-item axis|reload|cursor,text.draw_text
+src/game/cursor.cpp|if (pos < 0) {  // off the first item|if (pos <= 0) {  // off the first item|cursor8: first item edge|glossary_options|cursor
+src/game/cursor.cpp|} else if (pos > int8_t(last)) {  // off the last item|} else if (pos >= int8_t(last)) {  // off the last item|cursor8: last item edge|glossary_options|cursor
+src/game/cursor.cpp|const bool wrap = byte1(r.xwa) == 0xFF;|const bool wrap = false;|cursor8: no wrap|reload|cursor,text.draw_text
+src/game/cursor.cpp|		if (d != bus.read8(kPadRepeat)) {|		if (d == 0xFF) {|cursor8: diagonal check|reload|cursor,text.draw_text
+src/game/cursor.cpp|	set_byte1(r.xwa, (mode & 2) ? 0xFF : 0x00);|	set_byte1(r.xwa, (mode & 1) ? 0xFF : 0x00);|cursor8: vertical wrap bit|glossary_options|cursor
+src/game/cursor.cpp|	set_byte1(r.xwa, (mode & 1) ? 0xFF : 0x00);|	set_byte1(r.xwa, (mode & 2) ? 0xFF : 0x00);|cursor8: horizontal wrap bit|cards_screens|cursor
+src/game/cursor.cpp|	set_byte0(r.xwa, uint8_t(byte0(r.xwa) + bus.read8(r.xiz + 0x50)));|	set_byte0(r.xwa, uint8_t(byte0(r.xwa) + bus.read8(r.xiz + 0x51)));|cursor8: item column|glossary_options|cursor
+src/game/cursor.cpp|	set_lo16(r.xhl, uint16_t(int16_t(int8_t(bus.read8(r.xiz + 0x56)))));|	set_lo16(r.xhl, bus.read8(r.xiz + 0x56));|cursor8: signed x origin|reload|cursor,text.draw_text
+src/game/cursor.cpp|			const uint16_t hl = signed_hl ? uint16_t(int16_t(int8_t(a))) : a;|			const uint16_t hl = a;|cursor8: divisor path (equivalent: positions < 128)|name_entry_rom|cursor
+src/game/cursor.cpp|		if (d > 1) {|		if (d > 0) {|cursor8: divisor 1|name_entry_rom|cursor
+src/game/cursor.cpp|	set_lo16(r.xwa, uint16_t(lo16(r.xwa) << 3));|	set_lo16(r.xwa, uint16_t(lo16(r.xwa) << 2));|cursor8: pixels per tile|glossary_options|cursor
+src/game/cursor.cpp|		bus.write8(r.xiy, is_a ? 1 : 2);|		bus.write8(r.xiy, is_a ? 2 : 1);|cursor8: A/B report|name_entry_rom|cursor
+src/game/cursor.cpp|		sound(bus, r, is_a ? 0x400A : 0x4006);|		sound(bus, r, 0x400A);|cursor8: B sound|name_entry_deck|cursor
+src/game/cursor.cpp|			if (byte0(r.xhl) >= byte1(r.xhl)) {|			if (byte0(r.xhl) > byte1(r.xhl)) {|cursor8: full name to END|name_entry_rom|cursor
+src/game/cursor.cpp|uint8_t(col / kLineStep)|uint8_t(col / 5)|cursor8: grid to line column|name_entry_cursor|cursor
+src/game/cursor.cpp|	set_lo16(r.xwa, uint16_t(bus.read8(r.xiz + 0x50) * kLineStep));|	set_lo16(r.xwa, uint16_t(bus.read8(r.xiz + 0x50) * 5));|cursor8: line to grid column|name_entry_rom|cursor
+src/game/cursor.cpp|if (byte0(r.xbc) != 1) {|if (byte0(r.xbc) == 1) {|cursor8: grid to line row going up (equivalent: the line has 1 row)|name_entry_cursor|cursor
+src/game/cursor.cpp|bus.write8(r.xiy + 0x50, 2);|bus.write8(r.xiy + 0x50, 1);|cursor8: OPTION to END|name_entry_cursor|cursor
+src/game/cursor.cpp|	bus.write8(r.xiy + uint32_t(item_at), byte0(r.xwa));|	bus.write8(r.xiy + uint32_t(item_at) + 1, byte0(r.xwa));|cursor8: item to the screen|name_entry_deck|cursor
+src/game/cursor.cpp|		columns(layout::GLOSSARY_COL0, layout::GLOSSARY_COL1, 24);|		columns(layout::GLOSSARY_COL0, layout::GLOSSARY_COL1, 16);|cursor8: glossary cursor base|glossary_options|cursor
+src/game/cursor.cpp|		columns(layout::CARD_MENU_COL0, layout::CARD_MENU_COL1, 0);|		columns(layout::CARD_MENU_COL0, layout::CARD_MENU_COL1, 8);|cursor8: card menu cursor base|cards_screens|cursor
+src/game/cursor.cpp|		columns(layout::BUILD_CHOICE_COL0, layout::BUILD_CHOICE_COL1, 0);|		columns(layout::BUILD_CHOICE_COL0, layout::BUILD_CHOICE_COL1, 8);|cursor8: build choice cursor base|glossary_options|cursor
+src/game/cursor.cpp|		d.x = uint8_t(8 * layout::get(layout::LIST_CURSOR_X));|		d.x = uint8_t(8 * layout::get(layout::LIST_CURSOR_X) + 8);|cursor8: list cursor column|cards_screens|cursor
+src/game/card_screens.cpp|	                        layout::get(layout::HAND_NAME_ROWS) == 1;|	                        layout::get(layout::HAND_NAME_ROWS) == 2;|hand8: rows test (equivalent: the general path draws the ROM layout the same)|story_duel|cards
+src/game/card_screens.cpp|	if (two_rows)|	if (!two_rows)|hand8: second rows blanked|story_duel|cards
+src/game/screens.cpp|	wa(r, bus.read8(r.xix + int16_t(lo16(r.xde))));  // copies owned (the whole byte)|	wa(r, uint8_t(bus.read8(r.xix + int16_t(lo16(r.xde))) & 0x7F));  // copies owned (the whole byte)|gift8: owned byte masked|card_gift|list
+src/game/screens.cpp|					if (l > bus.read8(r.xiy + int16_t(lo16(r.xde))))|					if (l >= bus.read8(r.xiy + int16_t(lo16(r.xde))))|gift8: at most the copies owned|card_gift|list
+src/game/screens.cpp|	set_byte0(r.xde, kRows);|	set_byte0(r.xde, kShopRows);|gift8: rows per page for set-up|card_gift|list
+src/game/screens.cpp|		r.xiy = KINDS_RECORD;|		r.xiy = KINDS_RECORD + 14;|gift8: kinds left record|card_gift|list
+src/game/screens.cpp|			chosen_count_cell(bus, r, counts);|			count_cell(bus, r, counts);|gift8: page count cell|card_gift|list
+

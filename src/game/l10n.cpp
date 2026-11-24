@@ -659,8 +659,8 @@ bool Language::add(const std::string &key, const std::string &text, const std::v
 	if (!parse_tags(text, toks, &e))
 		return fail(e);
 	if (key.rfind("text.", 0) == 0)
-		if (const layout::ColumnList *cl = layout::column_list(int(n)))
-			toks = columnize(toks, *cl, m_fonts);  // a list with fixed columns (layout.h)
+		if (const layout::ColumnList *cl = layout::column_list(int(n)))  // a list with fixed columns (layout.h),
+			toks = columnize(toks, layout::on_table(*cl, m_layout), m_fonts);  // at the pack's columns
 	Encoded enc;
 	if (!encode(toks, m_fonts, m_chars, form, fixed, enc, &e))
 		return fail(e);

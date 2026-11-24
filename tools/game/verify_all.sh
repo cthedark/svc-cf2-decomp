@@ -29,7 +29,7 @@ args() {
     *) echo "--save $O/$1.sav.in" ;;
   esac
 }
-for s in reload tutorial glossary_options world_map story_duel2 free_battle_win name_entry_deck; do cp work/game/cov/deck_save.sav "$O/$s.sav.in"; done
+for s in reload tutorial glossary_options world_map story_duel2 free_battle_win name_entry_deck name_entry_cursor cards_screens card_gift; do cp work/game/cov/deck_save.sav "$O/$s.sav.in"; done
 for f in $I/bot_*.txt; do
   s=$(basename "$f" .txt); sv=$(bot_save $s)
   [ -n "$sv" ] && cp "$sv" "$O/$s.sav.in"

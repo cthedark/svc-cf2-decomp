@@ -1810,3 +1810,226 @@ Total: 11 run, 10 caught, 1 equivalent (no unexplained miss).
   `tools/game/mutations_lay7.txt`.
 - The builds and checks above ran on the shared working tree, which also held
   the other wave 7 workers' uncommitted edits (bot, done test) at the time.
+
+## 2026-11-23 (wave 8: layouts worker)
+
+Goal: the layouts still fixed in ROM code become pack-controllable (ROM value as default),
+register-exact with the ROM's layout. Build dirs `work/build-lay8` (ROM-less; final code in
+`work/build-lay8/final`) and `work/build-lay8-recomp` (CF2_ROM; final code in
+`work/build-lay8-recomp/final`); logs under `work/lay8/`, screenshots under
+`work/l10n/shots/wave8/layouts/`. Done: item 1 (cursor movement, wider name grid, the three
+column lists' cursors), item 3 (hand list second row), item 5 (the cursor arrow of every card
+list, the gift list page and step). Not done: item 2 (card data panel) and item 4
+(`card_list.top`): "Still fixed" below.
+
+### The grid cursor (`src/game/cursor.*`, shims `routines_cursor.cpp`)
+
+Method: disassembly of 0x250343-0x2508AA and 0x250E7E-0x251126 (`work/lay8/d_cursor.txt`),
+the callers' `lda XIX,<descriptor>` before `call 0x250343` (bytes dumped from the ROM), and
+`ngpc-run --trace` of bot_trade frames 15,270-15,300 for the card lists' cursor. Confidence:
+confirmed by both checks unless marked.
+
+| Routine | Address | What it does |
+|---|---|---|
+| cursor.setup | 0x250343 | (wave 7) the 8-byte descriptor into the cursor record; now also takes the column lists' columns, the card lists' arrow column and the pack's name grid width from the layout |
+| cursor.move | 0x25100B | UP/DOWN over the rows (+0x53; wrap when +0x58 bit 1), else LEFT/RIGHT over the columns (+0x52; wrap when bit 0) -> carry |
+| cursor.move_rows / move_cols | 0x25108A / 0x25106E | A = items, W = 0xFF wraps; C (+-1) from 0x2008A7 / 0x2008C5 moves +0x51 / +0x50; LEFT/RIGHT only when the held bits (0x4FDA & 0x0F) equal the repeat bits (0x4FDD: no diagonal); E = 0xFF at an edge or with A <= 1 (then nothing moves and no sound); a move sounds 0x4005 and sets +0x5C = 0x10 |
+| cursor.item | 0x251064 | A = +0x51 * +0x52 + +0x50 (W = the product's high byte) |
+| cursor.sprite_x / _div | 0x2510CF / 0x2510E3 | +0x12 = column * step x * 8 + x (signed byte); _div adds column / +0x59 items when +0x59 > 1 |
+| cursor.sprite_y / _div | 0x2510FB / 0x25110F | +0x16 = row * step y * 8 + y (unsigned); _div adds row / +0x5A (signed row) |
+| cursor.pad_or_move | 0x2507F5 | (XIY) = 1 on A, 2 on B (sounds 0x600A + 0x400A / 0x4006, carry); else UP/DOWN without wrap, LEFT/RIGHT with wrap, E = 0 after the horizontal |
+| cursor.name_grid | 0x250636 | the name entry grid's step (task 0x250613): A reports (+0x55); with the editor's name at its last byte the next step is 0x250674 (ROM: to END); UP/DOWN off the grid hands the cursor to the page line task (+0x5E) at item column / 6 (row 0, or the line's last row going up); OPTION: the line's item 2 (END) |
+| cursor.name_line | 0x250748 | the page line's step (task 0x250725): UP/DOWN off the line back to the grid at item * 6 + grid column % 6 (at most its last column), row 0 or its last row; OPTION: item 2 |
+
+- Descriptors (cols x rows, item 0 at (x, y) pixels, step): 0x247996 name grid 17 x 4 (8, 40)
+  1, 2; 0x2479A0 page line 3 x 1 (8, 96) 6; 0x247FA8 glossary 2 x 7 (24, 32) 7, 2;
+  0x24903B CARD MENU (text 41) 2 x 2 (8, 120) 10, 2; 0x24904B build choice (text 44) 2 x 2
+  (16, 120) 10, 2; 0x249CFF deck bar 3 x 1 (16, 8) 6; 0x249B87 the list screens' tab row 4 x 1
+  (0, 16) 4; 0x249B8F the card lists' arrow 1 x 8 (8, 24) 1, 2 (set up by 0x24993E, which
+  every list screen calls: deck building, album, gift, shop, trade machine); 0x24B325 the same
+  arrow for 0x24B2A5 (callers 0x24E857-0x24ED15); 0x24B31D 1 x 8 (8, 16). Others not used:
+  0x248335 2 x 8, 0x249043, 0x24A0FD, 0x24B315, 0x24B692, 0x24B97E.
+- Correction to wave 7 ("Still fixed" 4, and "the shop list's cursor arrow"): the shop's arrow
+  is not 0x24B325 but the shared 0x249B8F (trace above), so one field moves the arrow of every
+  card list. Confidence: confirmed (trace; the CHANGER frame with the field changed, viewed).
+- The page line's 6-column split (`col / 6`, `item * 6`) is in the code, not the descriptor;
+  with a pack grid wider than 17 the column / 6 can pass the line's last item (columns 18, 19
+  -> 3), so the readable code clamps it to the line's last item (ROM: never reached, columns
+  stop at 16). Confidence: confirmed (code); the 19-column frames viewed.
+
+### Layout fields added (wave 8)
+
+| Key | ROM | Range | Used by | ROM source |
+|---|---|---|---|---|
+| `glossary.col0` / `.col1` | 0 / 7 | 0-10 / 2-12 | cursor.setup (x = 24 + 8 col0, step col1 - col0), the loader's column split | descriptor 0x247FA8 |
+| `card_menu.col0` / `.col1` | 1 / 11 | 1-15 / 3-17 | the same (x = 8 col0) | descriptor 0x24903B, text 41 |
+| `build_choice.col0` / `.col1` | 2 / 12 | 1-15 / 3-17 | the same | descriptor 0x24904B, text 44 |
+| `card_list.cursor.x` | 1 | 0-19 | cursor.setup (x = 8 col) | descriptors 0x249B8F, 0x24B325 |
+| `hand.name.rows` | 1 | 1-2 | cards.hand_list | (new: the free map row under each name) |
+| name entry pack rows of 18-19 cells | 17 | 17-19 | cursor.setup (cols), names::draw_grid | descriptor 0x247996 |
+
+Constraints as data (check.py checks them from the schema): each list's col1 at least col0 +
+2; the arrow column disjoint from the deck list's name and kind icon, the shop's name and kind
+icon and the album's number (pairwise: a name and a kind icon may share columns, other planes).
+In code (`check_card_fields`): `hand.name.rows` 2 needs `hand.top` <= 9.
+`layout::ColumnList` gained `col_key`; `layout::on_table()` gives a list's columns from a
+table; `l10n.cpp` splits a translation at the pack's columns (`columnize(toks,
+on_table(*cl, m_layout))`), and `menu_layout.column_list(values=)` does the same for check.py.
+`tools/l10n/layout_schema.json` regenerated (`column_lists` carry `col_keys`).
+
+- Wide name grid: `name_entry::Pack::cols()` = 17 or the longest row (at most 19);
+  `cell()` indexes row * cols. Columns 17-18 go into tiles 0xDC + 2 row + k (unused on the
+  screen: `tools/game/tiles_used.py` over name_entry_rom frames 720-2,000; the ROM page uses
+  0x98-0xDB, the label line 0xF0-0xFF) and on plane 1 at (1 + column, 4 + 2 row), beside the
+  ROM's 17 x 4 block. More rows: no (the grid rows are map rows 4, 6, 8, 10 and the page line
+  is row 12). Confidence: confirmed (frames viewed).
+- Hand list second row (decision for item 3): the picture cannot move (card data panel), so
+  a wider box is impossible; of reflow, scroll, abbreviation key and second row, the second row
+  is the simplest correct one: each entry is two map rows high (the icons) and the row under
+  each name is empty (map dump of story_duel frame 5,300: rows 4, 6, 8, 10 cols 3-10 are 0).
+  With `hand.name.rows` 2 the name is laid out in 2 rows of `hand.name.tiles` in 16 scratch
+  tiles 0x130-0x13F (word wrap through `text::draw_text` for a translated name, `draw_plain`
+  for a ROM name), copied to the row tiles 0x60 + n row and 0x100 + n row (0x100-0x127 unused
+  while the list shows: tiles_used over story_duel's 12 hand list frames). Scrolling was
+  rejected (a timer and redraws the game does not have), an abbreviation key needs a second
+  string per card. Confidence: confirmed (frames viewed).
+
+### The card gift list (`screens.cpp`, routines `list.gift_*`)
+
+The pages left by wave 7: coverage of the bot scripts that finished (`work/lay8/cov/`:
+bot_fresh_grind, bot_trade7) reaches none of 0x2526F3, 0x252856, 0x252B85, 0x252F27,
+0x252799. Exploring DECK WORK by hand (`work/lay8/give_lists.txt`, frames viewed) found
+0x2526F3: DECK WORK -> カードをあげる -> CARD CHOICE (choosing up to 6 kinds of card to give;
+no link cable is needed to choose them). New script `tests/inputs/card_gift` reaches the page
+(2 entries) and its count step (992 entries) and 0x252A7D (the 6-kind check).
+
+| Routine | Address | What it does |
+|---|---|---|
+| list.gift_page | 0x2526F3 | as the deck list page (0x251E76) but the set-up 0x2529B1 with E = 8 (`div` page count, clamp) instead of 0x252233, and the count cell 0x2529E7; the deck list's map records 0x251F28 / 0x251F36 / 0x251F1A, so `card_list.*` lays it out (names up to 16 tiles, counts moved at > 8) |
+| list.gift_step | 0x252799 | B: redraw the row; A: the count kept at +0x51; LEFT/RIGHT: C = +-1 on 0x510E + card when 0x252A7D allows (A = 0xFF: a 7th kind), refused below 0 or above the copies owned (0x64F6, whole byte); sound 0x4005, 0x252A3B (kinds chosen -> +0x52, 6 - that at tile 0x1F0) and record 0x24B2E1; the row blinks as in 0x251F44 |
+| list.chosen_count_cell | 0x2529E7 | "chosen/owned" (0x510E / 0x64F6 + card, unmasked) in 5 tiles at `tiles` + 5 row (the shop's too) |
+
+- 0x252856 (6 rows of a deck's cards: 0x510E, cells 0x2523B8 / 0x252AB1 / 0x252AEF, records
+  0x2528F5-0x252911; callers 0x24AF10, 0x24AFF3) and 0x252B85 (8 rows, records 0x251F28 /
+  0x252618 / 0x251F1A; callers 0x24B402, 0x24B42A) and 0x252F27: still not reached by any
+  script and not rewritten (other cells, not a copy of the gift page). Guess: they belong to
+  the receiving side of the card trade (needs a link partner) and the deck view.
+
+### Screens (frames viewed, `work/l10n/shots/wave8/layouts/`)
+
+- `name_entry_grid_19cols.png`: a Latin pack with 19-cell rows (`work/lay8/names-wide.json`,
+  script `work/lay8/wide_grid.txt`): row 0 `A`-`S` in 19 columns, the cursor on S (column 18),
+  "AS" typed, down off the grid and back, the cursor on END from column 18.
+- `columns_glossary_cardmenu.png`, `build_choice_rom_vs_1_9.png`: the stress pack with ROM
+  columns (top) and with `glossary.col0/1` 1/8, `card_menu.col0/1` 2/10, `build_choice.col0/1`
+  1/9 (bottom): entries and the cursor move together (glossary frames 1,400 / 2,800,
+  CARD MENU 1,600 / 1,650 of cards_screens, build choice 8,430-8,540 of glossary_options).
+- `list_cursor_rom_vs_0.png`: CHANGER list (bot_trade frame 15,400) ROM / `card_list.cursor.x`
+  0 with `card_shop.kind.x` 1, `card_shop.name.x` 2, 10 name tiles: the arrow at column 0, the
+  names one column left; the deck list and the album with the same layout (`layout_cols.json`).
+- `hand_list_rows1_vs_rows2.png`: story_duel frames 5,300 / 7,210 with the stress pack,
+  `hand.name.rows` 1 (names cut at 8) and 2 (e.g. "[öyäø is 다라마" / "kts]"); the field and
+  battle screens after it unchanged.
+
+### Verification (wave 8)
+
+| Check | Result |
+|---|---|
+| ctest | 47/47 `work/build-lay8/final` and 47/47 `work/build-lay8-recomp/final` (final code) |
+| cf2-verify story_duel, no overrides (final code) | LOCKSTEP OK, 47,400 frames |
+| cf2-gamecheck `--game all --poison`, no pack, final code (`work/lay8/v5`) | same game, 0 differing ticks: story_duel 47,353, reload 3,259, deck_save 51,027, glossary_options 10,286, name_entry_rom 2,390, name_entry_deck 3,855, name_entry_cursor 2,303, cards_screens 7,429, card_gift 5,241; bot_trade7 the same single 0x6F82 tick as below (game-level calls there: cursor.setup 33, shop_page 10, shop_blink 2,182, chosen_count_cell 3) |
+| cf2-fntest `--routines cursor,list,cards,names,text.draw_text`, final code (`work/lay8/v6`) | all entries match: story_duel, name_entry_rom, reload (with the synthetic cases), glossary_options, name_entry_deck, name_entry_cursor, cards_screens, card_gift (gift_page 2, gift_step 992, chosen_count_cell 35; charged 34,213 / 319.2 / 1,920 vs ROM 33,821 / 316.5 / 1,922 states per entry); bot_trade7 (cursor.setup 36, move 12,225, sprite_x 28,041, shop_page 11, shop_blink 1,644, chosen_count_cell 175) and bot_trade's first 20,000 frames (cursor.setup 241, move 10,095, chosen_count_cell 34) |
+| cf2-gamecheck, long bot scripts (`work/lay8/v3`) | same game, 0 differing ticks: bot_grind 569,054, bot_story 300,053 (bot_opp12, bot_trade still running at the report: `work/lay8/v3/gc_bot_opp12.log`, `gc_bot_trade.log`) |
+| cf2-gamecheck `--game all --poison`, no pack (`work/lay8/v3`, code of 17:16) | same game, 0 differing ticks, busy VBlanks equal: story_duel 47,353, reload 3,259, deck_save 51,027, glossary_options 10,286, name_entry_rom 2,390, name_entry_deck 3,855, cards_screens 7,429, card_gift 5,241, capcom_duel 47,513, tutorial 8,923, world_map 15,788, story_duel2 41,211, free_battle_win 39,915, bot_zett 44,750, bot_shop 100,053, bot_place8 44,055, bot_vanguard 94,055, bot_rooftop 135,653, bot_fresh_grind 163,053 |
+| the same, bot_trade7 | 1 differing tick (24,509: RAM 0x6F82 0 vs 1, the BIOS joypad copy); the same single difference with the cursor and list groups left out (`gc_bot_trade7_base.log`), so not from this work (the checker's input-timing artifact, docs/findings.md) |
+| cf2-fntest every routine (`work/lay8/v4`) | 0 failures but the known `task.run_list` BIOS/flash entries (1-8 per script) on the 19 scripts listed above but bot_fresh_grind |
+| cf2-fntest `--synthetic` on reload (`cursor,text.draw_text`) | 1,792 cases per movement routine (grid sizes 1 x 1 to 19 x 4, positions at and past the edges, all 16 pad states with held != repeat, modes 0/1/2/0x13, origins above 127, divisors 0-3): 0 failed |
+
+Per routine (cf2-fntest, final code, `work/lay8/v6`: entries summed over story_duel,
+name_entry_rom, reload, glossary_options, name_entry_deck, name_entry_cursor, cards_screens,
+card_gift; states per entry averaged over them):
+
+| Routine | Address | Captured entries | Failed | Synthetic | ROM states/entry | Charged/entry | Game level (bot_trade7, cf2-gamecheck) |
+|---|---|---|---|---|---|---|---|
+| cursor.setup | 0x250343 | 408 | 0 | - | 66.0 | 66.0 | 33 |
+| cursor.move | 0x25100B | 41,907 | 0 | 1,792 (0 failed) | 186.0 | 186.3 | called |
+| cursor.move_rows | 0x25108A | 46,122 | 0 | 1,792 (0 failed) | 67.0 | 67.4 | called |
+| cursor.move_cols | 0x25106E | 44,501 | 0 | 1,792 (0 failed) | 54.1 | 54.9 | called |
+| cursor.item | 0x251064 | 40,529 | 0 | 1,792 (0 failed) | 33.0 | 33.0 | called |
+| cursor.sprite_x | 0x2510CF | 68,301 | 0 | 1,792 (0 failed) | 46.0 | 46.0 | called |
+| cursor.sprite_x_div | 0x2510E3 | 4,274 | 0 | 1,792 (0 failed) | 57.0 | 57.0 | - |
+| cursor.sprite_y | 0x2510FB | 72,584 | 0 | 1,792 (0 failed) | 46.0 | 46.0 | called |
+| cursor.sprite_y_div | 0x25110F | 4,274 | 0 | 1,792 (0 failed) | 57.0 | 57.0 | - |
+| cursor.pad_or_move | 0x2507F5 | 4,263 | 0 | - | 219.5 | 209.4 | - |
+| cursor.name_grid | 0x250636 | 3,678 | 0 | - | 687.4 | 676.7 | - |
+| cursor.name_line | 0x250748 | 964 | 0 | - | 527.8 | 541.7 | - |
+| list.gift_page | 0x2526F3 | 2 (card_gift) | 0 | - | 33,821 | 34,213 | - |
+| list.gift_step | 0x252799 | 992 (card_gift) | 0 | - | 316.5 | 319.2 | - |
+| list.chosen_count_cell | 0x2529E7 | 35 (card_gift) | 0 | - | 1,922 | 1,920 | 3 |
+| cards.hand_list | 0x2195C9 | story_duel (and every duel script in v4) | 0 | - | as wave 6 | as wave 6 | - |
+
+### Mutation check (wave 8)
+
+`tools/game/mutate.py --muts tools/game/mutations_lay8.txt` (MUT_TREE `work/lay8/mut/tree`,
+MUT_BUILD `work/build-lay8/mut`; logs `work/lay8/mut1.log`, `mut2.log`, `mut3.log`, one run
+at a time). The first run used `--routines cursor` on reload, which has no
+`text.draw_text` entry to start the synthetic cases from, so four movement mutations were
+missed there; rerun with `cursor,text.draw_text` they are caught.
+
+| Mutation | Result |
+|---|---|
+| first / last item edge, vertical / horizontal wrap bit, item column, divisor 1, pixels per tile, A/B report, B sound, full name to END, line to grid column, item to the screen, glossary / card menu / build choice cursor base | caught (glossary_options, cards_screens, name_entry_rom, name_entry_deck) |
+| one-item axis, no wrap, diagonal check, signed x origin | caught (reload, synthetic cases) |
+| grid to line column (col / 5) | caught (name_entry_cursor: no older script leaves the grid from column 5+) |
+| grid to line row going up | equivalent (the page line has one row) |
+| divisor path (signed row) | equivalent on every reachable value (rows below 128) |
+| hand: second rows blanked | caught (story_duel) |
+| hand: rows test | equivalent (with `hand.name.rows` 1 the general path draws the ROM layout the same) |
+| gift: at most the copies owned, kinds left record | caught (card_gift) |
+| gift: owned byte masked, page count cell | missed: no owned byte has bit 7 set on the gift screen (the counts show " n/ m" from the whole byte), so the masked and unmasked reads agree on every reachable save (likely equivalent) |
+| gift: rows per page for set-up (E = 5) | missed: card_gift's tab has one card, so the page count is 0 with either E (data) |
+
+### Still fixed (wave 8)
+
+1. Card data panel 0x24256B-0x2429A0 (not rewritten). Per caller (IX = panel tiles, IY =
+   picture tiles; reached = in a coverage file of the committed scripts):
+
+   | Caller | IX / IY | Screen | Reached | Room for a longer name |
+   |---|---|---|---|---|
+   | 0x239DC3, 0x239E52 | 0x1D0 / 0x1E8 | duel hand list, picture at columns 11-19 | every duel script | no: the name row (12-18, row 9) has the picture frame at columns 11 and 19 and the box at 0-10; 3 free tiles 0x1E5-0x1E7 (tiles_used over story_duel's hand list frames) but no map cell |
+   | 0x239F22, 0x23A007 | 0x1D0 / 0x1E8 | duel field, own card (story_duel 6,237 / 5,182) | yes | no: the field's slots start right of the picture (frame 6,260 viewed) |
+   | 0x23A032 | 0x128 / 0x1E8 | battle, the second picture (story_duel 6,506) | yes | no: the two pictures touch (frame 6,530 viewed) |
+   | 0x211134 | 0x100 / 0x120 | (story_duel 21,016, bot_trade7 5,276; the panel is not on screen in frames 21,030-21,150 viewed: likely drawn off-screen first) | yes | not checked |
+   | 0x24DE14, 0x24DE78 | (from the caller) / 0x140 | card viewer | cards_screens, bot_trade | no: the support panel is right of it at columns 9-19 |
+   | 0x20FCA3, 0x211302, 0x24193B, 0x24402D, 0x24404C | 0x60, 0x100, 0x190, 0xF0, 0x1A0 | not reached | no | not checked |
+
+   The two rows under the name hold the kind icon (IX + 7), BP (IX + 8..13) and SP (IX +
+   14..20), so the name cannot wrap onto them. The name already goes through the pack's text
+   path (0x206651 readable), so a proportional font fits more letters into its 7 tiles.
+   A readable rewrite (260 instructions, 18 bytes of stack locals, three paths) would make no
+   layout possible on any reached caller, so it was left for later.
+2. `card_list.top` (range 3-3): the deck building list's 8 rows are map rows 3-17 under the
+   title/counts (0-1) and the tab row (2), with the sort label or the BP/SP bar in row 18; no
+   row is free to move to. The cursor arrow's rows (descriptor y 24, step 2) and the sort label
+   (ROM tail 0x2534AF) stay where they are.
+3. Pages 0x252856, 0x252B85, 0x252F27: not reached by any script and different cells from
+   the gift page; they keep 8-tile names (not rewritten).
+4. The name grid's rows: 4 at most (the page line is map row 12).
+5. Page arrows 0x253323 / 0x25335A: draw into tiles 0xF0 / 0xF1 only (wave 7, item 5).
+
+### Edits to shared files (wave 8, layouts)
+
+- `src/apps/cf2-fntest/main.cpp`: synthetic cases for the eight cursor movement helpers
+  (sizes, positions, pad states, wrap modes, origins, divisors).
+- `src/apps/cf2-menu-tests/main.cpp` (`constraints` suite's reference): the arrow column
+  (ROM 1) against the deck list's name and kind icon and the album's number.
+- Not edited: `src/game/routines.{h,cpp}` (the new routines are in `cursor_routines()` and
+  `screen_routines()`), `src/recomp/recomp.cmake`, `src/game/hooks.txt`, `CMakeLists.txt`.
+- Owned files changed: `src/game/cursor.{h,cpp}`, `routines_cursor.cpp`, `layout.{h,cpp}`,
+  `layout_cards.{h,cpp}`, `screens.{h,cpp}`, `routines_screens.cpp`, `card_screens.cpp`,
+  `names.{h,cpp}`, `name_entry.{h,cpp}` (minimal: `cols()`, rows up to 19), `l10n.cpp` (the
+  column split only), `tools/l10n/check.py`, `menu_layout.py`, `layout_schema.json`
+  (regenerated), `tools/game/verify_all.sh` (saves for the new scripts),
+  `tests/test_name_entry.cpp`, docs/l10n.md (Layout, Name entry pages); new:
+  `tools/game/mutations_lay8.txt`, `tests/inputs/card_gift.{steps,txt}`,
+  `tests/inputs/name_entry_cursor.{steps,txt}` (and their rows in tests/inputs/README.md).

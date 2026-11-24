@@ -10,7 +10,12 @@
 //     character RAM. That keeps a single common tile (a blank, a frame piece)
 //     from being replaced on a screen that only happens to share it.
 //   - The renderer then draws from a shadow of character RAM where each tile
-//     whose key belongs to an active item holds the replacement.
+//     whose key belongs to an active item holds the replacement. A "solo"
+//     tile is replaced whenever it is in character RAM, active item or not.
+//   - A position-keyed tile (PackTile::cells) is never put in the shadow: the
+//     hook points the scroll plane cells it names at the replacement while the
+//     cell's entry shows that tile and the item is active or the tile is solo
+//     (K2GE RenderHook::cell_chars).
 // The game's RAM, VRAM and timing are untouched, so a run with a pack plays
 // exactly as one without; only the picture differs.
 #pragma once
@@ -59,10 +64,19 @@ private:
 	std::array<int, 512> m_slot_key{};       // m_keys index per slot, -1 none
 	std::array<std::pair<int, int>, 512> m_slot_src{};
 	bool m_primed = false;
-	int m_active_count = 0;
+	int m_replaced = 0;  // slots whose shadow differs from VRAM
+
+	// Position-keyed tiles: (key index << 11 | plane << 10 | cell) -> every (item,
+	// tile) naming that tile in that cell (the highlighted buttons of one menu row
+	// share their plain tiles); the first active or solo one is drawn.
+	std::unordered_map<uint64_t, std::vector<std::pair<int, int>>> m_cell_tiles;
+	std::array<uint8_t, 0x1000> m_seen_map{};  // map VRAM 0x1000-0x1FFF as last compared
+	std::array<const uint8_t *, 2048> m_cells{};  // per plane cell: replacement or nullptr
+	int m_cell_count[2] = { 0, 0 };
 
 	void set_slot(int slot, const uint8_t *tile);
 	void refresh_slot(int slot);
+	void refresh_cells(const ngpc::K2GE &k2ge);
 };
 
 } // namespace cf2::gfx

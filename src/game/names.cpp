@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "names.h"
 
+#include "display.h"
 #include "l10n.h"
 #include "l10n_layout.h"
 #include "text.h"
@@ -110,8 +111,20 @@ const name_entry::Pack *pack()
 void draw_grid(Bus &bus, const name_entry::Pack &p, int page)
 {
 	const font::Chain &f = lang()->fonts();
-	for (int i = 0; i < name_entry::kGridRows * name_entry::kGridCols; ++i)
-		put(bus, uint16_t(kGridTile + i), cell_tile(f, p.cell(page, i)));
+	const int cols = p.cols();
+	for (int row = 0; row < name_entry::kGridRows; ++row)
+		for (int col = 0; col < cols; ++col) {
+			const font::Tile t = cell_tile(f, p.cell(page, row * cols + col));
+			if (col < name_entry::kGridCols) {
+				put(bus, uint16_t(kGridTile + row * name_entry::kGridCols + col), t);
+				continue;
+			}
+			// (wave 8) columns 17-18: tiles the ROM's 17 x 4 map leaves out, put on
+			// the map beside the row (plane 1, palette 0, like the ROM's cells)
+			const uint16_t tile = uint16_t(kWideTile + row * kWideCols + (col - name_entry::kGridCols));
+			put(bus, tile, t);
+			bus.write16(display::record_address(uint8_t(kGridX + col), uint8_t(kGridY + 2 * row)), tile);
+		}
 }
 
 void draw_labels(Bus &bus, const name_entry::Pack &p, int page)

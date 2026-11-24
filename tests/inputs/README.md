@@ -39,6 +39,8 @@ OPTION menu instead of a fixed frame. The same scripts work with and without
 | `name_entry_hangul` | fresh cart, `--lang lang/names-ko.json` | the same with jamo composed into "한별" (a jamo deleted and typed again) | about 48,300 frames |
 | `name_entry_deck_latin` | the `deck_save` save, `--lang lang/names-latin.json` | deck 1 renamed "CF2" on the pack's grid, the deck list and deck building | about 2,400 frames |
 | `cards_screens` | the `deck_save` save | CONTINUE, deck building, count mode, tab row, button bar, card album, card viewer pages 1 and 2, album page 2 (long waits after every press) | about 7,370 frames |
+| `card_gift` | the `deck_save` save | DECK WORK -> カードをあげる -> CARD CHOICE: the gift list (page 0x2526F3) and its count mode (0x252799), the "これでいいですか?" prompt answered no, back out | about 5,180 frames (layouts worker, wave 8) |
+| `name_entry_cursor` | the `deck_save` save | CARD MENU -> DECK NAME -> deck 1: the grid cursor off the grid from columns 5, 11, 16, up off row 0 and off the page line, OPTION on the grid, END, yes | about 2,250 frames (layouts worker, wave 8) |
 
 The `name_entry_*` scripts' frames were checked by viewing `cf2-l10n-shot` frames
 (2026-11-22, `--pin`); the pack scripts are timed for their own pack (text lengths change

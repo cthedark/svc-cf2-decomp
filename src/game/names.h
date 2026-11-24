@@ -42,6 +42,12 @@ constexpr uint32_t kDeckName = 2;        // the deck's name: 10 bytes at +2 (0x2
 constexpr int kDeckCount = 16;           // guess: records looked at for names (0x56BC + 16 * 0x80 = 0x5EBC)
 
 constexpr uint16_t kGridTile = 0x98;     // 68 tiles: 4 rows of 17
+// (wave 8) A pack grid of 18-19 columns: cell (row, 17 + k) in tile 0xDC + 2 row + k
+// (0xDC-0xEF are unused on the screen: tools/game/tiles_used.py over name_entry_rom
+// frames 720-2000), on plane 1 at map cell (1 + column, 4 + 2 row) as the ROM's.
+constexpr uint16_t kWideTile = 0xDC;
+constexpr int kWideCols = 2;
+constexpr int kGridX = 1, kGridY = 4;
 constexpr uint16_t kLabelTile = 0xF0;    // 16 tiles: labels at columns 0, 6, 12
 constexpr uint16_t kBufferTile = 0x88;   // 10 tiles
 constexpr uint32_t kPageStrings[3] = { 0x247A56, 0x247B3C, 0x247C22 };  // the ROM pages (0x2479F8)

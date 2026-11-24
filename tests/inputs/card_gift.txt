@@ -1,0 +1,57 @@
+# Generated from card_gift.steps by mkscript.py; edit the .steps file.
+0 -
+100 A
+104 -
+470 A
+474 -
+# main-menu: frame 994
+994 down
+998 -
+1028 down
+1032 -
+1092 A
+1096 -
+1466 down
+1470 -
+1496 A
+1500 -
+# gift-intro: frame 1880
+1880 A
+1884 -
+# gift-list: frame 2264
+2264 down
+2268 -
+2298 down
+2302 -
+2332 A
+2336 -
+# gift-count: frame 2656
+2656 right
+2660 -
+2696 right
+2700 -
+2736 left
+2740 -
+2776 left
+2780 -
+2816 right
+2820 -
+2896 A
+2900 -
+3180 down
+3184 -
+3220 A
+3224 -
+# gift-prompt: frame 3604
+3604 right
+3608 -
+3648 A
+3652 -
+# gift-back: frame 4032
+4032 B
+4036 -
+4416 B
+4420 -
+4800 B
+4804 -
+# end: frame 5184

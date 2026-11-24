@@ -19,7 +19,7 @@ target_sources(cf2_game PRIVATE src/game/name_entry.cpp)
 
 add_executable(cf2-gfx-tests tests/test_main.cpp tests/test_gfx.cpp tests/test_name_entry.cpp)
 target_link_libraries(cf2-gfx-tests PRIVATE cf2gfx)
-foreach(_s gfx_pack gfx_override name_entry_latin name_entry_hangul name_entry_screen name_entry_pack)
+foreach(_s gfx_pack gfx_override gfx_override_cells name_entry_latin name_entry_hangul name_entry_screen name_entry_pack)
   add_test(NAME ${_s} COMMAND cf2-gfx-tests ${_s})
 endforeach()
 

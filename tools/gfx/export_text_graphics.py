@@ -20,6 +20,10 @@ tools/gfx/scan_all.sh) or d_<frame>.bin (cf2-gfx-scan --dump-at <frame>).
 A cell is editable when its tile comes from the item's ROM range and is not one colour all
 over (a one-colour tile is shared with everything else on screen). A cell whose tile also
 shows outside the item on that screen is marked shared: a change there shows there too.
+Plane cells of a screen sample or of the town map record their VRAM map cell ("vcell":
+[plane 1|2, 32 * row + column]); "solo_ok" marks a tile whose bytes occur once in the
+ROM's graphics (gfxlib.tile_modes and pack.py use both; docs/text-graphics.md, "Keying").
+Items made at run time ("rect") are keyed by position ("position": true in the template).
 """
 import argparse
 import json
@@ -30,7 +34,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from gfxlib import (BG_DIR, BG_PAL, WORK, RomIndex, Sample, load_rom, provenance, rgb12, rom_palette,
-                    tile_key, u16, u32, decode_tile)
+                    text_forms, tile_key, u16, u32, decode_tile)
 
 HERE = Path(__file__).resolve().parent
 KEY = (255, 0, 255)                   # colour 0 in the PNGs
@@ -46,10 +50,25 @@ def is_uniform(b):
     return b.count(b[0]) == len(b)
 
 
-def cell(x, y, layer, b16, pal, hflip=False, vflip=False, editable=True, shared=0, src=None):
-    return dict(x=x, y=y, layer=layer, key="%016x" % tile_key(b16), orig=bytes(b16).hex(), palette=pal,
-                hflip=hflip, vflip=vflip, editable=editable and not is_uniform(bytes(b16)), shared=shared,
-                rom=("0x%06X" % src) if src is not None else None)
+RIX = []
+
+
+def rom_unique(rom, b16):
+    """True when these 16 bytes occur exactly once in the ROM's graphics regions."""
+    if not RIX:
+        RIX.append(RomIndex(rom))
+    return len(RIX[0].find(bytes(b16))) == 1
+
+
+def cell(x, y, layer, b16, pal, hflip=False, vflip=False, editable=True, shared=0, src=None, vcell=None, rom=None):
+    c = dict(x=x, y=y, layer=layer, key="%016x" % tile_key(b16), orig=bytes(b16).hex(), palette=pal,
+             hflip=hflip, vflip=vflip, editable=editable and not is_uniform(bytes(b16)), shared=shared,
+             rom=("0x%06X" % src) if src is not None else None)
+    if vcell is not None:
+        c["vcell"] = list(vcell)
+    c["solo_ok"] = bool(c["editable"] and not shared and src is not None and rom is not None
+                        and rom_unique(rom, b16))
+    return c
 
 
 def from_sample(item, scan, rom, rix):
@@ -69,7 +88,8 @@ def from_sample(item, scan, rom, rix):
     allc = s.cells()
     if "rom" in item:
         lo, hi = hexs(item["rom"][0]), hexs(item["rom"][1])
-        mine = [c for c in allc if src[c["slot"]] is not None and lo <= src[c["slot"]] < hi]
+        mine = [c for c in allc if src[c["slot"]] is not None and lo <= src[c["slot"]] < hi
+                and c["layer"] in item.get("layers", ("p1", "p2", "spr"))]
     else:
         # Tiles the game makes at run time (not in the ROM): every cell of the layer in the rect.
         lo, hi = 0, 0
@@ -99,8 +119,10 @@ def from_sample(item, scan, rom, rix):
         same = sum(1 for t in range(512) if t != c["slot"] and s.char(t) == b
                    for o in uses.get(t, []) if id(o) not in mine_ids)
         p = pals[c["layer"]][c["pal"]]
+        vc = [1 if c["layer"] == "p1" else 2, c["cell"]] if "cell" in c else None
         out.append(cell(c["x"] - x0, c["y"] - y0, c["layer"], b, rom_palette(rom, p), c["hflip"], c["vflip"],
-                        editable=mineflag, shared=outside + same, src=src[c["slot"]]))
+                        editable=mineflag, shared=outside + same, src=src[c["slot"]], vcell=vc,
+                        rom=rom if "rom" in item else None))
     return out, (x1 - x0, y1 - y0), dict(sample="%s/%s" % (script, path.name), box=[x0, y0, x1 - x0, y1 - y0],
                                        palettes=sorted({"%s:%03X" % (c["layer"], pals[c["layer"]][c["pal"]])
                                                         for c in mine}))
@@ -128,14 +150,75 @@ def from_bg(item, rom):
             b = rom[t + 16 * k:t + 16 * k + 16]
             outside = sum(1 for (ox, oy) in seen.get(k, []) if not (rx <= ox < rx + rw and ry <= oy < ry + rh))
             out.append(cell(8 * (x - rx), 8 * (y - ry), "p2", b, rom_palette(rom, p0 + ((e >> 9) & 15)),
-                            bool(e & 0x8000), bool(e & 0x4000), shared=outside, src=t + 16 * k))
+                            bool(e & 0x8000), bool(e & 0x4000), shared=outside, src=t + 16 * k, rom=rom))
     return out, (8 * rw, 8 * rh), dict(background=i, cells=[rx, ry, rw, rh], tiles="0x%06X" % t,
                                        palette="0x%03X" % p0)
 
 
+# Town map (background 16): tile numbers past its own 281 tiles draw character slots the
+# game fills from other blobs (tools/gfx/town_map.py). Tiles 364-410 are the blob at
+# 0x0AAA12 (the status bar's), the same on every town map sample; the other extra ranges
+# change with what else is on screen and hold no lettering.
+TOWN_EXTRA = [(364, 411, 0x0AAA12)]
+TOWN_W, TOWN_H = 40, 32
+
+
+def town_tile(rom, t, count, k):
+    if k < count:
+        return rom[t + 16 * k:t + 16 * k + 16], t + 16 * k
+    for lo, hi, base in TOWN_EXTRA:
+        if lo <= k < hi:
+            o = base + 16 * (k - lo)
+            return rom[o:o + 16], o
+    return None, None
+
+
+def from_town(item, rom):
+    rx, ry, rw, rh = item["town"]
+    rec = u32(rom, BG_DIR + 4 * 16) - 0x200000
+    m, t = u32(rom, rec) - 0x200000, u32(rom, rec + 4) - 0x200000
+    count = u16(rom, rec + 12)
+    p0 = u16(rom, BG_PAL + 2 * 16)
+
+    def ent(x, y):
+        return u16(rom, m + 2 * ((x // 20) * 20 * TOWN_H + y * 20 + x % 20))
+    seen = {}
+    for y in range(TOWN_H):
+        for x in range(TOWN_W):
+            seen.setdefault(ent(x, y) & 0x1FF, []).append((x, y))
+    out = []
+    for y in range(ry, ry + rh):
+        for x in range(rx, rx + rw):
+            e = ent(x, y)
+            k = e & 0x1FF
+            b, src = town_tile(rom, t, count, k)
+            if b is None:
+                continue
+            outside = sum(1 for (ox, oy) in seen[k] if not (rx <= ox < rx + rw and ry <= oy < ry + rh))
+            # the game writes map column x into VRAM column x mod 32 (town_map.py: offset 0, 0)
+            out.append(cell(8 * (x - rx), 8 * (y - ry), "p2", b, rom_palette(rom, p0 + ((e >> 9) & 15)),
+                            bool(e & 0x8000), bool(e & 0x4000), shared=outside, src=src,
+                            vcell=(2, 32 * y + x % 32), rom=rom))
+    return out, (8 * rw, 8 * rh), dict(town=[rx, ry, rw, rh], palette="0x%03X" % p0)
+
+
 def from_glyphs(item, rom):
+    """Font glyphs. With "forms": "text", one row per glyph holding every colour form the
+    text renderer draws it in (gfxlib.text_forms): the keys a pack must replace for a glyph
+    the game draws itself (the "no BP" dash of the card lists); those cells are solo (a
+    glyph form is that glyph wherever it is)."""
     out, y, wmax = [], 0, 0
     for row in item["glyphs"]:
+        if item.get("forms") == "text":
+            for g in row:
+                fs = text_forms(rom[FONT + 16 * g:FONT + 16 * g + 16])
+                for k, b in enumerate(fs):
+                    c = cell(8 * k, y, "font", b, GREY, src=FONT + 16 * g)
+                    c["solo_ok"] = c["editable"]
+                    out.append(c)
+                wmax = max(wmax, 8 * len(fs))
+                y += 8
+            continue
         for k, g in enumerate(row):
             out.append(cell(8 * k, y, "font", rom[FONT + 16 * g:FONT + 16 * g + 16], GREY, src=FONT + 16 * g))
         wmax = max(wmax, 8 * len(row))
@@ -145,8 +228,10 @@ def from_glyphs(item, rom):
 
 def from_tiles(item, rom):
     p, n, cols = hexs(item["tiles"][0]), item["tiles"][1], item["tiles"][2]
-    out = [cell(8 * (k % cols), 8 * (k // cols), "rom", rom[p + 16 * k:p + 16 * k + 16], GREY, src=p + 16 * k)
-           for k in range(n)]
+    pal = rom_palette(rom, hexs(item["palette"])) if "palette" in item else GREY
+    layer = item.get("layer", "rom")
+    out = [cell(8 * (k % cols), 8 * (k // cols), layer, rom[p + 16 * k:p + 16 * k + 16], pal, src=p + 16 * k,
+                rom=rom) for k in range(n)]
     return out, (8 * cols, 8 * math.ceil(n / cols)), dict(tiles="0x%06X" % p, count=n)
 
 
@@ -200,6 +285,8 @@ def main():
             cells, size, where = from_sample(item, a.scan, rom, rix)
         elif "bg" in item:
             cells, size, where = from_bg(item, rom)
+        elif "town" in item:
+            cells, size, where = from_town(item, rom)
         elif "glyphs" in item:
             cells, size, where = from_glyphs(item, rom)
         else:
@@ -214,6 +301,8 @@ def main():
             shots.append((item["id"] + ":" + layer, img))
         tpl = dict(format="cf2-gfx-template/1", id=item["id"], what=item["what"], lang=item["lang"],
                    width=size[0], height=size[1], layers=layers, where=where, cells=cells)
+        if "rect" in item:
+            tpl["position"] = True
         (d / "template.json").write_text(json.dumps(tpl, indent=1))
         ed = sum(1 for c in cells if c["editable"])
         sh = sum(1 for c in cells if c["editable"] and c["shared"])

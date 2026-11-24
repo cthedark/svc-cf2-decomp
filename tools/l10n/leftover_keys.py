@@ -12,6 +12,12 @@
                (tools/gfx/text_graphics.json, exported by tools/gfx/export_text_graphics.py);
                a cell whose tile also shows outside the item on its sample screen is
                written as item "ITEM~shared", so the report can tell those apart
+               a key that is an editable cell of three or more inventory items (any
+               language: the frame and fill tiles all 13 town map place labels share) is
+               written as "ITEM~common": common art, not one item's lettering
+  q KEY ITEM@P:C,...  a position-keyed picture tile (gfxlib.tile_modes: made at run
+               time, or shared and with known map cells): it counts only in those plane
+               (1|2) map cells, as the override pack replaces it only there
 
 The keys are FNV-1a 64 hashes of 16 tile bytes (src/gfx/pack.h), not ROM data, but the
 file is derived from the cartridge, so it stays in work/.
@@ -25,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/l10n"))
 sys.path.insert(0, str(ROOT / "tools/gfx"))
 import cf2text  # noqa: E402
-from gfxlib import load_rom, tile_key  # noqa: E402
+from gfxlib import load_rom, tile_key, tile_modes  # noqa: E402
 
 FONT = 0x08D00C
 GLYPHS = 0x2F0
@@ -77,15 +83,28 @@ def main():
     inv = json.loads((ROOT / "tools/gfx/text_graphics.json").read_text())
     langs = set(a.lang.split(","))
     pic = 0
+    owners = {}
+    for item in inv["items"]:
+        t = Path(a.export) / item["id"] / "template.json"
+        if t.exists():
+            for c in json.loads(t.read_text())["cells"]:
+                if c["editable"]:
+                    owners.setdefault(c["key"], set()).add(item["id"])
     for item in inv["items"]:
         if item["lang"] not in langs:
             continue
         tpl = json.loads((Path(a.export) / item["id"] / "template.json").read_text())
+        modes = tile_modes(tpl)
         for c in tpl["cells"]:
             if not c["editable"] or int(c["key"], 16) in seen:
                 continue
             seen.add(int(c["key"], 16))
-            lines.append("p %s %s%s" % (c["key"], item["id"], "~shared" if c["shared"] else ""))
+            where = modes[c["key"]]["cells"]
+            if where:
+                lines.append("q %s %s@%s" % (c["key"], item["id"], ",".join("%d:%d" % tuple(w) for w in where)))
+            else:
+                tag = "~common" if len(owners.get(c["key"], ())) >= 3 else "~shared" if c["shared"] else ""
+                lines.append("p %s %s%s" % (c["key"], item["id"], tag))
             pic += 1
     Path(a.out).write_text("\n".join(lines) + "\n")
     print("%s: %d glyphs (%d keys), %d picture keys" % (a.out, glyphs, len(lines) - pic, pic))

@@ -59,6 +59,25 @@ def encode_tile(px):
     return bytes(b)
 
 
+def text_forms(b16):
+    """The colour forms the text renderer can give a ROM font glyph: as is, and with
+    every pixel's high bit mapped to ink, else paper, for paper/ink 0-3 (src/game/text.cpp
+    recolour_row). One-colour forms are left out. Sorted, without repeats."""
+    forms = {bytes(b16)}
+    for paper in range(4):
+        for ink in range(4):
+            out = bytearray()
+            for r in range(8):
+                w = b16[2 * r] | b16[2 * r + 1] << 8
+                o = 0
+                for px in range(8):
+                    sh = 14 - 2 * px
+                    o |= ((ink if (w >> sh) & 2 else paper) & 3) << sh
+                out += bytes((o & 0xFF, o >> 8))
+            forms.add(bytes(out))
+    return sorted(f for f in forms if f.count(f[0]) != 16)
+
+
 def rom_palette(rom, p):
     """Palette number p: 4 colours (colour 0 unused by the game) at 0x070000 + 8p."""
     return [u16(rom, PAL_BANK + 8 * p + 2 * i) & 0x0FFF for i in range(4)]
@@ -122,7 +141,8 @@ class Sample:
 
     def cells(self):
         """Visible cells: dicts {layer, x, y, slot, pal, hflip, vflip}. x, y = screen
-        pixels of the cell's top-left (may be partly off screen). Layers: p1, p2, spr."""
+        pixels of the cell's top-left (may be partly off screen). Layers: p1, p2, spr. Plane
+        cells also carry `cell`, their VRAM map cell (32 * row + column)."""
         out = []
         for layer, base, sxo in (("p1", 0x1000, 0x32), ("p2", 0x1800, 0x34)):
             sx, sy = self.vram[sxo], self.vram[sxo + 1]
@@ -138,7 +158,7 @@ class Sample:
                         continue
                     e = self.vram[base + 2 * (32 * ty + tx)] | self.vram[base + 2 * (32 * ty + tx) + 1] << 8
                     out.append(dict(layer=layer, x=x, y=y, slot=e & 0x1FF, pal=(e >> 9) & 15,
-                                    hflip=bool(e & 0x8000), vflip=bool(e & 0x4000)))
+                                    hflip=bool(e & 0x8000), vflip=bool(e & 0x4000), cell=32 * ty + tx))
         cx = cy = 0
         for i in range(64):
             a = 0x800 + 4 * i
@@ -219,4 +239,26 @@ def known_blobs(rom):
             tr = tmap + 4 + 4 * w * h
             out.append(((rom[tr + 2] | rom[tr + 3] << 8 | rom[tr + 4] << 16) - 0x200000, u16(rom, tr) // 8,
                         f"obj {i}"))
+    return out
+
+
+def tile_modes(tpl):
+    """How an override pack keys each editable tile of an exported item (template.json):
+    {key: {"cells": [[plane, cell], ...] or None, "solo": bool}}.
+    cells (position-keyed): replaced only in the item's own plane map cells; for a tile
+    the item makes at run time (no ROM proof of what it is) or one that also shows outside
+    the item, when every cell of it has a known map cell. solo: replaced whenever loaded,
+    active item or not (no loading lag); for a tile whose 16 bytes occur once in the ROM's
+    graphics, from the item's own range and never shown outside it on the sample
+    (docs/text-graphics.md, "Keying")."""
+    cells = {}
+    for c in tpl["cells"]:
+        if c["editable"]:
+            cells.setdefault(c["key"], []).append(c)
+    out = {}
+    for k, cs in cells.items():
+        where = [c.get("vcell") for c in cs]
+        pos = all(where) and (tpl.get("position") or any(c["shared"] for c in cs))
+        out[k] = dict(cells=sorted({tuple(w) for w in where}) if pos else None,
+                      solo=all(c.get("solo_ok") for c in cs))
     return out

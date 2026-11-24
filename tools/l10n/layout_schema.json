@@ -36,7 +36,15 @@
   {"key": "card_shop.copies.x", "rom": 16, "min": 0, "max": 18, "what": "trade machine lists: column of the copies owned (2 tiles)"},
   {"key": "deck_bar.cursor.x", "rom": 2, "min": 0, "max": 19, "what": "deck building button bar (text 51): cursor column of the first item"},
   {"key": "deck_bar.cursor.y", "rom": 1, "min": 0, "max": 18, "what": "deck building button bar: cursor row"},
-  {"key": "deck_bar.cursor.step", "rom": 6, "min": 1, "max": 9, "what": "deck building button bar: columns from one item's cursor to the next (3 items)"}
+  {"key": "deck_bar.cursor.step", "rom": 6, "min": 1, "max": 9, "what": "deck building button bar: columns from one item's cursor to the next (3 items)"},
+  {"key": "glossary.col0", "rom": 0, "min": 0, "max": 10, "what": "glossary pages (text 351/352, rows of 13): first column of the left entries (cursor one left)"},
+  {"key": "glossary.col1", "rom": 7, "min": 2, "max": 12, "what": "glossary pages: first column of the right entries (cursor one left)"},
+  {"key": "card_menu.col0", "rom": 1, "min": 1, "max": 15, "what": "CARD MENU (text 41, rows of 18): first column of the left entries (cursor one left)"},
+  {"key": "card_menu.col1", "rom": 11, "min": 3, "max": 17, "what": "CARD MENU: first column of the right entries (cursor one left)"},
+  {"key": "build_choice.col0", "rom": 2, "min": 1, "max": 15, "what": "deck build choice (text 44, rows of 18): first column of the left entries (cursor one left)"},
+  {"key": "build_choice.col1", "rom": 12, "min": 3, "max": 17, "what": "deck build choice: first column of the right entries (cursor one left)"},
+  {"key": "hand.name.rows", "rom": 1, "min": 1, "max": 2, "what": "duel hand list: rows per card name (2 = word-wrapped onto the free row under it)"},
+  {"key": "card_list.cursor.x", "rom": 1, "min": 0, "max": 19, "what": "every card list (deck building, album, gift, shop, trade machine): column of the cursor arrow (a sprite)"}
  ],
  "constraints": [
   {"kind": "less", "spans": [{"x": "prompt.yes_no.yes_x"}, {"x": "prompt.yes_no.no_x"}], "message": "prompt.yes_no.yes_x must be left of prompt.yes_no.no_x (the cursor moves left/right)"},
@@ -47,10 +55,21 @@
   {"kind": "disjoint", "spans": [{"x": "card_album.number.x", "tiles": 4}, {"x": "card_album.name.x", "w": "card_album.name.tiles"}, {"x": "card_album.count.x", "tiles": 2}], "message": "card_album: the number, the name and the count must not overlap (all on scroll plane 2)"},
   {"kind": "within", "max": 20, "spans": [{"x": "card_shop.name.x", "w": "card_shop.name.tiles"}], "message": "card_shop.name.x + card_shop.name.tiles runs off the screen (20 columns)"},
   {"kind": "disjoint", "spans": [{"x": "card_shop.name.x", "w": "card_shop.name.tiles"}, {"x": "card_shop.count.x", "tiles": 5}], "message": "card_shop: the name and the count overlap (both on scroll plane 2)"},
-  {"kind": "disjoint", "spans": [{"x": "card_shop.name.x", "w": "card_shop.name.tiles"}, {"x": "card_shop.copies.x", "tiles": 2}], "message": "card_shop: the name and the trade machine's copies count overlap (both on scroll plane 2)"}
+  {"kind": "disjoint", "spans": [{"x": "card_shop.name.x", "w": "card_shop.name.tiles"}, {"x": "card_shop.copies.x", "tiles": 2}], "message": "card_shop: the name and the trade machine's copies count overlap (both on scroll plane 2)"},
+  {"kind": "disjoint", "spans": [{"x": "card_list.cursor.x", "tiles": 1}, {"x": "card_list.name.x", "w": "card_list.name.tiles"}], "message": "card_list: the cursor arrow must not stand on the name"},
+  {"kind": "disjoint", "spans": [{"x": "card_list.cursor.x", "tiles": 1}, {"x": "card_list.kind.x", "tiles": 1}], "message": "card_list: the cursor arrow must not stand on the kind icon"},
+  {"kind": "disjoint", "spans": [{"x": "card_list.cursor.x", "tiles": 1}, {"x": "card_shop.name.x", "w": "card_shop.name.tiles"}], "message": "card_shop: the cursor arrow (card_list.cursor.x) must not stand on the name"},
+  {"kind": "disjoint", "spans": [{"x": "card_list.cursor.x", "tiles": 1}, {"x": "card_shop.kind.x", "tiles": 1}], "message": "card_shop: the cursor arrow (card_list.cursor.x) must not stand on the kind icon"},
+  {"kind": "disjoint", "spans": [{"x": "card_list.cursor.x", "tiles": 1}, {"x": "card_album.number.x", "tiles": 4}], "message": "card_album: the cursor arrow (card_list.cursor.x) must not stand on the card number"},
+  {"kind": "less", "spans": [{"x": "glossary.col0"}, {"x": "glossary.col1"}], "message": "glossary.col0 must be left of glossary.col1"},
+  {"kind": "disjoint", "spans": [{"x": "glossary.col0", "tiles": 2}, {"x": "glossary.col1", "tiles": 1}], "message": "glossary.col1 must be at least glossary.col0 + 2 (a tile for the left entry, then the right cursor)"},
+  {"kind": "less", "spans": [{"x": "card_menu.col0"}, {"x": "card_menu.col1"}], "message": "card_menu.col0 must be left of card_menu.col1"},
+  {"kind": "disjoint", "spans": [{"x": "card_menu.col0", "tiles": 2}, {"x": "card_menu.col1", "tiles": 1}], "message": "card_menu.col1 must be at least card_menu.col0 + 2 (a tile for the left entry, then the right cursor)"},
+  {"kind": "less", "spans": [{"x": "build_choice.col0"}, {"x": "build_choice.col1"}], "message": "build_choice.col0 must be left of build_choice.col1"},
+  {"kind": "disjoint", "spans": [{"x": "build_choice.col0", "tiles": 2}, {"x": "build_choice.col1", "tiles": 1}], "message": "build_choice.col1 must be at least build_choice.col0 + 2 (a tile for the left entry, then the right cursor)"}
  ],
  "menu": {"key": "menu.<text id>", "id_max": 6249, "window_cols": 18, "rows": 3, "members": ["auto", "links", "items"], "links": ["auto", "record"],
   "item": {"x": [0, 17], "y": [0, 2], "width": [0, 18], "up": [0, 255], "down": [0, 255], "left": [0, 255], "right": [0, 255]}},
- "column_lists": [{"first_id": 351, "last_id": 352, "row_tiles": 13, "col": [0, 7]}, {"first_id": 41, "last_id": 41, "row_tiles": 18, "col": [1, 11]}, {"first_id": 44, "last_id": 44, "row_tiles": 18, "col": [2, 12]}],
+ "column_lists": [{"first_id": 351, "last_id": 352, "row_tiles": 13, "col": [0, 7], "col_keys": ["glossary.col0", "glossary.col1"]}, {"first_id": 41, "last_id": 41, "row_tiles": 18, "col": [1, 11], "col_keys": ["card_menu.col0", "card_menu.col1"]}, {"first_id": 44, "last_id": 44, "row_tiles": 18, "col": [2, 12], "col_keys": ["build_choice.col0", "build_choice.col1"]}],
  "checked_in_code_only": "check_card_fields (layout_cards.cpp): the card screens' fields together"
 }

@@ -81,6 +81,7 @@ void K2GE::draw_plane(int line, uint16_t map_base, uint8_t sx, uint8_t sy, uint1
 	const bool compat = k1ge_compat();
 	const int py = (line + sy) & 0xff;
 	const uint16_t row_base = uint16_t(map_base + (py >> 3) * 64);
+	const uint8_t *const *cells = render_hook ? render_hook->cell_chars[map_base == 0x1000 ? 0 : 1] : nullptr;
 	for (int x = 0; x < kScreenW; ++x) {
 		const int px = (x + sx) & 0xff;
 		const uint16_t ea = uint16_t(row_base + (px >> 3) * 2);
@@ -88,7 +89,9 @@ void K2GE::draw_plane(int line, uint16_t map_base, uint8_t sx, uint8_t sy, uint1
 		const bool hflip = entry & 0x8000;
 		const bool vflip = entry & 0x4000;
 		const int row = vflip ? 7 - (py & 7) : (py & 7);
-		const int c = row_pixel(tile_row(entry & 0x1ff, row), px & 7, hflip);
+		const uint8_t *own = cells ? cells[(py >> 3) * 32 + (px >> 3)] : nullptr;
+		const uint16_t bits = own ? uint16_t(own[row * 2] | own[row * 2 + 1] << 8) : tile_row(entry & 0x1ff, row);
+		const int c = row_pixel(bits, px & 7, hflip);
 		if (!c)
 			continue;
 		if (compat)

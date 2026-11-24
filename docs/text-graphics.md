@@ -10,33 +10,38 @@ seen. The pictures themselves are exported from the user's own cartridge into `w
 
 ## Inventory
 
-`tools/gfx/text_graphics.json` lists 151 items. The table below is generated from it by
+`tools/gfx/text_graphics.json` lists 186 items. The table below is generated from it by
 `tools/gfx/inventory_md.py` after `tools/gfx/export_text_graphics.py` has run.
 
 | Kind | Items | What |
 |---|---|---|
-| heading | 15 | the screen title in the top bar (MAIN MENU, CARD BATTLE, DATA SAVE, ...) |
-| button | 11 | the large menu buttons (10 Japanese, one of them also in its highlighted form) |
+| heading | 16 | the screen title in the top bar (MAIN MENU, CARD BATTLE, DATA SAVE, RARITY D / C, ...) |
+| button | 21 | the large menu buttons: 11 Japanese, and the highlighted forms (cursor on it) of 10 of them |
 | bubble | 11 | the help bubbles of the main, battle and deck-work menus: three lines of Japanese each, drawn as pictures, not text |
-| banner | 29 | duel and result banners (Set up, first select, 1st/2nd Attack, NEXT TURN CHANGE, K.O., WINNER, LOSER, GameSet, GET, BATTLE START, ACTION, REACTION, credits blocks) |
-| label | 46 | small labels (BP/UP, CABLE, ALBUM, NORMAL, STEP 1-7 titles, tabs SNK/CAP/AC/RE, ...), most of them only in the ROM |
-| sign | 17 | the place label baked into each story background (all Japanese), the town map's place labels, signs in backgrounds |
-| screen | 7 | whole menu backgrounds with lettering in them (ARE YOU READY?, LET'S BATTLE!, GET A DECK?, CHOICE, DATA SAVE panel) |
-| logo | 8 | title logo, card back, SNK logo, VS marks, EXPAND EDITION |
-| font | 4 | ROM font glyphs that are lettering: BP SP UP, HP, SP, rarity badges S A B C D, coloured digits |
+| banner | 33 | duel and result banners (Set up, first select, 1st/2nd Attack, NEXT TURN CHANGE, K.O., WINNER, LOSER, GameSet, GET, BATTLE START, ACTION, REACTION, credits blocks), the trade machine's SEARCHING, CARD, OUT PUT ! |
+| label | 48 | small labels (BP/UP, CABLE, ALBUM, NORMAL, STEP 1-7 titles, tabs SNK/CAP/AC/RE, trade machine labels, ...), most of them only in the ROM |
+| sign | 30 | the place label baked into each story background, the 13 town map place labels, the two signs in the town map's art, signs in backgrounds |
+| screen | 8 | whole menu backgrounds with lettering in them (ARE YOU READY?, LET'S BATTLE!, GET A DECK?, CHOICE, DATA SAVE panel, the trade machine's VS.NET grid) |
+| logo | 11 | title logo, card back, SNK logo, VS marks, EXPAND EDITION, the trade machine |
+| font | 5 | ROM font glyphs that are lettering: BP SP UP, HP, SP, rarity badges S A B C D, coloured digits, and glyph 0x2D (ー) that the card lists draw themselves as the "no BP" dash |
 | icon | 3 | AC and NEW tags, the rarity letter icon |
 
-By language: Japanese 43, English 84, both 12, language-neutral 12. By source: 92 seen on
-a screen sample, 15 story backgrounds (read from the ROM's background maps), 4 groups of
-font glyphs, 40 tile runs not matched on any sample (most belong to screens no input
-script reaches yet: link play, trade machine, endings and credits, status screens; NAME
-is on the name entry screen but was not matched there; see notes-gfx.md).
+By language: Japanese 63, English 94, both 14, language-neutral 15. By source: 113 seen on
+a screen sample, 15 story backgrounds (read from the ROM's background maps), 2 rectangles of
+the town map (background 16, read from its ROM map, `tools/gfx/town_map.py`), 5 groups of
+font glyphs, 11 tile runs whose layout is known (the town map place labels: 8 x 2 sprites,
+palette 0x14A), 40 tile runs not matched on any sample (most belong to screens no input
+script reaches yet: link play, endings and credits, status screens; NAME is on the name
+entry screen but was not matched there; see notes-gfx.md).
 
 Japanese lettering that every language pack must replace: the title logo's game name,
-the 10 menu buttons (plus their highlighted forms), the 11 help bubbles, the 7 tutorial
-step titles, the two kanji of the 1st/2nd Attack banners, the 16 background place labels,
-the two town map place labels, and one ROM-only label. English lettering (headings,
-banners, labels) can stay for an English pack and needs replacing for others.
+the 11 menu buttons and the 10 highlighted forms sampled (Give a card and Receive a card
+were never sampled highlighted, the first deck-work button never plain), the 11 help
+bubbles, the 7 tutorial step titles, the two kanji of the 1st/2nd Attack banners, the 16
+background place labels, the town map's 13 place labels (10 Japanese, 2 mixed, 1 English)
+and its katakana sign (`town.sign_shop`), the dash glyph `font.dash`, and one ROM-only
+label. English lettering (headings, banners, labels) can stay for an English pack and needs
+replacing for others.
 
 Columns: **ROM** = the item's tiles, `[first, end)` ROM file offsets (CPU address =
 offset + 0x200000). **Where** = the `tests/inputs` script and 0-based frame of a screen
@@ -61,6 +66,7 @@ any frame). **Size** = the exported picture. **Layer**: p1/p2 scroll planes, spr
 | `head.card_get` | CARD GET | en | 0x0AEF3C-0x0AEFDA | bot_shop 10010 | 48x8 | p1 | p1:110 |
 | `head.card_shop` | CARD SHOP | en | 0x0AF076-0x0AF0E6 | bot_shop 92165 | 56x8 | spr | spr:110 |
 | `head.rarity` | RARITY D (card shop) | en | 0x0C5C95-0x0C5DF5 | bot_shop 92165 | 88x16 | p1 | p1:236 |
+| `head.rarity_c` | RARITY C (Kido's want list, C page) | en | 0x0BEE7C-0x0BEFDC | bot_trade7 5025 | 88x16 | p1 | p1:237 |
 | `menu.main` | main menu background: ARE YOU READY?, EXPAND EDITION, four small Japanese buttons (Story, Battle, Deck work, Save) | mixed | 0x0BB63F-0x0BBADF | free_battle_win 260 | 160x144 | p2 | p2:186 p2:187 p2:188 |
 | `menu.battle` | battle menu background: LET'S BATTLE!, EXPAND EDITION, five small Japanese buttons | mixed | 0x0C5221-0x0C56A1 | free_battle_win 585 | 160x144 | p2 | p2:196 p2:197 p2:198 |
 | `menu.deck_work` | deck work background: GET A DECK?, EXPAND EDITION, three small Japanese buttons | mixed | 0x0C3349-0x0C37B9 | deck_save 47440 | 160x144 | p2 | p2:19A p2:19B p2:19C |
@@ -70,8 +76,18 @@ any frame). **Size** = the exported picture. **Layer**: p1/p2 scroll planes, spr
 | `btn.battle` | main menu button: Battle (katakana) | ja | 0x0C9C89-0x0C9E27 | free_battle_win 260 | 88x16 | p1 | p1:256 |
 | `btn.deck_work` | main menu button: Deck work (katakana) | ja | 0x0BF036-0x0BF1D4 | free_battle_win 260 | 88x16 | p1 | p1:256 |
 | `btn.save` | main menu button: Save (katakana) | ja | 0x0C0B93-0x0C0D31 | free_battle_win 260 | 88x16 | p1 | p1:256 |
-| `btn.story_lit` | main menu button Story, highlighted (cursor on it): its tiles are made at run time, not in the ROM | ja | made at run time | deck_save 47300 | 88x16 | p1 | p1:257 |
+| `btn.story_lit` | main menu button Story, highlighted (cursor on it): its tiles are made at run time, not in the ROM; keyed by position (the button's map cells), so the same tiles elsewhere are not this item | ja | made at run time | deck_save 47300 | 88x16 | p1 | p1:257 |
+| `btn.battle_lit` | main menu button Battle, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | deck_save 47325 | 88x16 | p1 | p1:257 |
+| `btn.deck_work_lit` | main menu button Deck work, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | deck_save 47360 | 88x16 | p1 | p1:257 |
+| `btn.save_lit` | main menu button Save, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | reload 605 | 88x16 | p1 | p1:257 |
+| `btn.free_battle_lit` | battle menu button Free battle, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | glossary_options 585 | 88x16 | p1 | p1:257 |
+| `btn.link_exhibition_lit` | battle menu button Link exhibition, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | glossary_options 715 | 88x16 | p1 | p1:257 |
+| `btn.link_deathmatch_lit` | battle menu button Link deathmatch, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | glossary_options 750 | 88x16 | p1 | p1:257 |
+| `btn.tutorial_lit` | battle menu button Tutorial, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | glossary_options 785 | 88x16 | p1 | p1:257 |
+| `btn.glossary_lit` | battle menu button Glossary, highlighted (cursor on it): tiles made at run time, keyed by position | ja | made at run time | glossary_options 815 | 88x16 | p1 | p1:257 |
+| `btn.card_menu_lit` | deck work menu button Card menu (katakana, above Give a card), highlighted; its plain form was never sampled (cursor on it): tiles made at run time, keyed by position | ja | made at run time | deck_save 47440 | 88x16 | p1 | p1:257 |
 | `btn.free_battle` | battle menu button: Free battle (katakana) | ja | 0x0A0D30-0x0A0ECE | glossary_options 715 | 88x16 | p1 | p1:256 |
+| `btn.link_exhibition` | battle menu button: Link exhibition (second row; not read) | ja | 0x0C1526-0x0C1686 | glossary_options 585 | 88x16 | p1 | p1:256 |
 | `btn.link_deathmatch` | battle menu button: Link deathmatch (kanji + katakana) | ja | 0x0D9920-0x0D9B26 | free_battle_win 585 | 88x16 | p1 | p1:256 |
 | `btn.tutorial` | battle menu button: Tutorial (katakana) | ja | 0x0C94BD-0x0C961D | free_battle_win 585 | 88x16 | p1 | p1:256 |
 | `btn.glossary` | battle menu button: Glossary (kanji) | ja | 0x0C41FA-0x0C435A | free_battle_win 585 | 88x16 | p1 | p1:256 |
@@ -133,7 +149,20 @@ any frame). **Size** = the exported picture. **Layer**: p1/p2 scroll planes, spr
 | `deck.new_tag` | NEW tag | en | 0x0BAD3D-0x0BAD5D | bot_shop 32370 | 16x40 | p2 | p2:103 |
 | `town.place_school` | town map place label (CF school, katakana) | ja | 0x0BDBFA-0x0BDCFA | story_duel2 1235 | 64x16 | spr | spr:14A |
 | `town.place_park` | town map place label (Joyful park, katakana + kanji) | ja | 0x0BE7E2-0x0BE8E2 | story_duel2 1550 | 64x16 | spr | spr:14A |
-| `town.status_bar` | town map status bar: CF2 logo, EXPAND EDITION, ALBUM | en | 0x0AAA12-0x0AAD81 | story_duel2 1470 | 160x64 | p1,p2 | p1:624 p1:625 p1:62A p1:62D p2:610 p2:611 p2:615 p2:616 p2:617 p2:618 p2:61C p2:61D |
+| `town.place_duel_room` | town map place label デュエルルーム (katakana; read from the export) | ja | 0x0BDCF8, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_vs_corp` | town map place label VS.Corp. (Latin letters; read from the export) | en | 0x0BDDF6, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_gof_hideout` | town map place label G.O.F.アジト (read from a 6x view) | mixed | 0x0BDEF4, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_lab` | town map place label パワードラボ (katakana; read from a 6x view, likely) | ja | 0x0BDFF2, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_muland` | town map place label MUランド (seen by the bot, bot_trade7 3,980) | ja | 0x0BE0F0, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_church` | town map place label: katakana + 教会 (church; read from a 6x view, likely) | ja | 0x0BE1EE, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_cp_ship` | town map place label CP号 (read from a 6x view) | mixed | 0x0BE2EC, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_vanguard` | town map place label ヴァンガード (read from the export; seen by the bot, bot_opp12 173,920) | ja | 0x0BE3EA, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_lost_world` | town map place label ロストワールド (read from a 3x view, likely) | ja | 0x0BE4E8, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_joyjoy` | town map place label ジョイジョイ (read from a 3x view, likely) | ja | 0x0BE5E6, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.place_rooftop` | town map place label CFスクール屋上 (read from the export) | ja | 0x0BE6E4, 16 tiles | ROM tile run, layout known (8 columns) | 64x16 | spr | spr:14A |
+| `town.status_bar` | town map status bar: CF2 logo, EXPAND EDITION, ALBUM (plane 1; the plane-2 cells of the same ROM blob are town map art: town.sign_*) | en | 0x0AAA12-0x0AAD81 | story_duel2 1470 | 160x64 | p1 | p1:624 p1:625 p1:62A p1:62D |
+| `town.sign_shop` | town map art: yellow katakana sign (ロズワルド, read from the export) on the building at the lower left (map cells 4-7, row 20) | ja | town map tiles (bg 16 + 0x0AAA12) | town map (background 16), cells [4, 20, 4, 1] | 32x8 | p2 | p2:610+ |
+| `town.sign_joyjoy` | town map art: JOY JOY sign (map cells 17-20, row 25) | en | town map tiles (bg 16 + 0x0AAA12) | town map (background 16), cells [17, 25, 4, 1] | 32x8 | p2 | p2:610+ |
 | `logo.card_back` | card back SNK VS CAPCOM (object 30) | neutral | 0x0D9BA3-0x0DA2F3 | free_battle_win 1995 | 72x88 | p1,p2 | p1:206 p1:207 p1:208 p2:20C p2:20D |
 | `logo.snk` | SNK logo (sprites) | neutral | 0x0ADAA9-0x0ADB69 | story_duel2 7365 | 48x16 | spr | spr:0B4 |
 | `logo.snk_vs_capcom` | SNK VS CAPCOM strip (sprites) | neutral | 0x0A5722-0x0A57F2 | bot_shop 7040 | 51x32 | spr | spr:089 |
@@ -157,6 +186,7 @@ any frame). **Size** = the exported picture. **Layer**: p1/p2 scroll planes, spr
 | `font.hp_sp` | ROM font glyphs HP and SP | en | font 0x1EF-0x1FF | font glyphs (drawn with the text's palette) | 8x16 | font | text |
 | `font.rarity` | ROM font rarity badges S, A, B, C, D (two glyphs each) | neutral | font 0x200-0x209 | font glyphs (drawn with the text's palette) | 16x40 | font | text |
 | `font.digits` | ROM font white-on-colour digits 0-9, + and - | neutral | font 0x010-0x01B | font glyphs (drawn with the text's palette) | 96x8 | font | text |
+| `font.dash` | ROM font glyph 0x2D (the katakana long-vowel mark ー), which the card list rows draw themselves as the BP column's dash of action and reaction cards (ROM 0x25243E in 0x252402, 0x252B56); every colour form the text renderer gives it | ja | font 0x02D-0x02D | font glyph in every text colour form (drawn by game code, not by a string) | 96x8 | font | text |
 | `rom.all_capcom` | ALL-CAPCOM | en | 0x0A0CB2, 8 tiles | ROM only (no sampled screen) | 64x8 | rom | unknown |
 | `rom.updating` | UPDATING | en | 0x0AEEDE, 6 tiles | ROM only (no sampled screen) | 48x8 | rom | unknown |
 | `rom.card_trade_get` | CARD TRADE GET | en | 0x0AEFD8, 10 tiles | ROM only (no sampled screen) | 80x8 | rom | unknown |
@@ -169,7 +199,7 @@ any frame). **Size** = the exported picture. **Layer**: p1/p2 scroll planes, spr
 | `rom.please_wait` | Please wait... | en | 0x0C07BA, 9 tiles | ROM only (no sampled screen) | 72x8 | rom | unknown |
 | `rom.name` | NAME | en | 0x0C16FC, 4 tiles | ROM only (no sampled screen) | 32x8 | rom | unknown |
 | `rom.c_other_3d` | C-OTHER 3D | en | 0x0C1F12, 7 tiles | ROM only (no sampled screen) | 56x8 | rom | unknown |
-| `rom.win_lose` | two-kanji labels (win / lose; guess) | ja | 0x0C2EB2, 14 tiles | ROM only (no sampled screen) | 112x8 | rom | unknown |
+| `rom.win_lose` | two-kanji labels (win / lose; guess), 5 tiles each; the 4 plain line tiles after them (0x0C2F52-0x0C2F92) are not part of it | ja | 0x0C2EB2, 10 tiles | ROM only (no sampled screen) | 80x8 | rom | unknown |
 | `rom.vs_small` | VS | neutral | 0x0C498D, 2 tiles | ROM only (no sampled screen) | 16x8 | rom | unknown |
 | `rom.resume` | RESUME | en | 0x0C4A39, 5 tiles | ROM only (no sampled screen) | 40x8 | rom | unknown |
 | `rom.card_trade_gift` | CARD TRADE GIFT | en | 0x0C4AE5, 10 tiles | ROM only (no sampled screen) | 80x8 | rom | unknown |
@@ -197,6 +227,16 @@ any frame). **Size** = the exported picture. **Layer**: p1/p2 scroll planes, spr
 | `rom.credits_illust` | ILLUSTRATION credits block | en | 0x0A8B0A, 58 tiles | ROM only (no sampled screen) | 128x32 | rom | unknown |
 | `rom.credits_capcom` | CAPCOM STAFF credits block | en | 0x0AB07C, 65 tiles | ROM only (no sampled screen) | 128x40 | rom | unknown |
 | `rom.credits_director` | DIRECTOR credits block | en | 0x0BA3F2, 30 tiles | ROM only (no sampled screen) | 128x16 | rom | unknown |
+| `trade.searching` | trade machine: SEARCHING | en | 0x0DAB19-0x0DAE19 | bot_trade 15845 | 88x16 | p1 | p1:235 |
+| `trade.dots` | trade machine: the dots after SEARCHING | neutral | 0x0C6D15-0x0C6E55 | bot_trade 15960 | 32x8 | p1 | p1:235 |
+| `trade.card` | trade machine: CARD | en | 0x0C71AF-0x0C72EF | bot_trade 15960 | 40x16 | p1 | p1:235 |
+| `trade.out_put` | trade machine: OUT PUT ! | en | 0x0C81E5-0x0C83B5 | bot_trade 16070 | 72x16 | p1 | p1:235 |
+| `trade.grid` | trade machine: green grid background with VS.NET (twice) | en | 0x0C87CA-0x0C8BAA | bot_trade 15765 | 160x104 | p2 | p2:1B2 |
+| `trade.machine` | trade machine: the machine, small lettering on its screen | en | 0x0A7418-0x0A7988 | bot_trade 15765 | 56x72 | p1,spr | p1:400 p1:401 p1:402 p1:403 p1:405 p1:406 p1:407 spr:3F8 spr:3F9 spr:3FA spr:3FB spr:3FC spr:3FD |
+| `trade.machine_label` | trade machine: label on the machine's screen | en | 0x0BE9BC-0x0BEA1C | bot_trade 15765 | 40x16 | spr | spr:286 |
+| `trade.complete` | trade machine: arrows and a small English label on the machine's screen (the blob the wave-6 notes list for COMPLETE; this sample shows its first frames) | en | 0x0C4EF7-0x0C4FA7 | bot_trade 15960 | 40x16 | spr | spr:286 |
+| `duel.vs_white` | large white VS of a duel introduction | neutral | 0x0B2654-0x0B2744 | bot_trade 70800 | 64x24 | p2 | p2:123 |
+| `duel.vs_banner` | large VS on a red banner of a duel introduction | neutral | 0x0B7A55-0x0B7CE5 | bot_trade 70775 | 88x40 | p2 | p2:125 |
 
 Not in the list: card pictures (425 pieces of character art; a few show logos, none was
 seen with words to translate), story portraits and faces, battle effect art, and the
@@ -232,6 +272,28 @@ the replacement. This keeps a tile that also appears on unrelated screens from b
 replaced there. Keys listed under `require` count for activation but are not replaced,
 so an item is recognised by all of its original tiles even when only a few change.
 
+Two optional properties of a tile change that (both are written by `tools/gfx/pack.py`
+from the template; rules in `gfxlib.tile_modes`):
+
+- **`"solo": true`**: the tile is replaced whenever it is in character RAM, active item
+  or not. pack.py sets it for a tile whose 16 bytes occur only once in the ROM's graphics,
+  that comes from the item's own ROM range and that shows nowhere else on the item's
+  sample (and for the colour forms of a font glyph item with `"forms": "text"`). Such a
+  tile can only be that lettering, so it needs no gate, and a screen that loads an item
+  over several frames shows each letter replaced from the frame its tile arrives.
+- **`"cells": [[plane, cell], ...]`** (position-keyed): the tile is replaced only in
+  those scroll plane map cells (plane 1 or 2; cell = 32 * row + column of the 32 x 32
+  VRAM map), never in its character slot, so the same tile elsewhere on screen keeps its
+  picture. pack.py sets it for every tile of an item the game makes at run time (the
+  highlighted buttons: they share their plain tiles with the other buttons) and for a tile
+  that also shows outside the item, when the template knows each cell's map cell (items
+  from a screen sample and the town map; not the story backgrounds). It is drawn while
+  its item is active (or always, when it is also solo). Several items may name the same
+  tile in the same cell (the highlighted buttons of one menu row); the first active one
+  is drawn.
+
+The hash-only path is unchanged: a tile with neither property behaves as before.
+
 Palette: a tile in character RAM has no palette (the map entry or sprite chooses it), so
 the native keying is by pixels only; the template records each cell's palette and
 `pack.py` checks every edited pixel against it. The high-resolution path keys by tile
@@ -246,7 +308,9 @@ hash and palette (below).
  "items": [
   {
    "id": "head.card_battle",
-   "tiles": [ {"key": "8a3f...16 hex digits", "data": "32 hex digits: the new 2bpp tile"} ],
+   "tiles": [ {"key": "8a3f...16 hex digits", "data": "32 hex digits: the new 2bpp tile"},
+              {"key": "...", "data": "...", "solo": true},
+              {"key": "...", "data": "...", "cells": [[1, 99], [1, 100]]} ],
    "require": [ "16 hex digits", "..." ],
    "min_tiles": 8,
    "hires": {"scale": 4, "image": "head.card_battle@4x.png"}
@@ -256,8 +320,9 @@ hash and palette (below).
 ```
 
 A pack is a directory holding `pack.json` (and its high-resolution images), or the JSON
-file itself. `min_tiles` and `hires` are optional. The loader (`src/gfx/pack.*`) refuses a
-wrong format, bad hex, a key listed twice in an item, and `min_tiles` out of range.
+file itself. `min_tiles`, `hires`, `solo` and `cells` are optional. The loader
+(`src/gfx/pack.*`) refuses a wrong format, bad hex, a key listed twice in an item,
+`min_tiles` out of range, and a cell that is not [1 or 2, 0-1023].
 
 ### Language packs reference override packs
 
@@ -271,34 +336,48 @@ load them. `cf2 --gfx PACK` (repeatable) loads packs without a language.
 
 ### Limits of native-size replacement
 
-- A tile is replaced wherever it is shown while its item is active. Tiles used several
-  times (the plain body of a button, the white inside of a bubble, a sky tile in a
-  background) cannot change in one place only. The exporter marks them: **locked** (one
-  colour all over, or not part of the item: never changed) and **shared** (also shown
-  outside the item on that screen: allowed, with a warning). Lettering itself is almost
-  always made of tiles of its own.
+- A hash-keyed tile is replaced wherever it is shown while its item is active. Tiles used
+  several times (the plain body of a button, the white inside of a bubble, a sky tile in a
+  background) change in one place only when they are position-keyed (scroll planes only;
+  a sprite tile has no stable position). The exporter marks them: **locked** (one colour
+  all over, or not part of the item: never changed) and **shared** (also shown outside the
+  item on that screen: allowed, with a warning; position-keyed when its map cells are
+  known). Lettering itself is almost always made of tiles of its own.
 - A one-colour tile (all white, all transparent) cannot carry new ink: new letters must
   fit into the item's own tiles.
-- Some tiles are made at run time: the highlighted main menu buttons are not in the ROM
-  (`btn.story_lit`). They are keyed from a sample of that state like any other tile.
+- Some tiles are made at run time: the highlighted menu buttons are not in the ROM
+  (`btn.*_lit`). They are keyed from a sample of that state, by position.
 - Four colours per tile, from the tile's palette.
+- `font.dash` (ROM glyph 0x2D, ー) is a font glyph the card lists draw themselves as the
+  "no BP" dash (ROM 0x252402, 0x252B38; docs/notes-gfx.md). Its 12 colour forms are solo,
+  so a pack's picture replaces the dash wherever it is drawn. With a language pack all
+  translated text uses the pack's fonts, so only these game-built strings show the glyph;
+  a graphics-only pack (`cf2 --gfx`) that includes the item would also change ー in the
+  Japanese text. Put it in a language's packs only.
 
 ## K2GE hook
 
-The only change to the machine (`src/ngpc/k2ge.h`, `src/ngpc/k2ge.cpp`; 19 lines added, 2 changed, mostly the comment):
+The only change to the machine (`src/ngpc/k2ge.h`, `src/ngpc/k2ge.cpp`; 19 lines added, 2 changed, mostly the comment;
+then 9 added and 2 changed on 2026-11-23 for position-keyed tiles):
 
-- `struct RenderHook { virtual void before_line(int line, const K2GE &); const uint8_t *chars; }`
-  and `K2GE::render_hook` (default nullptr).
+- `struct RenderHook { virtual void before_line(int line, const K2GE &); const uint8_t *chars;
+  const uint8_t *const *cell_chars[2]; }` and `K2GE::render_hook` (default nullptr).
 - `render_line()` calls `render_hook->before_line(line, *this)` before drawing each
   visible line; `tile_row()` reads character data from `render_hook->chars` when it is set,
   else from VRAM.
+- `draw_plane()`: while `cell_chars[p]` is set (p 0 = plane 1, 1 = plane 2), a map cell
+  whose `cell_chars[p][32 * row + column]` is not null is drawn from those 16 bytes
+  (flips and palette still from the map entry) instead of its character slot.
 
 The CPU still reads and writes VRAM, so the game cannot see a pack: RAM, VRAM, timing and
 saves are the same with or without one. `cf2::gfx::TileOverrides` (`src/gfx/override.*`)
 is the native-size hook: before each line it compares character RAM with the copy it saw
 last (one 8 KiB compare when nothing changed), rehashes changed tiles, updates which items
-are active, and points `chars` at its shadow copy (or at nothing when no item is active).
-A tile the game rewrites in the middle of a frame shows from the next line on.
+are active, and points `chars` at its shadow copy (or at nothing when no slot is
+replaced). When character RAM or the map (VRAM 0x9000-0x9FFF, one 4 KiB compare) changed
+and the pack has position-keyed tiles, it points each plane cell that shows such a tile
+of an active (or solo) item at the replacement (`cell_chars`). A tile the game rewrites in
+the middle of a frame shows from the next line on.
 
 **High-resolution renderer (Phase 7), not built.** It would subclass `RenderHook`, keep
 `chars` unset, and in `before_line` record the per-line state the game changes during a
@@ -315,6 +394,7 @@ scaled-up native tile. The emulated machine does not change for that either.
 |---|---|
 | `tools/gfx/scan_all.sh [ROM]` | runs `cf2-gfx-scan --scan` over the `tests/inputs` scripts: a screen sample (PNG + RAM/VRAM) whenever the graphics change, into `work/gfx/scan/` (3,567 samples on 2026-11-22) |
 | `tools/gfx/survey.py` | finds the ROM source of every visible cell of every sample, merges the ROM ranges, writes `work/gfx/survey/ranges.json` and labelled contact sheets |
+| `tools/gfx/town_map.py [--scan DIR...]` | the town map (background 16): which ROM blob fills the character slots its map entries past its own 281 tiles name, on every town map sample; renders the whole 40 x 32 map as the ROM's entries draw it and as the samples show it (`work/gfx/town/map*_x3.png`) |
 | `tools/gfx/unseen_blobs.py` | the tile blobs the object records name that no sample showed, as tile strips (`work/gfx/survey/unseen_NN.png`) |
 | `tools/gfx/export_text_graphics.py [--only IDS]` | each inventory item as `work/gfx/export/<id>/<layer>.png` (native size; magenta = colour 0, transparent), a 4x preview with the cell grid (green editable, orange shared, red locked) and `template.json` |
 | `tools/gfx/pack.py --out DIR ITEMDIR...` | builds `pack.json` from edited item PNGs; checks size, that every pixel is one of its cell's 4 colours, locked cells, and consistent edits of a tile used twice; copies `<layer>@Nx.png` as high-resolution art |
