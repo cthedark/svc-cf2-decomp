@@ -29,6 +29,7 @@ endforeach()
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
   add_test(NAME l10n_python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/l10n/test_l10n.py)
+  add_test(NAME l10n_merge_py COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/l10n/test_merge_packs.py)
 endif()
 
 if(CF2_ROM)
