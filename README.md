@@ -5,6 +5,11 @@ English | [日本語](README.ja.md) | [한국어](README.ko.md)
 A native PC version of *SNK vs. Capcom: Card Fighters 2 Expand Edition* (Neo Geo Pocket
 Color, SNK, 2001) for Windows, Linux and macOS, built from your own cartridge image.
 
+<p align="center">
+  <img src="docs/game-en-1.png" alt="Story scene in Joyful Park, in English" width="48%">
+  <img src="docs/game-en-2.png" alt="Card battle, in English" width="48%">
+</p>
+
 At build time the game's TLCS-900/H machine code is translated into C++ (static
 recompilation) and compiled into a normal program, `cf2`. It plays like the original, with
 included English and Korean translations, an upscaling renderer (2x to 8x), saves, gamepad
