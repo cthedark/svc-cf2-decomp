@@ -146,9 +146,10 @@ folder, for example a portable folder on a USB stick; also `CF2_HOME`), `--save 
 ## Packs
 
 - **Language files** (`lang/*.json`): choose one in the menu or with `--lang`. Dropping a
-  language `.json` on the window also selects it. The files in this repository
-  (`sample-en`, `sample-ko`, `names-*`) are layout samples with made-up text, not
-  translations. How to make one: `docs/l10n.md`.
+  language `.json` on the window also selects it. Included translations: `lang/en.json`
+  (English) and `lang/ko.json` (Korean), each with its picture pack in `lang/gfx/<code>/`
+  for the lettering drawn as pictures. The other files (`sample-en`, `sample-ko`,
+  `names-*`) are layout samples with made-up text. How to make a language: `docs/l10n.md`.
 - **Graphics packs** (`--gfx`, or a language's `"graphics"`): replace text drawn as
   pictures (title, signs, buttons); `docs/text-graphics.md`.
 - **Hi-res packs** (`--hires`, or a language's `"hires"`): upscaled art for the hi-res
@@ -222,5 +223,6 @@ Linux and Windows in containers (x86-64 under Rosetta, Windows under Wine), ever
 scripted and without a screen (SDL's dummy video and audio drivers: the menu, key
 rebinding, dropped files, saves and language restarts were driven by scripted key
 presses and checked with screenshots). Since then, real Windows x86-64 with MSYS2 GCC
-16.2: built, all checks passed, and a first match played by hand. Not yet: a gamepad,
-Linux on a real desktop, MSVC builds. Details: `docs/notes-platforms.md`.
+16.2: built, all checks passed, the first battle played by hand, with a gamepad. Not yet:
+gamepads on macOS and Linux, Linux on a real desktop, MSVC builds. Details:
+`docs/notes-platforms.md`.

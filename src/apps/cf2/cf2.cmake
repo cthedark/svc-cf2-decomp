@@ -38,7 +38,8 @@ endif()
 
 # Install: cmake --install BUILD --prefix DIR gives
 #   DIR/bin/cf2[.exe], DIR/bin/ngpc-play[.exe]
-#   DIR/share/cf2/lang/*.json, DIR/share/cf2/third_party/{cf2mono8,cf2hi16}/ (fonts + licenses)
+#   DIR/share/cf2/lang/*.json and lang/gfx/ (picture packs),
+#   DIR/share/cf2/third_party/{cf2mono8,cf2hi16}/ (fonts + licenses)
 #   DIR/share/doc/cf2/playing.md
 # cf2 holds code generated from your ROM: it is for your own use, not for sharing.
 foreach(_t cf2 ngpc-play)
@@ -47,7 +48,8 @@ foreach(_t cf2 ngpc-play)
   endif()
 endforeach()
 if(TARGET cf2)
-  install(DIRECTORY lang/ DESTINATION share/cf2/lang FILES_MATCHING PATTERN "*.json")
+  # language files and their picture packs (lang/gfx/<code>/: pack.json + PNG art)
+  install(DIRECTORY lang/ DESTINATION share/cf2/lang FILES_MATCHING PATTERN "*.json" PATTERN "*.png")
   install(DIRECTORY third_party/cf2mono8 third_party/cf2hi16 DESTINATION share/cf2/third_party)
   install(FILES docs/playing.md DESTINATION share/doc/cf2)
 endif()

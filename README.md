@@ -1,58 +1,194 @@
+English | [日本語](README.ja.md) | [한국어](README.ko.md)
+
 # cvs-cf2-decomp
 
-A native port of *SNK vs. Capcom: Card Fighters 2 Expand Edition* (Neo Geo Pocket Color,
-2001) for Windows, Linux and macOS, built from the user's own cartridge image. The game's
-code is recompiled to C++ and is being rewritten as readable code; it can be translated to
-any language with a language pack and shown at higher resolution with upscaled art.
+A native PC version of *SNK vs. Capcom: Card Fighters 2 Expand Edition* (Neo Geo Pocket
+Color, SNK, 2001) for Windows, Linux and macOS, built from your own cartridge image.
 
-This repository contains no ROM, BIOS, translation patch, extracted assets, generated code
-or packs. Put your own ROM in `rom/` (git-ignored).
+At build time the game's TLCS-900/H machine code is translated into C++ (static
+recompilation) and compiled into a normal program, `cf2`. It plays like the original, with
+included English and Korean translations, an upscaling renderer (2x to 8x), saves, gamepad
+support and an in-game settings menu. Parts of the game are being rewritten as readable
+C++, each part checked against the original code.
 
-## Play
+This repository contains no ROM, BIOS or game code. You need your own cartridge image.
 
-See `docs/playing.md` for players: what you need, building and installing `cf2`, the
-in-game menu (F1 / Esc), controls, language and graphics packs, and where saves go. In
-short (macOS):
+## What you need
+
+- **The cartridge image:** *SNK vs. Capcom - Card Fighters 2 - Expand Edition (Japan)*,
+  a `.ngc` file of 2,097,152 bytes. Check it with `python3 tools/rominfo.py rom/<file>.ngc`:
+
+  | | |
+  |---|---|
+  | CRC32 | `CCBCFDA7` |
+  | SHA-1 | `2c4fc8594f8ba2bf39e62fe8bcb79fc2df5a83b6` |
+
+  Put it in `rom/` (git-ignored). No BIOS is needed: the console's BIOS is emulated.
+- **A C++20 compiler, CMake 3.20+ (3.24+ to download SDL3 automatically), Python 3** for
+  the checks and tools (Pillow and numpy only for the art tools).
+- **SDL3** for the game window. If it is not installed, CMake downloads and builds it.
+
+## Build and play
+
+The build reads your ROM, writes about 28 MB of generated C++ into the build folder and
+compiles it (a few minutes the first time). The generated code and the finished `cf2`
+contain code derived from your ROM: keep them to yourself.
+
+**macOS** (Homebrew):
 
 ```
+brew install cmake sdl3
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew -DCF2_ROM="rom/<your rom>.ngc"
 cmake --build build -j8
+./build/cf2
+```
+
+**Linux** (Ubuntu 24.04; other distributions: the same packages by their names):
+
+```
+sudo apt-get install build-essential cmake ninja-build python3 libasound2-dev libpulse-dev \
+  libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
+  libxkbcommon-dev libwayland-dev libegl-dev libgl-dev
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCF2_ROM="rom/<your rom>.ngc"
+cmake --build build
+./build/cf2
+```
+
+**Windows** (MSYS2, tested on real Windows): install [MSYS2](https://www.msys2.org/) in
+`C:\msys64`, put the ROM in `rom\`, then double-click `tools\windows\build.cmd`. It
+installs CMake and Ninja into MSYS2 if needed, builds, runs the checks and puts the game in
+`work\cf2-windows\bin\cf2.exe` (log: `work\build-win.log`). Visual Studio 2022 and
+cross-builds from Linux or macOS are described in `docs/building.md` (the MSVC build has not
+been run yet).
+
+**Install** (optional): `cmake --install build --prefix <folder>` gives `<folder>/bin/cf2`
+plus the language files, picture packs and fonts in `<folder>/share/cf2/`. Running
+`build/cf2` straight from the build folder works too.
+
+### Playing
+
+```
 ./build/cf2                                   # the ROM path is remembered after the first run
-./build/cf2 --scale 4 --filter epx --edges    # smoothed 4x picture
 ./build/cf2 --lang lang/en.json --scale 4     # English (lang/ko.json: Korean)
+./build/cf2 --scale 4 --filter epx --edges    # smoothed 4x picture
 ```
 
-English and Korean translations are included: the text (`lang/en.json`, `lang/ko.json`)
-and the lettering drawn as pictures (`lang/gfx/en/`, `lang/gfx/ko/`). See `docs/l10n.md`,
-"Included translations".
+- **Keys:** arrows, Z = A, X = B, Enter = Option, F1 or Esc = menu, Tab = fast-forward,
+  F11 = fullscreen. Gamepads work and can be rebound.
+- **The menu (F1)** changes language, scale, filter, volume, packs and key bindings.
+  Settings are saved in `cf2.ini`, saves in `saves/CCBCFDA7.sav` in the per-user folder
+  (`cf2 --paths` shows where). Saves are written safely, so a crash never corrupts them.
+- **Translations:** English and Korean are included, both the text (`lang/en.json`,
+  `lang/ko.json`) and the lettering drawn as pictures (`lang/gfx/en/`, `lang/gfx/ko/`). At
+  `--scale 2` or more the text uses a sharper 16-pixel font. A name typed in Japanese in an
+  old save stays in kana.
+- **Picture:** `--scale N` (1-8), `--filter none|nearest|epx` (`epx` smooths edges),
+  `--edges` (also smooths where layers meet), `--hires PACK` (upscaled art made with the
+  tools below).
 
-On Windows with MSYS2 (`C:\msys64`), double-click `tools\windows\build.cmd`: it builds,
-runs the checks and puts the game in `work\cf2-windows\bin\cf2.exe`.
+Everything about playing (all options, the settings file, save locations per OS,
+troubleshooting): `docs/playing.md`. Everything about building (options, per-OS details,
+cross builds): `docs/building.md`.
 
-## Develop
-
-Build details per OS: `docs/building.md`. Without `-DCF2_ROM` only the tools, emulator
-and ROM-free tests are built. Checks:
+## Checking that a build is right
 
 ```
-(cd build && ctest)
+(cd build && ctest)                           # unit tests; no ROM needed
 ./build/cf2-verify --rom "rom/<your rom>.ngc" --frames 47400 --input tests/inputs/story_duel.txt
-./build/cf2-gamecheck --rom "rom/<your rom>.ngc" --input tests/inputs/story_duel.txt --game all --poison
-./build/cf2-hires-check --rom "rom/<your rom>.ngc" --input tests/inputs/story_duel.txt --check cycle
+./build/cf2-hires-check --rom "rom/<your rom>.ngc" --input tests/inputs/story_duel.txt --check cycle --frames 3000
 ```
 
-Other tools write only to `work/`: extraction (`tools/extract/`), disassembly
-(`tools/ghidra/`, setup in `docs/environment.md`), translation (`tools/l10n/`), picture
-packs (`tools/gfx/`), hi-res packs (`tools/hires/`), the duel bot (`ngpc-run --bot`,
-`tools/bot/`).
+- `cf2-verify` runs the recompiled game and an interpreter of the original code side by
+  side through a recorded story-and-duel session and compares every frame. It must print
+  `LOCKSTEP OK`.
+- `cf2-hires-check --check cycle` checks that the upscaling renderer draws exactly the
+  original picture with the `nearest` filter (0 pixels may differ).
+- `cf2-gamecheck --rom ROM --input tests/inputs/story_duel.txt --game all --poison` plays
+  the game with every readable rewritten routine in place of the original code and checks
+  that the game stays the same, tick by tick.
+
+These have passed on macOS (Apple silicon), Linux (x86-64 and arm64), Windows under Wine,
+and real Windows (MSYS2).
+
+## How it works
+
+| Layer | Where | What it is |
+|---|---|---|
+| Machine model | `src/cpu/`, `src/ngpc/` | The console: MAME's TLCS-900/H CPU core, timers and DMA, the video chip (K2GE), Z80 sound CPU and PSG, cartridge flash, and a BIOS stand-in written for this project. Matches the Mednafen emulator frame for frame. |
+| Static recompiler | `src/recomp/`, `src/recomp_rt/` | `cf2-recomp` translates the ROM's 3,800 routines into C++ at build time, using the interpreter's own opcode tables so the behaviour is identical. 99.6% of instructions run natively. |
+| Readable game code | `src/game/` | Hand-written C++ for systems understood so far (text, dialogue, menus, cursor, name entry, card lists and viewers, task scheduler), replacing ROM routines one at a time. On by default with a translation, or with `--readable`. |
+| Translations | `src/game/l10n*`, `lang/`, `tools/l10n/` | Any language from a language file: fonts, line breaking, layout overrides, typed names, text drawn as pictures. |
+| Upscaling | `src/hires/`, `tools/hires/` | Redraws each frame at N x from a per-line record of the video chip. Filters, upscaled art packs and hi-res text. |
+| Player app | `src/apps/cf2/` | SDL3 window, settings, input, saves, timing. |
+| Bot | `src/bot/` | A duel bot that reads the game's RAM and plays through the story; used to record test sessions and measure text. |
+
+Approach, phases and decisions: `docs/plan.md`. Everything learned about the ROM, with
+evidence: `docs/findings.md`.
+
+## Tools for studying and changing the game
+
+Every tool reads your ROM and writes only to `work/` (git-ignored).
+
+| Task | Command or folder | Docs |
+|---|---|---|
+| Check the ROM, see what the English fan patch changes (used only as a map) | `tools/rominfo.py`, `tools/ips_peek.py` | `docs/findings.md` |
+| Extract the font, text, card data, card art and screens | `tools/extract/{font,text,cards,tiles,screens}.py` | `docs/formats.md` |
+| Disassemble in Ghidra (TLCS-900/H module, function list) | `tools/ghidra/run_analysis.sh` | `docs/environment.md`, `docs/notes-disassembly.md` |
+| Run the emulator headless (frames, RAM dumps, traces, coverage, bot) | `build/ngpc-run --help` | `docs/notes-machine.md`, `docs/notes-coverage.md` |
+| Recorded play sessions | `tests/inputs/` (`mkscript.py`, bot recordings) | `tests/inputs/README.md` |
+| Check readable code against the ROM | `cf2-fntest`, `cf2-gamecheck`, `tools/game/verify_all.sh`, `tools/game/mutate.py` | `docs/notes-game.md` |
+| Translate: export, check, merge, pseudo-locale, done test | `tools/l10n/` | `docs/l10n.md`, `docs/done-test.md` |
+| Picture text: inventory, override packs, translated picture packs | `tools/gfx/`, `tools/gfx/lang/` | `docs/text-graphics.md` |
+| Upscaled art packs: export, upscale (built-in or your own upscaler), build | `tools/hires/` | `docs/upscale.md` |
+| Duel bot | `build/ngpc-run --bot story`, `tools/bot/` | `docs/notes-duel.md` |
+
+## Repository layout
+
+```
+src/            the program: cpu/ ngpc/ recomp/ recomp_rt/ game/ gfx/ hires/ bot/ apps/
+tools/          Python and shell tools (see the table above)
+tests/          unit tests and tests/inputs/ (recorded sessions)
+lang/           language files (en, ko, samples) and their picture packs (lang/gfx/)
+translations/   glossaries, translation briefs and notes for English and Korean
+config/         facts about the ROM: function list, character table, BIOS calls
+third_party/    vendored code and fonts, each with its license
+docs/           guides and evidence logs
+cmake/, .github/  build helpers and CI
+rom/, work/, build/   your ROM, tool output, build output (all git-ignored)
+```
+
+## What is in git
+
+Committed: our code, documentation, facts about the ROM (addresses, formats, hashes, the
+function list), recorded input sessions, and our English and Korean translations with their
+picture packs. Never committed: the ROM, a BIOS, the fan translation patch, the Japanese text,
+extracted assets, generated code, saves, and upscaled art packs. Licenses of vendored code and
+fonts are in each `third_party/<name>/` folder.
+
+## Status and known limits
+
+- Plays through the whole story; tested by the bot to the ending, and by hand on Windows.
+- Readable code covers the text and menu systems and the card screens; duel rules and AI are
+  still the recompiled original.
+- Link-cable play (VS. NET) is not emulated.
+- Not yet tested: MSVC builds, Linux on a real desktop, real gamepads on macOS and Linux.
+- Details: `docs/plan.md` (status per phase) and the open issues in each `docs/notes-*.md`.
 
 ## Docs
 
-- `docs/plan.md`: approach, phases, decisions and status.
-- `docs/findings.md`: dated evidence log, the summary of everything learned.
 - `docs/playing.md`, `docs/building.md`: for players and builders.
-- `docs/l10n.md`, `docs/text-graphics.md`, `docs/done-test.md`: for translators.
-- `docs/upscale.md`: the hi-res renderer and pack pipeline.
+- `docs/plan.md`, `docs/findings.md`: approach, decisions, status, the evidence log.
+- `docs/l10n.md`, `docs/text-graphics.md`, `docs/done-test.md`, `translations/`: for translators.
+- `docs/upscale.md`: the upscaling renderer and art packs.
 - `docs/formats.md`: text, cards, graphics and RAM formats.
 - `docs/research.md`, `docs/environment.md`: sources, licenses, tool setup.
-- `docs/notes-*.md`: per-area evidence logs.
+- `docs/notes-*.md`: evidence logs per area.
+
+## Credits
+
+MAME's TLCS-900/H, TMP95C061 and T6W28 code (BSD-3), superzazu's Z80 core (MIT), stb_image
+(public domain / MIT), and fonts converted from Galmuri by Lee Minseo (SIL OFL). The
+emulators ares and Mednafen were used as references, and
+[Sonic-Pocket](https://github.com/GLITCHKISS/Sonic-Pocket) showed that static recompilation
+of a Neo Geo Pocket Color game works. *SNK vs. Capcom: Card Fighters 2* is © SNK 2001,
+© MOTO KIKAKU, © CAPCOM CO., LTD. 2001; this project is not affiliated with them.
