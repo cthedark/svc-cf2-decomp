@@ -127,7 +127,7 @@ def main():
         pic.save(out / "pictures")
     summary = dict(loose_tiles=len(LOOSE), samples=len(files), chosen=len(chosen),
                    covered=len(LOOSE) - len(left), uncovered=len(left), owned_cells_by_layer=dict(by_layer),
-                   pictures=[dict(id="screen.%s" % Path(p).parent.name, sample=str(Path(p).relative_to(a.scan)),
+                   pictures=[dict(id="screen.%s" % Path(p).parent.name, sample=Path(p).relative_to(a.scan).as_posix(),
                                   owns=len(g)) for p, g in chosen])
     (out / "summary.json").write_text(json.dumps(summary, indent=1))
     print(json.dumps({k: v for k, v in summary.items() if k != "pictures"}))

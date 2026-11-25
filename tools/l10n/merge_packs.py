@@ -113,7 +113,8 @@ def rebase(font, base, out_dir):
         return font
     if not ("/" in font or font.endswith((".hex8", ".hexhi"))):
         return font
-    return os.path.relpath(str((base / font).resolve()), str(out_dir))
+    # Language files are shared between platforms, so always write "/" (Windows reads it too).
+    return Path(os.path.relpath(str((base / font).resolve()), str(out_dir))).as_posix()
 
 
 def coverage(strings, source):
