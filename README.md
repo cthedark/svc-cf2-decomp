@@ -19,7 +19,12 @@ cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew -DCF2_ROM="rom/<your rom>.
 cmake --build build -j8
 ./build/cf2                                   # the ROM path is remembered after the first run
 ./build/cf2 --scale 4 --filter epx --edges    # smoothed 4x picture
+./build/cf2 --lang lang/en.json --scale 4     # English (lang/ko.json: Korean)
 ```
+
+English and Korean translations are included (`lang/en.json`, `lang/ko.json`). The
+lettering drawn as pictures needs a picture pack built from your ROM once; see
+`docs/l10n.md`, "Included translations".
 
 On Windows with MSYS2 (`C:\msys64`), double-click `tools\windows\build.cmd`: it builds,
 runs the checks and puts the game in `work\cf2-windows\bin\cf2.exe`.

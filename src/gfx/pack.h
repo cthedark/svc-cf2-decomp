@@ -83,11 +83,15 @@ private:
 
 // A language file (docs/l10n.md) names its override packs in "graphics": one
 // path or an array of paths, relative to the language file. Loads and merges
-// them into `out`; `*found` = whether the file names any. False on a read or
-// parse error.
-bool load_language_graphics(const std::string &lang_path, Pack &out, bool *found, std::string *err);
+// them into `out`; `*found` = whether any named pack was loaded. A named pack
+// whose path does not exist is skipped and listed in `*missing` (when given):
+// picture packs are built locally from the user's ROM, so a language file can
+// be shared without them. False on a read or parse error.
+bool load_language_graphics(const std::string &lang_path, Pack &out, bool *found, std::string *err,
+                            std::vector<std::string> *missing = nullptr);
 // The same for the language file's "hires" key: packs used only by the hi-res
 // renderer (src/hires/, docs/upscale.md "Frontend"), never at native size.
-bool load_language_hires(const std::string &lang_path, Pack &out, bool *found, std::string *err);
+bool load_language_hires(const std::string &lang_path, Pack &out, bool *found, std::string *err,
+                         std::vector<std::string> *missing = nullptr);
 
 } // namespace cf2::gfx

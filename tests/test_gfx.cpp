@@ -108,6 +108,21 @@ TEST_SUITE(gfx_pack)
 	// FNV-1a 64 of 16 zero bytes (a fixed value, so packs stay valid across builds).
 	const Tile zero{};
 	CHECK_EQ(cf2::gfx::tile_key(zero.data()), 0x88201fb960ff6465ull);  // same value as tools/gfx/gfxlib.py
+
+	// A language file naming a picture pack that has not been built: loads, skips it, reports it.
+	const std::string lang = "test_gfx_lang_missing.json";
+	if (FILE *f = std::fopen(lang.c_str(), "wb")) {
+		std::fputs(R"({"format":"cf2-l10n/1","language":"xx","strings":{},"graphics":["no_such_pack_dir"]})", f);
+		std::fclose(f);
+		Pack out;
+		bool found = true;
+		std::vector<std::string> missing;
+		CHECK(cf2::gfx::load_language_graphics(lang, out, &found, &err, &missing));
+		CHECK(!found);
+		CHECK_EQ(missing.size(), size_t(1));
+		CHECK(out.items().empty());
+		std::remove(lang.c_str());
+	}
 }
 
 TEST_SUITE(gfx_override)

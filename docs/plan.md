@@ -37,6 +37,7 @@ and menus.
 
 ## Repository policy
 
+- Committed translations: `lang/en.json`, `lang/ko.json` (see Decisions, 2026-11-24).
 - Never committed: the ROM, BIOS, IPS patch, extracted assets, generated code, traces,
   upscaled art (see `.gitignore`).
 - Committed: original code, third-party code with compatible licenses and their notices,
@@ -60,6 +61,11 @@ and menus.
   text only. The fan English IPS is never used as a source of translation text, locally or
   committed. Phase 6a makes the game translatable to any language; the translations
   themselves come later.
+- Translations committed (2026-11-24, user decision): our English and Korean translations
+  are committed as `lang/en.json` and `lang/ko.json`, with glossaries and notes in
+  `translations/`, and the picture-pack generators in `tools/gfx/lang/`. The Japanese source
+  text (`work/l10n/ja.json`) and the picture packs (built from the ROM's tiles) still stay in
+  `work/` and are never committed.
 
 - Language: C++20 with CMake and SDL3. The best-licensed CPU and sound cores (MAME, ares)
   are C++.

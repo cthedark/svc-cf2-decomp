@@ -391,8 +391,11 @@ bool Session::start(const Config &c, const std::vector<uint8_t> &rom, const Path
 	}
 	if (!lang_path.empty()) {
 		bool found = false;
-		if (!cf2::gfx::load_language_graphics(lang_path, gfx_pack, &found, err))
+		std::vector<std::string> missing;
+		if (!cf2::gfx::load_language_graphics(lang_path, gfx_pack, &found, err, &missing))
 			return false;
+		for (const std::string &m : missing)
+			log("picture pack " + m + " not found (build it with tools/gfx/lang/, docs/l10n.md); text only");
 	}
 	// hires: packs for the hi-res renderer only (--hires, the language's "hires"),
 	// plus any hi-res art in the override packs.
@@ -406,8 +409,11 @@ bool Session::start(const Config &c, const std::vector<uint8_t> &rom, const Path
 	}
 	if (!lang_path.empty()) {
 		bool found = false;
-		if (!cf2::gfx::load_language_hires(lang_path, hires_pack, &found, err))
+		std::vector<std::string> missing;
+		if (!cf2::gfx::load_language_hires(lang_path, hires_pack, &found, err, &missing))
 			return false;
+		for (const std::string &m : missing)
+			log("hi-res pack " + m + " not found; skipped");
 	}
 	hires_pack.merge(gfx_pack);
 	if (!hires_art.load(hires_pack, err))

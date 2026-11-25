@@ -272,7 +272,8 @@ bool Pack::parse(const std::string &text, const std::string &dir, std::string *e
 
 namespace {
 
-bool load_language_packs(const std::string &lang_path, const char *key, Pack &out, bool *found, std::string *err)
+bool load_language_packs(const std::string &lang_path, const char *key, Pack &out, bool *found, std::string *err,
+                         std::vector<std::string> *missing)
 {
 	*found = false;
 	std::ifstream f(lang_path, std::ios::binary);
@@ -303,25 +304,34 @@ bool load_language_packs(const std::string &lang_path, const char *key, Pack &ou
 	}
 	const fs::path base = fs::path(lang_path).parent_path();
 	for (const std::string &p : paths) {
+		const fs::path where = base / p;
+		std::error_code ec;
+		if (!fs::exists(where, ec)) {
+			if (missing)
+				missing->push_back(where.string());
+			continue;
+		}
 		Pack pack;
-		if (!pack.load((base / p).string(), err))
+		if (!pack.load(where.string(), err))
 			return false;
 		out.merge(pack);
+		*found = true;
 	}
-	*found = true;
 	return true;
 }
 
 } // namespace
 
-bool load_language_graphics(const std::string &lang_path, Pack &out, bool *found, std::string *err)
+bool load_language_graphics(const std::string &lang_path, Pack &out, bool *found, std::string *err,
+                            std::vector<std::string> *missing)
 {
-	return load_language_packs(lang_path, "graphics", out, found, err);
+	return load_language_packs(lang_path, "graphics", out, found, err, missing);
 }
 
-bool load_language_hires(const std::string &lang_path, Pack &out, bool *found, std::string *err)
+bool load_language_hires(const std::string &lang_path, Pack &out, bool *found, std::string *err,
+                         std::vector<std::string> *missing)
 {
-	return load_language_packs(lang_path, "hires", out, found, err);
+	return load_language_packs(lang_path, "hires", out, found, err, missing);
 }
 
 void Pack::merge(const Pack &other)
