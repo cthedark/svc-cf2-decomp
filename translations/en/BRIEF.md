@@ -13,10 +13,10 @@ glossary.
   English names of SNK and Capcom characters, moves and series (e.g. Terry Bogard, Ryu,
   Chun-Li, "Power Wave") are general knowledge and should be used.
 - The translation is committed (user decision, 2026-11-24): `lang/en.json` is the source of
-  truth; this folder holds the glossary and notes. The Japanese source (`work/l10n/ja.json`)
-  and the picture packs (`work/gfx/en/pack`, built from the ROM by
-  `tools/gfx/lang/make_en_pack.py`) stay in `work/` and are never committed. The parts were
-  written under `work/l10n/en/` and merged with `tools/l10n/merge_packs.py`.
+  truth; this folder holds the glossary and notes. The picture pack is committed too, as
+  `lang/gfx/en/` (built by `tools/gfx/lang/make_en_pack.py`). The Japanese source
+  (`work/l10n/ja.json`) stays in `work/` and is never committed. The parts were written under
+  `work/l10n/en/` and merged with `tools/l10n/merge_packs.py`.
 - Do not git commit, push or touch the git index. Do not edit files outside
   `work/l10n/en/` except where your task says so.
 - Tags (`{br}`, `{name:player}`, `{card:name}`, `{num}`, `{yesno}`, `{choice2}`,

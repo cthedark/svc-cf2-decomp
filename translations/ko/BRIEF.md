@@ -16,10 +16,10 @@ faithful to the Japanese, keeping the game's light comic tone and each character
   natural Korean transliteration of the Japanese (외래어 표기법 style, the way Korean fans write
   it), noted in the glossary.
 - The translation is committed (user decision, 2026-11-24): `lang/ko.json` is the source of
-  truth; this folder holds the glossary and notes. The Japanese source (`work/l10n/ja.json`)
-  and the picture packs (`work/gfx/ko/pack`, built from the ROM by
-  `tools/gfx/lang/make_ko_pack.py`) stay in `work/` and are never committed. The parts were
-  written under `work/l10n/ko/` and merged with `tools/l10n/merge_packs.py`.
+  truth; this folder holds the glossary and notes. The picture pack is committed too, as
+  `lang/gfx/ko/` (built by `tools/gfx/lang/make_ko_pack.py`). The Japanese source
+  (`work/l10n/ja.json`) stays in `work/` and is never committed. The parts were written under
+  `work/l10n/ko/` and merged with `tools/l10n/merge_packs.py`.
 - Do not git commit, push or touch the git index.
 - Tags (`{br}`, `{name:player}`, `{card:name}`, `{num}`, `{yesno}`, `{choice2}`, `{speaker:N}`,
   `{menu:...}`, `{item:...}`, `{g:...}`, `{col:N}` ...) are described in `docs/l10n.md`.

@@ -37,7 +37,8 @@ and menus.
 
 ## Repository policy
 
-- Committed translations: `lang/en.json`, `lang/ko.json` (see Decisions, 2026-11-24).
+- Committed translations: `lang/en.json`, `lang/ko.json` and their picture packs
+  `lang/gfx/en/`, `lang/gfx/ko/` (see Decisions, 2026-11-24).
 - Never committed: the ROM, BIOS, IPS patch, extracted assets, generated code, traces,
   upscaled art (see `.gitignore`).
 - Committed: original code, third-party code with compatible licenses and their notices,
@@ -64,8 +65,11 @@ and menus.
 - Translations committed (2026-11-24, user decision): our English and Korean translations
   are committed as `lang/en.json` and `lang/ko.json`, with glossaries and notes in
   `translations/`, and the picture-pack generators in `tools/gfx/lang/`. The Japanese source
-  text (`work/l10n/ja.json`) and the picture packs (built from the ROM's tiles) still stay in
-  `work/` and are never committed.
+  text (`work/l10n/ja.json`) still stays in `work/` and is never committed.
+- Translated picture packs committed (2026-11-24, user decision): `lang/gfx/en/` and
+  `lang/gfx/ko/` (the lettering redrawn in English / Korean, native and scale-4 art), so
+  users do not have to rebuild them. Other ROM-derived assets (exports, screen samples,
+  upscaled art packs from `tools/hires/`) stay in `work/`.
 
 - Language: C++20 with CMake and SDL3. The best-licensed CPU and sound cores (MAME, ares)
   are C++.

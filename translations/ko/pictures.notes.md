@@ -1,9 +1,9 @@
 # Korean picture pack (work/gfx/ko) - working notes
 
-The generator is committed as `tools/gfx/lang/make_ko_pack.py` (it writes to `work/gfx/ko/`;
-the paths below written as `work/gfx/ko/make_ko_pack.py` refer to its working copy). Its
-output (exports, edited pictures, the pack) comes from the user's cartridge: git-ignored and
-never committed. Lettering fonts: third_party/cf2mono8 (OFL, 7x7 Hangul at
+The generator is committed as `tools/gfx/lang/make_ko_pack.py`, and the pack it builds is
+committed as `lang/gfx/ko/` (user decision, 2026-11-24; "`pack/`" below means that folder).
+Its inputs and working files (exports, edited pictures, reports) stay in `work/gfx/ko/`; the
+paths below written as `work/gfx/ko/make_ko_pack.py` refer to its earlier working copy. Lettering fonts: third_party/cf2mono8 (OFL, 7x7 Hangul at
 native size), third_party/cf2hi16 (OFL, 16 px Hangul for the hi-res art and for the big
 native lettering), TINY 3x5 capitals (copied from the English generator, Latin fallback
 only). No fan translation used. Wording: work/l10n/ko/glossary.md where it has the term;

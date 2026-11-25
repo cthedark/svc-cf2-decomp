@@ -9,7 +9,7 @@
   "cf2hi16"
  ],
  "graphics": [
-  "../work/gfx/en/pack"
+  "gfx/en"
  ],
  "name_entry": {
   "compose": "none",

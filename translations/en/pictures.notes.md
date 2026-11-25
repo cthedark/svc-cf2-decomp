@@ -1,9 +1,9 @@
 # English picture pack (work/gfx/en) - working notes
 
-The generator is committed as `tools/gfx/lang/make_en_pack.py` (it writes to `work/gfx/en/`;
-the paths below written as `work/gfx/en/make_en_pack.py` refer to its working copy). Its
-output (exports, edited pictures, the pack) is derived from the user's cartridge:
-git-ignored, never committed. Fonts used for the lettering: third_party/cf2mono8 (OFL),
+The generator is committed as `tools/gfx/lang/make_en_pack.py`, and the pack it builds is
+committed as `lang/gfx/en/` (user decision, 2026-11-24; "`pack/`" below means that folder).
+Its inputs and working files (exports, edited pictures, reports) stay in `work/gfx/en/`; the
+paths below written as `work/gfx/en/make_en_pack.py` refer to its earlier working copy. Fonts used for the lettering: third_party/cf2mono8 (OFL),
 third_party/cf2hi16 (OFL), and glyph tables written for this pack (font57.py 5x7 capitals,
 TINY 3x5 in make_en_pack.py). No fan translation used; English wording is our own reading of
 the Japanese lettering plus the glossary (work/l10n/en/glossary.md).

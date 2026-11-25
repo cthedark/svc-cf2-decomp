@@ -9,7 +9,7 @@
   "cf2hi16"
  ],
  "graphics": [
-  "../work/gfx/ko/pack"
+  "gfx/ko"
  ],
  "name_entry": {
   "compose": "hangul",

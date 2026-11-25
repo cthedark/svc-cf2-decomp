@@ -22,9 +22,9 @@ cmake --build build -j8
 ./build/cf2 --lang lang/en.json --scale 4     # English (lang/ko.json: Korean)
 ```
 
-English and Korean translations are included (`lang/en.json`, `lang/ko.json`). The
-lettering drawn as pictures needs a picture pack built from your ROM once; see
-`docs/l10n.md`, "Included translations".
+English and Korean translations are included: the text (`lang/en.json`, `lang/ko.json`)
+and the lettering drawn as pictures (`lang/gfx/en/`, `lang/gfx/ko/`). See `docs/l10n.md`,
+"Included translations".
 
 On Windows with MSYS2 (`C:\msys64`), double-click `tools\windows\build.cmd`: it builds,
 runs the checks and puts the game in `work\cf2-windows\bin\cf2.exe`.

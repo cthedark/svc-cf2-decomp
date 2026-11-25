@@ -44,7 +44,7 @@ from groups import GROUP  # noqa: E402
 
 EXP = WORK / "export"
 SRC = WORK / "src"
-OUT = WORK / "pack"
+OUT = ROOT / "lang" / "gfx" / "en"
 KEY = (255, 0, 255)
 
 M8 = load_hex8()
@@ -851,7 +851,7 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--no-pack", action="store_true")
     ap.add_argument("--min-frac", type=float, default=0.5)
-    ap.add_argument("--out", default=str(WORK / "pack"))
+    ap.add_argument("--out", default=str(ROOT / "lang" / "gfx" / "en"))
     ap.add_argument("--hires", action=argparse.BooleanOptionalAction, default=True,
                     help="add cf2-gfx/2 hi-res art (S = 4); --no-hires for native art only")
     a = ap.parse_args()
