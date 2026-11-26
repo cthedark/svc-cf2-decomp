@@ -1,6 +1,6 @@
 English | [日本語](README.ja.md) | [한국어](README.ko.md)
 
-# cvs-cf2-decomp
+# svc-cf2-decomp
 
 A native PC version of *SNK vs. Capcom: Card Fighters 2 Expand Edition* (Neo Geo Pocket
 Color, SNK, 2001) for Windows, Linux and macOS, built from your own cartridge image.
