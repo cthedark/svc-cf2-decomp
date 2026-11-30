@@ -4,6 +4,7 @@
 // no MAME code, only the same names so the BSD-3 files compile unchanged.
 #pragma once
 
+#include <bit>
 #include <cstdarg>
 #include <cstdint>
 
@@ -17,7 +18,7 @@ using s32 = std::int32_t;
 using s64 = std::int64_t;
 using offs_t = std::uint32_t;
 
-static_assert(__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__, "PAIR layout assumes a little-endian host");
+static_assert(std::endian::native == std::endian::little, "PAIR layout assumes a little-endian host");
 
 // A 32-bit value viewed as bytes, words or the whole: b.l is bits 0-7, b.h bits 8-15,
 // b.h2 bits 16-23, b.h3 bits 24-31; w.l bits 0-15, w.h bits 16-31.

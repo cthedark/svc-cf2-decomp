@@ -189,7 +189,9 @@ TEST_SUITE(json)
 {
 	Json j;
 	std::string err;
-	CHECK(parse_json(R"({"a": [1, -2.5, true, false, null], "s": "x\"\\\/\n\u00e9\ud83d\ude00", "o": {}})", j, &err));
+	// Not a raw string: MSVC decodes \uXXXX even inside R"(...)" and rejects the lone
+	// surrogates of the JSON escape \ud83d\ude00 (C3850). Same bytes as the raw string.
+	CHECK(parse_json("{\"a\": [1, -2.5, true, false, null], \"s\": \"x\\\"\\\\\\/\\n\\u00e9\\ud83d\\ude00\", \"o\": {}}", j, &err));
 	CHECK(j.type == Json::Object);
 	const Json *a = j.get("a");
 	CHECK(a && a->type == Json::Array && a->array.size() == 5);
