@@ -226,6 +226,15 @@ std::string dir_of(const std::string &path)
 	return s == std::string::npos ? std::string(".") : path.substr(0, s);
 }
 
+// "/x", "\x", "C:/x" or "C:\x".
+bool is_absolute(const std::string &p)
+{
+	if (!p.empty() && (p[0] == '/' || p[0] == '\\'))
+		return true;
+	return p.size() >= 3 && ((p[0] | 0x20) >= 'a' && (p[0] | 0x20) <= 'z') && p[1] == ':' &&
+	       (p[2] == '/' || p[2] == '\\');
+}
+
 bool file_exists(const std::string &path)
 {
 	std::ifstream f(path);
@@ -238,7 +247,9 @@ std::string find_font(const std::string &lang_path, const std::string &font, std
 {
 	const std::string dir = dir_of(lang_path);
 	std::vector<std::string> tries;
-	if (font.find('/') != std::string::npos || font.find(".hex8") != std::string::npos)
+	if (is_absolute(font))
+		tries.push_back(font);
+	else if (font.find('/') != std::string::npos || font.find(".hex8") != std::string::npos)
 		tries.push_back(dir + "/" + font);
 	else
 		tries = { dir + "/../third_party/" + font + "/" + font + ".hex8", dir + "/" + font + ".hex8" };

@@ -288,6 +288,26 @@ class Pseudo(unittest.TestCase):
                     self.assertGreaterEqual(cf2text.measure(first, chain), 6)  # 5 tiles x 1.4 = 7
 
 
+class PackPath(unittest.TestCase):
+    def test_relative_with_slashes(self):
+        self.assertEqual(cf2text.pack_path(ROOT / "third_party/cf2mono8/cf2mono8.hex8", ROOT / "work/l10n"),
+                         "../../third_party/cf2mono8/cf2mono8.hex8")
+
+    def test_other_drive_falls_back_to_absolute(self):
+        # Windows: relpath raises ValueError across drives (CI: repo on D:, temp on C:).
+        def no_relpath(*_):
+            raise ValueError("path is on mount 'D:', start on mount 'C:'")
+        real = cf2text.os.path.relpath
+        cf2text.os.path.relpath = no_relpath
+        try:
+            font = ROOT / "third_party/cf2mono8/cf2mono8.hex8"
+            got = cf2text.pack_path(font, Path(tempfile.gettempdir()))
+        finally:
+            cf2text.os.path.relpath = real
+        self.assertEqual(got, font.resolve().as_posix())
+        self.assertTrue(Path(got).is_absolute())
+
+
 class SharedTables(unittest.TestCase):
     def test_glyph_names_match_charmap(self):
         src = (ROOT / "src/game/l10n_tags.cpp").read_text(encoding="utf-8")

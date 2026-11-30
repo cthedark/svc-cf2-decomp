@@ -24,8 +24,9 @@ The output is made from the game's text, so it stays in work/ (git ignores it).
 """
 import argparse
 import json
-import os
 from pathlib import Path
+
+from cf2text import pack_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -51,7 +52,7 @@ def main():
     out = Path(a.out) if a.out else ROOT / "work/l10n" / ("done-%s.json" % a.mode)
     doc = json.loads(text.read_text(encoding="utf-8"))
     # fonts named by path stay valid from the output's folder
-    doc["fonts"] = [Path(os.path.relpath((text.parent / f).resolve(), out.parent)).as_posix()
+    doc["fonts"] = [pack_path((text.parent / f).resolve(), out.parent)
                     if ("/" in f or f.endswith(".hex8"))
                     else f for f in doc.get("fonts", [])]
     doc["language"] = "qps-done-" + a.mode
@@ -65,7 +66,7 @@ def main():
     if not a.no_names:
         doc["name_entry"] = json.loads(Path(a.names).read_text(encoding="utf-8"))["name_entry"]
     if not a.no_graphics:
-        doc["graphics"] = Path(os.path.relpath(Path(a.graphics).resolve(), out.parent.resolve())).as_posix()
+        doc["graphics"] = pack_path(Path(a.graphics).resolve(), out.parent.resolve())
     out.write_text(json.dumps(doc, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print("%s: %d strings, layout %s, name entry %s, graphics %s" % (
         out, len(doc["strings"]), json.dumps(doc.get("layout")), "yes" if "name_entry" in doc else "no",

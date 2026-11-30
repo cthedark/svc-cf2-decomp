@@ -112,8 +112,7 @@ def main():
             continue
         # a fixed-width label (debug labels) keeps its width in both modes
         strings[key] = transform(key, e["ja"], charmap, chain, a.sync or bool(e.get("fixed")))
-    import os
-    rel = Path(os.path.relpath(font_path, out.parent)).as_posix()
+    rel = cf2text.pack_path(font_path, out.parent)
     doc = {
         "format": "cf2-l10n/1",
         "language": "qps-sync" if a.sync else "qps",

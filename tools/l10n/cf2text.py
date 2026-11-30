@@ -22,9 +22,21 @@ Tokens (tuples):
   ("part",)                        target only, ram.* keys: the piece the game
                                    puts into a string it builds in RAM {part}
 """
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def pack_path(target, folder):
+    """How a language file in FOLDER names TARGET (a font or a picture pack): relative
+    to FOLDER with "/", so packs work on every platform. On Windows, when the two are
+    on different drives there is no relative path: TARGET's absolute path then (the
+    game accepts both)."""
+    try:
+        return Path(os.path.relpath(str(target), str(folder))).as_posix()
+    except ValueError:
+        return Path(target).resolve().as_posix()
 
 END, NEWLINE, SPEAKER, CHOICE2, CHOICE3, YES_NO, YES_NO_NO, MENU = 0x00, 0x0B, 0x08, 0x09, 0x0A, 0x0C, 0x0D, 0x0E
 

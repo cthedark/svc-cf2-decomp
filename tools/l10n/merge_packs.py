@@ -24,10 +24,11 @@ OUT and runs check.py on it (exit code 1 if the merge or the check finds an erro
 import argparse
 import collections
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
+
+from cf2text import pack_path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -114,7 +115,7 @@ def rebase(font, base, out_dir):
     if not ("/" in font or font.endswith((".hex8", ".hexhi"))):
         return font
     # Language files are shared between platforms, so always write "/" (Windows reads it too).
-    return Path(os.path.relpath(str((base / font).resolve()), str(out_dir))).as_posix()
+    return pack_path((base / font).resolve(), out_dir)
 
 
 def coverage(strings, source):
