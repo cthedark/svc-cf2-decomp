@@ -100,6 +100,13 @@ A dated evidence log. Every entry names the method used and a confidence level
   and clang 18, and Windows x86-64 (mingw-w64, run under Wine); all run the same instruction
   counts and generate byte-identical C++. Compilers without musttail use a trampoline.
   MSVC, real Windows and real x86-64 hardware are untested. Confidence: confirmed as stated.
+  - Update (2026-11-24): real Windows x86-64 with the ROM, MSYS2 GCC 16.2: LOCKSTEP OK on
+    `story_duel` and `deck_save`, 72/72 tests. Confidence: confirmed.
+  - Update (2026-11-30): CI runs and passes all six jobs (`.github/workflows/build.yml`)
+    on native x86-64 and arm64 runners, without the ROM: Linux GCC and clang 18, Linux
+    arm64, Windows MSVC 2022 and mingw-w64 (Wine), macOS arm64; `recomp_synth` lockstep
+    with each. Still untested: MSVC with the ROM. Method: GitHub Actions. Confidence:
+    confirmed (`docs/notes-platforms.md`).
 - First readable game code (`docs/notes-game.md`, `src/game/`): string lookup 0x2067FF, text
   renderer 0x205FE2 with all control/insert codes, glyph drawer 0x2459CC, name and card-name
   drawers, and the card record accessors, 16 routines in all, behind an override mechanism

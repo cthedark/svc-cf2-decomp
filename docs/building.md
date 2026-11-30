@@ -8,7 +8,8 @@ its menu, settings and saves): `docs/playing.md`.
 
 - CMake 3.20 or newer (3.24+ to let CMake download SDL3 when it is not installed).
 - A C++20 compiler. Run so far: Apple clang 21, clang 18, GCC 13 and 15, mingw-w64
-  GCC 13. Written for, not yet run: MSVC 2022 (17.x), clang-cl.
+  GCC 13 and 16 (MSYS2), MSVC 2022 (17.14, in CI: everything that needs no ROM). Written
+  for, not yet run: clang-cl.
 - SDL3 for the windowed apps (`ngpc-play`, `cf2`). Optional: without it, and with
   `-DNGPC_FETCH_SDL3=OFF`, only the windowed apps are skipped. A downloaded SDL3 is
   built static, so the programs need no SDL library at run time; a Homebrew or
@@ -83,8 +84,14 @@ build\Release\cf2-verify.exe --rom "rom\<your rom>.ngc" --frames 47400 --input t
 
 SDL3 is fetched unless you point CMake at an installed one (`-DSDL3_DIR=...` or
 vcpkg). MSVC has no guaranteed tail call, so the generated code uses the trampoline
-(`CF2_TAIL_CALLS=AUTO`). clang-cl (`-T ClangCL`) gets musttail. Neither has been run
-yet; CI is the first MSVC build.
+(`CF2_TAIL_CALLS=AUTO`). clang-cl (`-T ClangCL`) gets musttail.
+
+CI (`windows-x64-msvc`, VS 2022 17.14) builds and tests everything that needs no ROM
+with MSVC on every push, including `recomp_synth` (generated code, trampoline, lockstep).
+Not run yet: an MSVC build with your ROM (`cf2.exe`, `cf2-verify`) and clang-cl. One
+MSVC quirk to know when writing tests: it decodes `\uXXXX` escapes even inside raw
+string literals `R"(...)"`, so JSON input that must keep its escapes (a surrogate pair,
+for instance) is written as an ordinary string literal.
 
 ## Windows (x86-64), MSYS2 UCRT64 (native GCC)
 

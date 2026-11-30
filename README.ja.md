@@ -69,7 +69,8 @@ cmake --build build
 クリックします。必要なら CMake と Ninja を MSYS2 に入れ、ビルドとチェックを行い、ゲームを
 `work\cf2-windows\bin\cf2.exe` に置きます(ログ: `work\build-win.log`)。Visual Studio
 2022 でのビルドや Linux・macOS からのクロスビルドは `docs/building.md` を参照してください
-(MSVC ビルドはまだ実行していません)。
+(MSVC では CI がプッシュごとに ROM なしでビルドとテストをしています。ゲーム本体の
+MSVC ビルドはまだ試していません)。
 
 **インストール**(任意): `cmake --install build --prefix <フォルダ>` で
 `<フォルダ>/bin/cf2` と、言語ファイル・画像パック・フォントが `<フォルダ>/share/cf2/` に
@@ -182,7 +183,8 @@ rom/, work/, build/   ROM、ツールの出力、ビルドの出力(いずれも
 - 読みやすいコードはテキストとメニューの仕組み、カード画面まで。対戦ルールと AI はまだ
   リコンパイルした元のコードです。
 - 通信ケーブル対戦(VS. NET)はエミュレートしていません。
-- 未確認: MSVC ビルド、実機デスクトップ上の Linux、macOS と Linux での実際のゲームパッド。
+- 未確認: ゲーム本体の MSVC ビルド(それ以外は CI が MSVC でビルド・テスト)、実機
+  デスクトップ上の Linux、macOS と Linux での実際のゲームパッド。
 - 詳細: `docs/plan.md`(工程ごとの状況)と各 `docs/notes-*.md` の未解決事項。
 
 ## 文書

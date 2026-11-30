@@ -224,5 +224,7 @@ scripted and without a screen (SDL's dummy video and audio drivers: the menu, ke
 rebinding, dropped files, saves and language restarts were driven by scripted key
 presses and checked with screenshots). Since then, real Windows x86-64 with MSYS2 GCC
 16.2: built, all checks passed, the first battle played by hand, with a gamepad. Not yet:
-gamepads on macOS and Linux, Linux on a real desktop, MSVC builds. Details:
+gamepads on macOS and Linux, Linux on a real desktop, the game built with MSVC. Every push
+is also built and tested without the ROM on GitHub's runners: Linux x86-64 (GCC, clang) and
+arm64, Windows (MSVC, and mingw-w64 under Wine) and macOS arm64. Details:
 `docs/notes-platforms.md`.

@@ -244,6 +244,9 @@ runtime_functions.txt + extra_functions.txt. Confidence: confirmed.
 - `[[clang::musttail]]` (or GCC 15 `[[gnu::musttail]]`) guarantees tail jumps between
   routines; MSVC has neither, so there tail jumps may grow the stack (64 MiB fiber stack).
 - x86-64 and Windows fiber code are not run yet.
+  - Update (2026-11-30): both run since: x86-64 natively in CI and on a Windows PC; Windows
+    Fibers under Wine, on real Windows (MSYS2 GCC, full lockstep with the ROM) and with
+    MSVC in CI (`cf2-fiber-test`, `recomp_synth`). See `docs/notes-platforms.md`.
 - Only one recompiled CPU per fiber; any number of machines can each have a `Runtime`.
 
 ### Next steps

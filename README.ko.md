@@ -65,8 +65,8 @@ cmake --build build
 `C:\msys64`에 설치하고, ROM을 `rom\`에 넣은 뒤 `tools\windows\build.cmd`를 더블클릭합니다.
 필요하면 CMake와 Ninja를 MSYS2에 설치하고, 빌드와 검사를 한 뒤, 게임을
 `work\cf2-windows\bin\cf2.exe`에 둡니다(로그: `work\build-win.log`). Visual Studio 2022
-빌드와 Linux·macOS에서의 크로스 빌드는 `docs/building.md`를 보세요(MSVC 빌드는 아직 실행해
-보지 않았습니다).
+빌드와 Linux·macOS에서의 크로스 빌드는 `docs/building.md`를 보세요(MSVC로는 CI가 푸시할
+때마다 ROM 없이 빌드하고 테스트합니다. 게임 본체의 MSVC 빌드는 아직 해 보지 않았습니다).
 
 **설치**(선택): `cmake --install build --prefix <폴더>`로 `<폴더>/bin/cf2`와 함께 언어
 파일, 그림 팩, 글꼴이 `<폴더>/share/cf2/`에 설치됩니다. 빌드 폴더의 `build/cf2`를 바로
@@ -178,8 +178,8 @@ rom/, work/, build/   ROM, 도구 출력, 빌드 출력(모두 git 관리 대상
 - 읽기 쉬운 코드는 텍스트와 메뉴 시스템, 카드 화면까지입니다. 대전 규칙과 AI는 아직
   리컴파일한 원래 코드입니다.
 - 통신 케이블 대전(VS. NET)은 에뮬레이션하지 않습니다.
-- 아직 확인하지 못한 것: MSVC 빌드, 실제 데스크톱의 Linux, macOS와 Linux에서의 실제
-  게임패드.
+- 아직 확인하지 못한 것: 게임 본체의 MSVC 빌드(나머지는 CI가 MSVC로 빌드·테스트), 실제
+  데스크톱의 Linux, macOS와 Linux에서의 실제 게임패드.
 - 자세한 내용: `docs/plan.md`(단계별 상태)와 각 `docs/notes-*.md`의 미해결 사항.
 
 ## 문서

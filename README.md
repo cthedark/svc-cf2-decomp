@@ -63,8 +63,8 @@ cmake --build build
 `C:\msys64`, put the ROM in `rom\`, then double-click `tools\windows\build.cmd`. It
 installs CMake and Ninja into MSYS2 if needed, builds, runs the checks and puts the game in
 `work\cf2-windows\bin\cf2.exe` (log: `work\build-win.log`). Visual Studio 2022 and
-cross-builds from Linux or macOS are described in `docs/building.md` (the MSVC build has not
-been run yet).
+cross-builds from Linux or macOS are described in `docs/building.md` (CI builds and tests
+with MSVC on every push, without the ROM; the game itself is not yet built with MSVC).
 
 **Install** (optional): `cmake --install build --prefix <folder>` gives `<folder>/bin/cf2`
 plus the language files, picture packs and fonts in `<folder>/share/cf2/`. Running
@@ -176,7 +176,8 @@ fonts are in each `third_party/<name>/` folder.
 - Readable code covers the text and menu systems and the card screens; duel rules and AI are
   still the recompiled original.
 - Link-cable play (VS. NET) is not emulated.
-- Not yet tested: MSVC builds, Linux on a real desktop, real gamepads on macOS and Linux.
+- Not yet tested: the game built with MSVC (CI builds and tests everything else with it),
+  Linux on a real desktop, real gamepads on macOS and Linux.
 - Details: `docs/plan.md` (status per phase) and the open issues in each `docs/notes-*.md`.
 
 ## Docs

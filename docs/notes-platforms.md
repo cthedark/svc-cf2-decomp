@@ -394,3 +394,55 @@ for ctest: `C:\Python314\python.exe` (Windows Python, not MSYS2's).
 - Other scripts under `tools/` read and write text with no encoding; on a cp949 (or any
   non-UTF-8) Windows locale they fail once a file holds non-ASCII text. Likely, not run.
 - A gamepad, a full playthrough, and the MSVC build on real Windows.
+
+## 2026-11-30: first CI runs (GitHub Actions), MSVC and clang fixes
+
+Host: GitHub-hosted runners (runner 2.338.2) for the six jobs in
+`.github/workflows/build.yml`, on the GitHub copy of the repository. None has the ROM:
+they build the tools, runtime and tests, run ctest (including `recomp_synth`, generated
+code from a cartridge of our own code, in lockstep) and `cf2-fiber-test`. Seen in logs:
+`windows-2022` (Windows Server 2022, VS 2022 Enterprise, MSVC 19.44.35230, MSBuild 17.14)
+and `ubuntu-24.04` (clang 18.1.3 with libstdc++ 14).
+
+First run (commit 8184d4f): two jobs failed, both compile errors no earlier compiler had
+shown.
+
+- `windows-x64-msvc`, the first MSVC compile of this code:
+  - `src/cpu/tlcs900/mame_compat.h` used `__BYTE_ORDER__` (GCC/clang only; C2065 in all
+    three TLCS-900 files). Fix: `std::endian` from `<bit>`.
+  - `tools/l10n/tests/test_l10n.cpp`: MSVC decodes `\uXXXX` escapes inside raw string
+    literals and rejected the lone surrogates of the JSON test's emoji escape (C3850).
+    Fix: an ordinary string literal, the same 80 bytes. Three other tests keep raw strings
+    with ordinary escapes (`cf2-menu-tests`, `src/hires/text_tests.cpp`,
+    `tests/test_name_entry.cpp`); MSVC compiles them, but their JSON readers then get the
+    characters, not the escapes. Likely; not changed.
+  Commit 694cc2f. Confidence: confirmed (CI log, then a green run).
+- `linux-x64-clang`: `cf2::game::l10n::Json` held its members as
+  `std::vector<std::pair<std::string, Json>>` inside `Json`; a pair of the still
+  incomplete `Json` is undefined, clang with libstdc++ rejects it (GCC accepts it).
+  Reproduced with clang 18.1.3 and libstdc++ 13 before the fix. Fix: a `JsonMember`
+  struct with the same `first`/`second` names. Commit f148e51. Confidence: confirmed.
+
+Second run: `windows-x64-msvc` compiled, and one test failed:
+
+- `test_pseudo`: `os.path.relpath` raises on Windows when the paths are on different
+  drives (the runner's checkout on D:, the test's temp folder on C:). Fix:
+  `cf2text.pack_path` (relative with "/", absolute across drives) in `pseudo.py`,
+  `done_pack.py` and `merge_packs.py`; `find_font` in `src/game/l10n.cpp` now accepts an
+  absolute font path. Commit e6feda0. Confidence: confirmed.
+
+Also: `actions/checkout@v4` ran on the deprecated Node 20 (a warning on every job);
+now `actions/checkout@v6` (Node 24, runner 2.329.0+). Commit 2e5b27c.
+
+Then all six jobs passed (user report, run with 2e5b27c). Confidence: confirmed.
+
+What this settles from the earlier "Untested" lists: MSVC compiles and passes everything
+that needs no ROM, including generated code with the trampoline and Windows Fibers; real
+x86-64 CPUs (the Linux and Windows runners, and the 2026-11-24 PC run) and real arm64
+Linux (`ubuntu-24.04-arm`).
+
+### Still open
+
+- MSVC with the ROM: the game's generated code, `cf2.exe`, the lockstep scripts, and
+  the `/STACK` option under `cf2-hires-check`.
+- clang-cl; Linux on a real desktop; gamepads on macOS and Linux; Windows on arm64.
