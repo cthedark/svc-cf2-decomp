@@ -1,13 +1,19 @@
 # Phase 4: static recompiler (cf2-recomp), its runtime and the apps built on
 # generated code (cf2, cf2-verify). Included from the top-level CMakeLists.txt.
 #
+# The game's code, recompiled to C++, is committed in src/recompiled/: cf2 and the
+# tools that run the game build from it, no ROM needed (CF2_BUILD_GAME, on by
+# default). The ROM is still needed to run them: they read its graphics, text and
+# sound, and check its code bytes against the build.
+#
 #   cmake -S . -B work/build-recomp -DCF2_ROM="rom/<your rom>.ngc"
 #
-# Without CF2_ROM only the tool and the runtime library are built. With it,
-# cf2-recomp runs at build time and writes the generated C++ into
-# <build dir>/generated/ (never into the source tree).
+# With CF2_ROM, cf2-recomp runs at build time instead and writes the C++ into
+# <build dir>/generated/. With the default options that output must equal
+# src/recompiled/: ctest "recompiled_current" checks it, and the target
+# "update-recompiled" copies it there (after a change to config/ or hooks.txt).
 
-set(CF2_ROM "" CACHE FILEPATH "Cartridge image to recompile (enables cf2 and cf2-verify)")
+set(CF2_ROM "" CACHE FILEPATH "Cartridge image to regenerate the recompiled code from (default: the committed src/recompiled)")
 set(CF2_GEN_UNITS 48 CACHE STRING "Number of generated C++ files (parallel compile units)")
 set(CF2_GEN_OPT "-O1" CACHE STRING "Optimisation flags for the generated code")
 option(CF2_READABLE "Generate readable code: handler bodies inlined as C++, batched fast blocks" OFF)
@@ -78,6 +84,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   target_compile_options(cf2-recomp PRIVATE -Wall -Wextra)
 endif()
 
+set(CF2_RECOMPILED_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/recompiled)
+set(_cf2_have_gen OFF)
 if(CF2_ROM)
   get_filename_component(_cf2_rom "${CF2_ROM}" ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR})
   if(NOT EXISTS "${_cf2_rom}")
@@ -130,6 +138,26 @@ if(CF2_ROM)
     DEPENDS ${_cf2_recomp} ${_cf2_rom} ${_cf2_fn_deps}
     COMMENT "cf2-recomp: generating C++ from ${_cf2_rom}"
     VERBATIM)
+  set(_cf2_have_gen ON)
+  # The committed copy (src/recompiled) is made with the default options.
+  if(CF2_GEN_UNITS EQUAL 48 AND NOT CF2_READABLE AND NOT CF2_EXTRA_FUNCTIONS)
+    set(_cf2_sync -DFROM=${_cf2_gen_dir} -DTO=${CF2_RECOMPILED_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/recompiled.cmake)
+    add_custom_target(update-recompiled
+      COMMAND ${CMAKE_COMMAND} -DMODE=update ${_cf2_sync}
+      DEPENDS ${_cf2_gen_srcs} ${_cf2_gen_dir}/cf2_gen.h
+      COMMENT "Copying the regenerated C++ into src/recompiled"
+      VERBATIM)
+    add_test(NAME recompiled_current COMMAND ${CMAKE_COMMAND} -DMODE=check ${_cf2_sync})
+  endif()
+elseif(CF2_BUILD_GAME AND EXISTS ${CF2_RECOMPILED_DIR}/cf2_gen.h)
+  # No ROM: the committed C++ (same files as cf2-recomp writes).
+  set(_cf2_gen_dir ${CF2_RECOMPILED_DIR})
+  file(GLOB _cf2_gen_srcs CONFIGURE_DEPENDS ${_cf2_gen_dir}/cf2_gen_*.cpp)
+  list(SORT _cf2_gen_srcs)
+  set(_cf2_have_gen ON)
+endif()
+
+if(_cf2_have_gen)
   add_library(cf2_gen STATIC ${_cf2_gen_srcs})
   target_include_directories(cf2_gen PUBLIC ${_cf2_gen_dir})
   target_link_libraries(cf2_gen PUBLIC cf2_rt)

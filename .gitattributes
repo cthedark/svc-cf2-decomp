@@ -1,3 +1,6 @@
 # Line endings that must survive a Windows checkout (core.autocrlf=true)
 tools/windows/build-msys2.sh text eol=lf
 tools/windows/build.cmd text eol=crlf
+
+# The recompiled game code (src/recompiled/README.md): collapsed in GitHub diffs and stats
+src/recompiled/** linguist-generated=true

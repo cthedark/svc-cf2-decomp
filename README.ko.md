@@ -11,13 +11,23 @@
   <img src="docs/game-ko-2.png" alt="카드 배틀(한국어)" width="48%">
 </p>
 
-빌드할 때 게임의 TLCS-900/H 기계어를 C++로 변환(정적 리컴파일)하고, 일반 프로그램
-`cf2`로 컴파일합니다. 원작과 똑같이 플레이할 수 있고, 영어·한국어 번역, 업스케일 렌더러
+게임의 TLCS-900/H 기계어를 C++로 변환(정적 리컴파일, `src/recompiled/`)하고, 일반
+프로그램 `cf2`로 컴파일합니다. 원작과 똑같이 플레이할 수 있고, 영어·한국어 번역, 업스케일 렌더러
 (2~8배), 세이브, 게임패드, 게임 내 설정 메뉴를 갖추고 있습니다. 게임의 일부는 읽기 쉬운
 C++로 다시 쓰는 중이며, 다시 쓴 부분은 하나하나 원래 코드와 대조해 검증합니다.
 
-이 저장소에는 ROM, BIOS, 게임 코드가 들어 있지 않습니다. 카트리지 이미지는 직접 준비해야
-합니다.
+이 저장소와 배포 패키지에는 ROM, BIOS, 게임 소재가 들어 있지 않습니다. 그래픽, 텍스트,
+음악, 효과음은 `cf2`가 실행할 때 가지고 있는 카트리지 이미지에서 읽어 옵니다. 게임 코드는
+C++로 리컴파일한 형태(`src/recompiled/`)로 들어 있습니다.
+
+## 내려받아 플레이하기
+
+컴파일러는 필요 없습니다. [Releases](https://github.com/cthedark/svc-cf2-decomp/releases) 페이지에서 사용하는 시스템용
+패키지를 내려받으세요: Windows(x64), macOS(Apple 실리콘), Linux(x64, arm64). 커밋마다 만든
+빌드도 Actions 탭의 각 실행에 첨부되어 있습니다. 압축을 풀고 `bin/cf2`(Windows에서는
+`bin\cf2.exe`)를 실행합니다. macOS에서는 프로그램에 서명이 없으므로, 먼저 압축을 푼 폴더에서
+`xattr -dr com.apple.quarantine .`을 실행하세요. 그다음 ROM(아래)을 창에 끌어다 놓거나 O 키를
+눌러 고르면 됩니다. 자세한 내용은 패키지의 `README.txt`를 보세요.
 
 ## 필요한 것
 
@@ -31,21 +41,23 @@ C++로 다시 쓰는 중이며, 다시 쓴 부분은 하나하나 원래 코드�
   | SHA-1 | `2c4fc8594f8ba2bf39e62fe8bcb79fc2df5a83b6` |
 
   `rom/`에 넣으세요(git 관리 대상 아님). BIOS는 필요 없습니다(본체 BIOS는 에뮬레이션합니다).
-- **C++20 컴파일러, CMake 3.20 이상(SDL3를 자동으로 내려받으려면 3.24 이상), Python 3**
+- **직접 빌드할 때: C++20 컴파일러, CMake 3.20 이상(SDL3를 자동으로 내려받으려면 3.24 이상), Python 3**
   (검사와 도구용. 그림 도구에만 Pillow와 numpy가 필요합니다).
 - **SDL3**(게임 창). 설치되어 있지 않으면 CMake가 내려받아 빌드합니다.
 
 ## 빌드와 플레이
 
-빌드는 ROM을 읽어 약 28MB의 C++ 코드를 빌드 폴더에 생성한 뒤 컴파일합니다(처음에는 몇 분
-걸립니다). 생성된 코드와 완성된 `cf2`에는 ROM에서 나온 코드가 들어 있으니 다른 사람에게
-배포하지 마세요.
+빌드는 `src/recompiled/`에 있는 게임의 리컴파일된 코드(약 29MB의 C++)를 컴파일합니다(처음에는
+몇 분 걸립니다). 빌드에는 ROM이 필요 없고, 플레이할 때만 필요합니다.
+`-DCF2_ROM="rom/<your rom>.ngc"`를 주면 대신 ROM에서 그 코드를 다시 생성하고
+`src/recompiled/`와 같은지 확인합니다(`config/`나 `src/game/hooks.txt`를 바꿨을 때만 필요합니다.
+`docs/building.md` 참고).
 
 **macOS**(Homebrew):
 
 ```
 brew install cmake sdl3
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew -DCF2_ROM="rom/<your rom>.ngc"
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew
 cmake --build build -j8
 ./build/cf2
 ```
@@ -56,7 +68,7 @@ cmake --build build -j8
 sudo apt-get install build-essential cmake ninja-build python3 libasound2-dev libpulse-dev \
   libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
   libxkbcommon-dev libwayland-dev libegl-dev libgl-dev
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCF2_ROM="rom/<your rom>.ngc"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/cf2
 ```

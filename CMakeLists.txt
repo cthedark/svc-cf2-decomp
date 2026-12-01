@@ -23,6 +23,7 @@ elseif(APPLE)
 endif()
 
 option(NGPC_BUILD_PLAY "Build the SDL3 frontend (ngpc-play)" ON)
+option(CF2_BUILD_GAME "Build cf2 and the tools that run the game, from the recompiled code in src/recompiled (regenerated instead when CF2_ROM is set)" ON)
 
 # Third-party: superzazu/z80 (MIT), unmodified.
 add_library(z80 STATIC third_party/z80/z80.c)
@@ -86,7 +87,8 @@ add_test(NAME dma_clocks_prescaler COMMAND ngpc-tests dma_clocks_prescaler)
 add_test(NAME dma_latched_request COMMAND ngpc-tests dma_latched_request)
 add_test(NAME raster_hpos COMMAND ngpc-tests raster_hpos)
 
-# Phase 4: static recompiler, runtime and the cf2 / cf2-verify apps (-DCF2_ROM=...).
+# Phase 4: static recompiler, runtime and the cf2 / cf2-verify apps (from src/recompiled,
+# or regenerated with -DCF2_ROM=...).
 include(src/recomp/recomp.cmake)
 
 # Phase 6: localisation tools, loader and tests (l10n worker).

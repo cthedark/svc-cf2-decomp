@@ -124,10 +124,23 @@ void Overlay::draw(SDL_Renderer *ren, uint64_t now_ns)
 			SDL_RenderDebugText(ren, x0, H - lh - 2, ascii(footer).c_str());
 		}
 	}
-	// messages: bottom left, over the picture
-	float y = H - (kChar + 4) * float(m_messages.size()) - (open ? kChar * 2 + 6 : 2);
+	// messages: bottom left, over the picture; a long one wraps at the window's edge
+	// (at a space when there is one)
+	const size_t cols = size_t(std::max(10.0f, (W - 6) / kChar));
+	std::vector<std::string> lines;
 	for (const Message &m : m_messages) {
-		const std::string t = ascii(m.text);
+		std::string t = ascii(m.text);
+		while (t.size() > cols) {
+			size_t cut = t.rfind(' ', cols);
+			if (cut == std::string::npos || cut < cols / 2)
+				cut = cols;
+			lines.push_back(t.substr(0, cut));
+			t = t.substr(cut < t.size() && t[cut] == ' ' ? cut + 1 : cut);
+		}
+		lines.push_back(t);
+	}
+	float y = H - (kChar + 4) * float(lines.size()) - (open ? kChar * 2 + 6 : 2);
+	for (const std::string &t : lines) {
 		SDL_SetRenderDrawColor(ren, 0, 0, 0, 180);
 		SDL_FRect r{ 0, y - 2, float(t.size()) * kChar + 6, kChar + 4 };
 		SDL_RenderFillRect(ren, &r);

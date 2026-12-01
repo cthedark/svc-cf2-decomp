@@ -4,7 +4,7 @@
 #   cf2_game (+= text_records)  draw records the text engine's pack path fills
 #   cf2_hires_text              hi-res fonts, the text layer, the stub compositor
 #   cf2-hires-text-tests        ROM-free tests (records, font, rasteriser, stub)
-#   cf2-hires-text-shot         native / nearest / hi-res text frames (needs CF2_ROM)
+#   cf2-hires-text-shot         native / nearest / hi-res text frames (needs the game code)
 
 target_sources(cf2_game PRIVATE src/hires/text_records.cpp)
 
@@ -44,7 +44,7 @@ if(TARGET cf2-hires-check)
   target_link_libraries(cf2-hires-check PRIVATE cf2_hires_text_art)
 endif()
 
-if(CF2_ROM)
+if(TARGET cf2_gen)
   add_executable(cf2-hires-text-shot src/hires/text_shot.cpp)
   target_link_libraries(cf2-hires-text-shot PRIVATE cf2_hires_text ngpc cf2_gen cf2_rt)
   if(TARGET cf2hires)

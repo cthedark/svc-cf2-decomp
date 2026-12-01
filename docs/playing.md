@@ -6,14 +6,27 @@ build is in `docs/building.md`; translators read `docs/l10n.md`.
 
 ## What you need
 
-- **Your own cartridge image** of *Card Fighters 2 Expand Edition* (Japan), a `.ngc` file.
-  This project contains no game data. The image must be the one `cf2` is built from: the
-  build turns the game's code into C++ (`-DCF2_ROM=...`), and at run time `cf2` reads the
-  game's pictures, text and cards from the same file. `cf2` checks this and tells you
-  when the file is a different one.
-- A build of `cf2` made from that image (below). The built program contains code
-  generated from your cartridge, so it is for your own use: do not share the binary.
+- **Your own cartridge image** of *Card Fighters 2 Expand Edition* (Japan), a `.ngc` file
+  of 2,097,152 bytes, CRC32 `CCBCFDA7`. This project contains no game assets: `cf2` reads
+  the game's pictures, text, cards, music and sound from that file while it runs. `cf2`
+  holds the game's code, recompiled to C++ (`src/recompiled/`), and checks that the file
+  has the same code bytes; another dump, region or a patched image is refused.
+- `cf2` itself: a download (below), or a build of your own.
 - Optional: a gamepad (anything SDL3 knows: Xbox, PlayStation, Switch Pro, most USB pads).
+
+## Download
+
+Packages for Windows (x64), macOS (Apple silicon) and Linux (x64, arm64) are on the
+[Releases](https://github.com/cthedark/svc-cf2-decomp/releases) page; every commit's builds are also attached to its run
+on the Actions tab. Each holds `bin/cf2` (`bin\cf2.exe`), `share/cf2/` (languages,
+picture packs, fonts), this guide and a `README.txt`. Unpack it anywhere and start
+`bin/cf2`.
+
+- Windows: a single static `.exe`, no installer and no DLLs.
+- macOS: not signed or notarized. Before the first start, run
+  `xattr -dr com.apple.quarantine .` in the unpacked folder.
+- Linux: needs a distribution as new as Ubuntu 24.04 (glibc 2.39); X11 or Wayland and
+  ALSA or PulseAudio are loaded at run time.
 
 ## Build, install, run
 
@@ -23,7 +36,7 @@ macOS (Homebrew):
 
 ```
 brew install cmake sdl3
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew -DCF2_ROM="rom/<your rom>.ngc"
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew
 cmake --build build -j8
 cmake --install build --prefix "$HOME/Games/cf2"
 "$HOME/Games/cf2/bin/cf2"
@@ -35,7 +48,7 @@ Linux (Ubuntu 24.04; SDL3 is downloaded and built by CMake):
 sudo apt-get install build-essential cmake ninja-build libasound2-dev libpulse-dev \
   libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
   libxkbcommon-dev libwayland-dev libegl-dev libgl-dev
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCF2_ROM="rom/<your rom>.ngc"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 cmake --install build --prefix "$HOME/.local"
 ~/.local/bin/cf2
@@ -44,7 +57,7 @@ cmake --install build --prefix "$HOME/.local"
 Windows (Visual Studio 2022, from a Developer Command Prompt):
 
 ```
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCF2_ROM="rom\<your rom>.ngc"
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release --parallel
 cmake --install build --config Release --prefix "%USERPROFILE%\Games\cf2"
 "%USERPROFILE%\Games\cf2\bin\cf2.exe"
@@ -67,7 +80,8 @@ too. `CF2_DATA_DIR=DIR` adds a folder to look in first.
 
 ## First launch
 
-Start `cf2`. Then either drop your `.ngc` file on the window, or start it once with
+Start `cf2`. Then either drop your `.ngc` file on the window, press O (or Enter, or
+click) to choose it in a file dialog, or start it once with
 `cf2 --rom "path/to/your rom.ngc"`. The ROM path is remembered, so next time `cf2` alone
 starts the game. Dropping another file on the window switches to it.
 
@@ -196,10 +210,10 @@ while you do.
 
 ## Troubleshooting
 
-- **"This ROM is not the one this cf2 was built from"**: `cf2` was built from another
-  file (or another dump). Use the same file you gave `-DCF2_ROM` when building, or
-  rebuild with yours. `--interpreter` runs any NGPC image slowly through the CPU
-  interpreter (no languages).
+- **"Not the ROM cf2 needs"**: the file is not the Japanese *Expand Edition* that
+  `src/recompiled/` was made from (a different dump, region, or a patched or translated
+  image). Check it with `tools/rominfo.py`: CRC32 `CCBCFDA7`. `--interpreter` runs any
+  NGPC image through the CPU interpreter (no languages).
 - **"language ... not found"**: the language files are looked for in `lang/` under the
   folders `cf2 --paths` lists. Install with `cmake --install`, run from the build folder,
   or give a path: `--lang path/to/file.json`.

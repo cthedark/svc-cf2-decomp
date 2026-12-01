@@ -1,7 +1,7 @@
 # cf2, the player app (src/apps/cf2): settings file, input bindings and gamepads,
 # crash-safe saves, the in-game menu and frame pacing; install rules for players.
 # Included from the top-level CMakeLists.txt after the targets it extends (cf2 is
-# created in src/recomp/recomp.cmake when CF2_ROM is set). See docs/playing.md.
+# created in src/recomp/recomp.cmake from the recompiled code). See docs/playing.md.
 
 # The parts without SDL, and their ROM-free tests.
 add_library(cf2app_core STATIC src/apps/cf2/config.cpp src/apps/cf2/fileutil.cpp src/apps/cf2/savefile.cpp)
@@ -41,7 +41,8 @@ endif()
 #   DIR/share/cf2/lang/*.json and lang/gfx/ (picture packs),
 #   DIR/share/cf2/third_party/{cf2mono8,cf2hi16}/ (fonts + licenses)
 #   DIR/share/doc/cf2/playing.md
-# cf2 holds code generated from your ROM: it is for your own use, not for sharing.
+# cf2 holds the recompiled game code but none of the game's assets: it reads
+# graphics, text and sound from the player's own ROM.
 foreach(_t cf2 ngpc-play)
   if(TARGET ${_t})
     install(TARGETS ${_t} RUNTIME DESTINATION bin)

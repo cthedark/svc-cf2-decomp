@@ -5,7 +5,7 @@
 #   cf2gfx         override packs: reader and renderer-side tile substitution
 #   cf2-gfx-tests  ROM-free tests of cf2gfx and the name entry model
 #   cf2-gfx-scan   interpreter run: screen samples for the inventory, pack shots
-#   cf2-gfx-shot   the same on the recompiled game, with --lang (needs CF2_ROM)
+#   cf2-gfx-shot   the same on the recompiled game, with --lang (needs the game code)
 
 add_library(cf2gfx STATIC src/gfx/pack.cpp src/gfx/override.cpp)
 target_include_directories(cf2gfx PUBLIC src)
@@ -26,7 +26,7 @@ endforeach()
 add_executable(cf2-gfx-scan tools/gfx/shot/main.cpp)
 target_link_libraries(cf2-gfx-scan PRIVATE cf2gfx ngpc)
 
-if(CF2_ROM)
+if(TARGET cf2_gen)
   add_executable(cf2-gfx-shot tools/gfx/shot/main.cpp)
   target_compile_definitions(cf2-gfx-shot PRIVATE CF2_GFX_RECOMP)
   target_link_libraries(cf2-gfx-shot PRIVATE cf2gfx ngpc cf2_gen cf2_rt)

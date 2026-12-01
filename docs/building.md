@@ -14,14 +14,16 @@ its menu, settings and saves): `docs/playing.md`.
   `-DNGPC_FETCH_SDL3=OFF`, only the windowed apps are skipped. A downloaded SDL3 is
   built static, so the programs need no SDL library at run time; a Homebrew or
   distribution SDL3 is linked as a shared library.
-- Your own ROM for anything recompiled (`-DCF2_ROM=...`). Never needed for the tool,
-  the runtime or the tests.
+- No ROM to build. `cf2` and the tools that run the game compile from the game's
+  recompiled code committed in `src/recompiled/`; they need the ROM only to run. Your ROM
+  (`-DCF2_ROM=...`) is needed only to regenerate that code (below).
 
 ## Options
 
 | Option | Default | What it does |
 |---|---|---|
-| `CF2_ROM` | empty | Cartridge to recompile. Enables the generated code, `cf2` and `cf2-verify`. |
+| `CF2_BUILD_GAME` | ON | Build `cf2`, `cf2-verify` and the other tools that run the game, from `src/recompiled/`. OFF: only the tools, runtime and tests. |
+| `CF2_ROM` | empty | Regenerate the game's C++ from this cartridge instead of using `src/recompiled/`, and check that the two match (ctest `recompiled_current`). |
 | `NGPC_BUILD_PLAY` | ON | Build `ngpc-play` (needs SDL3). |
 | `NGPC_FETCH_SDL3` | ON | If SDL3 is not installed, download SDL3 3.4.18 (SHA-256 pinned) and build it static. |
 | `CF2_TAIL_CALLS` | AUTO | Tail jumps between generated routines: `AUTO` (musttail if the compiler guarantees it, else a trampoline), `MUSTTAIL` (fail without it), `TRAMPOLINE` (always). |
@@ -97,8 +99,9 @@ for instance) is written as an ordinary string literal.
 
 With MSYS2 installed (default `C:\msys64`; set `MSYS2_ROOT` otherwise), double-click
 `tools\windows\build.cmd`. It installs `cmake` and `ninja` into UCRT64 with pacman if they
-are missing, builds from the first `rom\*.ngc` into `work\build-win`, installs to
-`work\cf2-windows`, then runs `ctest` and both `cf2-verify` scripts. Log:
+are missing, builds into `work\build-win`, installs to `work\cf2-windows`, then runs
+`ctest`. With a ROM in `rom\` (the first `*.ngc`) it also regenerates the code from it,
+checks `src/recompiled` (ctest `recompiled_current`) and runs both `cf2-verify` scripts. Log:
 `work\build-win.log`. Game: `work\cf2-windows\bin\cf2.exe` (static; no DLLs needed). By
 hand, from a UCRT64 shell: `tools/windows/build-msys2.sh`. First run: GCC 16.2, 2026-11-24.
 
@@ -126,10 +129,29 @@ gives `DIR/bin/cf2` and `DIR/bin/ngpc-play` (`.exe` on Windows), `DIR/share/cf2/
 (language files), `DIR/share/cf2/third_party/cf2mono8` and `cf2hi16` (fonts with their
 licenses) and `DIR/share/doc/cf2/playing.md`. `cf2` finds `lang/` and the fonts in
 `../share/cf2` next to itself, next to itself, or in the source tree (a build-folder
-run), so a build folder works without installing. Without `CF2_ROM` only `ngpc-play`
-is installed. The installed `cf2` contains code generated from your ROM: keep it to
-yourself. On Windows, `cf2.exe` is a window program (no console window); its messages
+run), so a build folder works without installing. The installed `cf2` holds the game's
+recompiled code but none of its assets: players add their own ROM. CI packages exactly
+this install, without `ngpc-play` (`.github/workflows/build.yml`). On Windows, `cf2.exe` is a window program (no console window); its messages
 go to `cf2.log` in the settings folder, and to the console when started from one.
+
+## Regenerating src/recompiled
+
+`src/recompiled/` is `cf2-recomp`'s output for your ROM with the default options (48
+units, `CF2_READABLE` off, no `CF2_EXTRA_FUNCTIONS`). It changes when
+`config/functions.txt`, `config/runtime_functions.txt`, `src/game/hooks.txt` or the
+recompiler change. Then, with the ROM:
+
+```
+cmake -S . -B build -DCF2_ROM="rom/<your rom>.ngc"
+cmake --build build --target update-recompiled
+ctest --test-dir build -R recompiled_current
+```
+
+and commit the changed files with the change that caused them. Every build with
+`CF2_ROM` and the default options has the ctest `recompiled_current`, which fails when
+the committed copy differs from what the ROM gives (line ends are ignored, as a Windows
+checkout has CRLF). The output does not depend on the host or compiler: Linux GCC and
+Windows MinGW GCC wrote identical files (2026-11-30, `docs/notes-platforms.md`).
 
 ## Checking a build
 

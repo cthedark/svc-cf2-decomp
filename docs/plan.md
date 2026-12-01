@@ -39,14 +39,22 @@ and menus.
 
 - Committed translations: `lang/en.json`, `lang/ko.json` and their picture packs
   `lang/gfx/en/`, `lang/gfx/ko/` (see Decisions, 2026-11-24).
-- Never committed: the ROM, BIOS, IPS patch, extracted assets, generated code, traces,
-  upscaled art (see `.gitignore`).
+- Never committed: the ROM, BIOS, IPS patch, extracted assets, traces, upscaled art (see
+  `.gitignore`).
 - Committed: original code, third-party code with compatible licenses and their notices,
-  and facts about the ROM (addresses, formats, function names, hashes).
-- The build reads the user's own ROM to produce assets and generated code.
+  facts about the ROM (addresses, formats, function names, hashes), and the game's code
+  recompiled to C++ (`src/recompiled/`, since 2026-11-30; see Decisions).
+- Players supply their own ROM: `cf2` reads the game's assets from it at run time and
+  checks its code bytes. The asset tools (extraction, hi-res packs) read it too.
 
 ## Decisions (defaults; can be changed)
 
+- Distribution (2026-11-30, user decision): the game's recompiled C++ is committed in
+  `src/recompiled/`, and CI publishes ready-to-play `cf2` packages (GitHub Releases on
+  `v*` tags, workflow artifacts on every push). Neither holds the game's assets: `cf2`
+  reads them from the player's own ROM. This follows the established practice of
+  decompilation and recompilation projects. Before it, the generated code was never
+  committed and each user built `cf2` from their own ROM.
 - Phase 6a status (2026-11-23): done for every screen the scripts and the bot reach. The
   done test (`docs/done-test.md`, 28 scripts + bot runs, 3.8 M frames) finds no Japanese
   under the pseudo-locale and pseudo picture pack except kana names in saves made without

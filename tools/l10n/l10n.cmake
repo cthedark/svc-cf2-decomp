@@ -3,7 +3,7 @@
 #
 #   cf2-l10n-probe   records where the game draws text (interpreter, no generated code)
 #   cf2-l10n-tests   ROM-free tests: JSON reader, tag parser, font, layout, loader, hooks
-#   cf2-l10n-shot    headless run of the recompiled game with a language, PNG frames (needs CF2_ROM)
+#   cf2-l10n-shot    headless run of the recompiled game with a language, PNG frames (needs the game code)
 
 # The loader is part of the readable game code: src/game/text*.cpp call its hooks.
 target_sources(cf2_game PRIVATE src/game/l10n.cpp src/game/l10n_json.cpp src/game/l10n_tags.cpp
@@ -32,7 +32,7 @@ if(Python3_FOUND)
   add_test(NAME l10n_merge_py COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/l10n/test_merge_packs.py)
 endif()
 
-if(CF2_ROM)
+if(TARGET cf2_gen)
   add_executable(cf2-l10n-shot tools/l10n/shot/main.cpp)
   target_link_libraries(cf2-l10n-shot PRIVATE ngpc cf2_gen cf2_rt)
   # done-test worker: leftover-Japanese detector (docs/done-test.md); cf2gfx is defined in gfx.cmake

@@ -1,0 +1,6 @@
+seeds read: 3595 (6 outside ROM skipped)
+run-time entries read: 838 (424 not inside a routine became routines)
+routines: 4037 (24 added from static call targets, 0 seeds that did not decode dropped)
+instructions emitted (with overlap): 91842
+distinct instruction starts: 82020
+generated source bytes: 29534016 in 48 units

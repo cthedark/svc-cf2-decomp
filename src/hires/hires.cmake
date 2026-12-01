@@ -4,7 +4,7 @@
 #   cf2hires          the per-line record, filters, pack art and the renderer
 #   cf2-hires-tests   ROM-free tests (synthetic VRAM)
 #   cf2-hires-check   recompiled game, headless: exactness check, line-record
-#                     measurements, timing and screenshots (needs CF2_ROM)
+#                     measurements, timing and screenshots (needs the game code)
 
 add_library(cf2hires STATIC src/hires/record.cpp src/hires/art.cpp src/hires/png.cpp src/hires/filter.cpp
             src/hires/render.cpp)
@@ -24,7 +24,7 @@ foreach(_s hires_record hires_exact hires_exact_overrides hires_filter hires_net
   add_test(NAME ${_s} COMMAND cf2-hires-tests ${_s})
 endforeach()
 
-if(CF2_ROM)
+if(TARGET cf2_gen)
   add_executable(cf2-hires-check src/apps/cf2-hires-check/main.cpp)
   target_link_libraries(cf2-hires-check PRIVATE cf2hires cf2gfx ngpc cf2_gen cf2_rt)
 endif()

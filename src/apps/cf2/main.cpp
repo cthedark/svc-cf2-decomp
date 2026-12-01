@@ -71,6 +71,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -224,6 +225,9 @@ std::vector<LangChoice> list_languages(const Paths &p, const std::string &curren
 		out.push_back({ current, u8string(u8path(current).filename()) });
 	return out;
 }
+
+// The cartridge this build needs, for messages (src/recompiled/README.md).
+const char *const kRomNeeded = "SNK vs. Capcom - Card Fighters 2 - Expand Edition (Japan), CRC32 CCBCFDA7";
 
 // Does this ROM hold the code this build was generated from? (as Runtime::attach checks)
 bool rom_matches_build(const std::vector<uint8_t> &rom)
@@ -547,10 +551,10 @@ private:
 	float drc_min = 1, drc_max = 1;
 
 	uint64_t now() const { return SDL_GetTicksNS(); }
-	void message(const std::string &s)
+	void message(const std::string &s, uint64_t duration_ns = 3000000000ull)
 	{
 		log(s);
-		ov.show_message(s, now());
+		ov.show_message(s, now(), duration_ns);
 	}
 	bool start_session();
 	void end_session();
@@ -564,6 +568,13 @@ private:
 	void open_menu(bool open);
 	void handle_menu_event(const SDL_Event &ev);
 	void handle_drop(const std::string &path);
+	// "Choose the ROM": SDL's file dialog. Its callback may run on another thread,
+	// so it only stores the path; the main loop takes it (take_chosen_rom).
+	std::mutex chosen_mutex;
+	std::string chosen_rom;
+	bool choosing = false;  // a dialog is open (main thread only)
+	void choose_rom();
+	void take_chosen_rom();
 	void draw();
 	void push_ui_events();
 };
@@ -617,7 +628,7 @@ bool App::start_session()
 {
 	session_error.clear();
 	if (cfg.rom.empty()) {
-		session_error = "Drop your Card Fighters 2 ROM on this window";
+		session_error = "Drop your Card Fighters 2 ROM on this window, or press O to choose it";
 		return false;
 	}
 	std::vector<uint8_t> rom;
@@ -626,7 +637,8 @@ bool App::start_session()
 		return false;
 	}
 	if (!ro.interpreter && !rom_matches_build(rom)) {
-		session_error = "This ROM is not the one this cf2 was built from: " + u8string(u8path(cfg.rom).filename());
+		session_error = "Not the ROM cf2 needs: " + u8string(u8path(cfg.rom).filename()) + ". It needs " + kRomNeeded +
+		                ". Press O to choose another";
 		return false;
 	}
 	ngpc::Options opt;
@@ -695,13 +707,49 @@ void App::handle_drop(const std::string &path)
 		return;
 	}
 	if (!ro.interpreter && !rom_matches_build(bytes)) {
-		message("not the ROM this cf2 was built from: " + u8string(u8path(path).filename()));
+		message("not the ROM cf2 needs: " + u8string(u8path(path).filename()) + " (it needs " + kRomNeeded + ")",
+		        8000000000ull);
 		return;
 	}
 	const std::string p = absolute(path);
 	edit([&](Config &c) { c.rom = p; });
 	restart_requested = true;
 	message("ROM: " + u8string(u8path(path).filename()));
+}
+
+void App::choose_rom()
+{
+	if (choosing)
+		return;
+	choosing = true;
+	static const SDL_DialogFileFilter filters[] = { { "Neo Geo Pocket Color ROM", "ngc;ngp;npc" }, { "All files", "*" } };
+	SDL_ShowOpenFileDialog(
+	    [](void *ud, const char *const *files, int) {
+		    App &app = *static_cast<App *>(ud);
+		    std::lock_guard<std::mutex> lock(app.chosen_mutex);
+		    // nullptr: the dialog failed; an empty list: cancelled. Either way the
+		    // main loop clears `choosing`; "?" marks a failure to report.
+		    app.chosen_rom = !files ? "?" : files[0] ? files[0] : "";
+		    if (app.chosen_rom.empty())
+			    app.chosen_rom = "-";
+	    },
+	    this, win, filters, 2, nullptr, false);
+}
+
+void App::take_chosen_rom()
+{
+	std::string path;
+	{
+		std::lock_guard<std::mutex> lock(chosen_mutex);
+		path.swap(chosen_rom);
+	}
+	if (path.empty())
+		return;
+	choosing = false;
+	if (path == "?")
+		message(std::string("cannot open a file dialog: ") + SDL_GetError() + " (drop the ROM on the window instead)");
+	else if (path != "-")
+		handle_drop(path);
 }
 
 void App::open_menu(bool open)
@@ -981,7 +1029,7 @@ void App::draw()
 			y += 10;
 		}
 		SDL_SetRenderDrawColor(ren, 160, 160, 160, 255);
-		SDL_RenderDebugText(ren, 8, y + 10, "Settings: F1    Quit: close the window");
+		SDL_RenderDebugText(ren, 8, y + 10, "Choose the ROM: O    Settings: F1    Quit: close the window");
 		SDL_SetRenderScale(ren, 1, 1);
 	}
 	ov.draw(ren, now());
@@ -1061,6 +1109,15 @@ int App::run()
 				handle_drop(ev.drop.data);
 				continue;
 			}
+			// No game running (no ROM yet, or the wrong one): O, Enter or a click
+			// opens the file dialog.
+			if (!session && !ov.open &&
+			    ((ev.type == SDL_EVENT_KEY_DOWN && !ev.key.repeat && !(ev.key.mod & SDL_KMOD_ALT) &&
+			      (ev.key.scancode == SDL_SCANCODE_O || ev.key.scancode == SDL_SCANCODE_RETURN)) ||
+			     ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN)) {
+				choose_rom();
+				continue;
+			}
 			const std::string hp = input.handle_event(ev);
 			if (!hp.empty()) {
 				message(hp);
@@ -1086,6 +1143,7 @@ int App::run()
 					edit([&](Config &c) { c.fullscreen = !c.fullscreen; });
 			}
 		}
+		take_chosen_rom();
 		if (restart_requested) {
 			restart_requested = false;
 			end_session();

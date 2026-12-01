@@ -10,13 +10,25 @@ Color, SNK, 2001) for Windows, Linux and macOS, built from your own cartridge im
   <img src="docs/game-en-2.png" alt="Card battle, in English" width="48%">
 </p>
 
-At build time the game's TLCS-900/H machine code is translated into C++ (static
-recompilation) and compiled into a normal program, `cf2`. It plays like the original, with
+The game's TLCS-900/H machine code is translated into C++ (static recompilation,
+committed in `src/recompiled/`) and compiled into a normal program, `cf2`. It plays like the original, with
 included English and Korean translations, an upscaling renderer (2x to 8x), saves, gamepad
 support and an in-game settings menu. Parts of the game are being rewritten as readable
 C++, each part checked against the original code.
 
-This repository contains no ROM, BIOS or game code. You need your own cartridge image.
+This repository and its downloads contain no ROM, BIOS or game assets: the graphics,
+text, music and sound come from your own cartridge image, which `cf2` reads when it runs.
+The game's code is included, recompiled to C++ (`src/recompiled/`).
+
+## Download and play
+
+No compiler needed. Download the package for your system from the
+[Releases](https://github.com/cthedark/svc-cf2-decomp/releases) page: Windows (x64), macOS (Apple silicon) or Linux
+(x64, arm64). Builds of every commit are also attached to each run on the Actions tab.
+Unpack it and start `bin/cf2` (`bin\cf2.exe` on Windows). On macOS the program is not
+signed: first run `xattr -dr com.apple.quarantine .` in the unpacked folder. Then drop
+your ROM (below) on the window, or press O to choose it. The package's `README.txt` has
+the rest.
 
 ## What you need
 
@@ -29,21 +41,23 @@ This repository contains no ROM, BIOS or game code. You need your own cartridge 
   | SHA-1 | `2c4fc8594f8ba2bf39e62fe8bcb79fc2df5a83b6` |
 
   Put it in `rom/` (git-ignored). No BIOS is needed: the console's BIOS is emulated.
-- **A C++20 compiler, CMake 3.20+ (3.24+ to download SDL3 automatically), Python 3** for
+- **To build from source: a C++20 compiler, CMake 3.20+ (3.24+ to download SDL3 automatically), Python 3** for
   the checks and tools (Pillow and numpy only for the art tools).
 - **SDL3** for the game window. If it is not installed, CMake downloads and builds it.
 
 ## Build and play
 
-The build reads your ROM, writes about 28 MB of generated C++ into the build folder and
-compiles it (a few minutes the first time). The generated code and the finished `cf2`
-contain code derived from your ROM: keep them to yourself.
+The build compiles the game's recompiled code from `src/recompiled/` (about 29 MB of
+C++, a few minutes the first time). No ROM is needed to build, only to play. With
+`-DCF2_ROM="rom/<your rom>.ngc"` the build regenerates that code from the ROM instead and
+checks it against `src/recompiled/` (needed only after changing `config/` or
+`src/game/hooks.txt`; see `docs/building.md`).
 
 **macOS** (Homebrew):
 
 ```
 brew install cmake sdl3
-cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew -DCF2_ROM="rom/<your rom>.ngc"
+cmake -S . -B build -DCMAKE_PREFIX_PATH=/opt/homebrew
 cmake --build build -j8
 ./build/cf2
 ```
@@ -54,7 +68,7 @@ cmake --build build -j8
 sudo apt-get install build-essential cmake ninja-build python3 libasound2-dev libpulse-dev \
   libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
   libxkbcommon-dev libwayland-dev libegl-dev libgl-dev
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCF2_ROM="rom/<your rom>.ngc"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/cf2
 ```

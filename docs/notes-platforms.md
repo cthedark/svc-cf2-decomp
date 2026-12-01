@@ -446,3 +446,20 @@ Linux (`ubuntu-24.04-arm`).
 - MSVC with the ROM: the game's generated code, `cf2.exe`, the lockstep scripts, and
   the `/STACK` option under `cf2-hires-check`.
 - clang-cl; Linux on a real desktop; gamepads on macOS and Linux; Windows on arm64.
+
+## 2026-12-01: the recompiled code committed (src/recompiled); ROM-free cf2 builds
+
+- `src/recompiled/` (48 units, table, header, summary; 29.5 MB) was written by a
+  `cf2-recomp` built with Linux GCC (g++ directly, no CMake) from the current tree. Before
+  the header line changed, its output was byte-identical, after line ends, to the files
+  the Windows MinGW GCC 16 build wrote on 2026-11-24 (51 of 51). Confidence: confirmed.
+- Windows, MSYS2 UCRT64 GCC 16.2, with the ROM (`tools/windows/build.cmd`): the build
+  regenerated the code with the Windows `cf2-recomp` and ctest `recompiled_current`
+  passed (the committed Linux-made copy matches), 74/74 tests, `LOCKSTEP OK` on
+  `story_duel` and `deck_save`; `cf2.exe` played. Confidence: confirmed (user run).
+- Linux x86-64 GCC (cloud container, no ROM): configure and build from `src/recompiled`
+  (449 steps, about 10 minutes on 2 cores), 73/73 tests; headless `cf2` without a ROM
+  shows the drop / "press O" prompt and refuses a wrong file; the CI package layout
+  (`bin/cf2`, `share/cf2`) finds its data. Confidence: confirmed.
+- Not run yet: MSVC compiling the full generated code (the first CI run will be), the
+  packages on a clean Windows, macOS or Linux machine, the file dialog on each OS.
