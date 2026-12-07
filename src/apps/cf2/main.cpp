@@ -29,6 +29,10 @@
 // more, pack text is drawn from the language's hi-res fonts (its "hires_fonts",
 // by default third_party/cf2hi16); this turns the hi-res renderer on by itself.
 // --no-hires-text keeps the native glyphs.
+// Shaders (docs/playing.md, "Shaders"): --shader NAME runs a RetroArch GLSL shader
+// (CRT, LCD, scanlines) on the picture as it is scaled to the window; it needs
+// SDL's OpenGL renderer, which cf2 switches to when a shader is chosen. Bundled
+// shaders are in third_party/shaders/; the player's own go in <home>/shaders/.
 //
 // Timing: the game runs at the console's 59.95 frames per second by the wall
 // clock, whatever the display's refresh rate or VSync; the pad is read once per
@@ -43,7 +47,9 @@
 #include "input.h"
 #include "overlay.h"
 #include "pacer.h"
+#include "postfx.h"
 #include "savefile.h"
+#include "shader.h"
 
 #include "game/l10n.h"
 #include "gfx/override.h"
@@ -224,6 +230,30 @@ std::vector<LangChoice> list_languages(const Paths &p, const std::string &curren
 	if (!std::any_of(out.begin(), out.end(), [&](const LangChoice &c) { return c.id == current; }))
 		out.push_back({ current, u8string(u8path(current).filename()) });
 	return out;
+}
+
+// Shader folders: the player's own (<home>/shaders) first, then the bundled ones.
+std::vector<std::string> shader_dirs(const Paths &p)
+{
+	std::vector<std::string> d = { u8string(u8path(p.home) / "shaders") };
+	for (const std::string &x : p.data)
+		d.push_back(u8string(u8path(x) / "third_party" / "shaders"));
+	return d;
+}
+
+// The file of a shader setting (a name or a path); "" with *err when not found.
+std::string resolve_shader(const Paths &p, const std::string &shader, std::string *err)
+{
+	std::error_code ec;
+	const std::string ext = u8string(u8path(shader).extension());
+	if ((ext == ".glsl" || ext == ".glslp") && fs::exists(u8path(shader), ec))
+		return shader;
+	for (const ShaderChoice &c : list_shaders(shader_dirs(p)))
+		if (c.name == shader)
+			return c.path;
+	*err = "shader '" + shader + "' not found (looked in " + u8string(u8path(p.home) / "shaders") +
+	       " and third_party/shaders in the data folders)";
+	return "";
 }
 
 // The cartridge this build needs, for messages (src/recompiled/README.md).
@@ -539,7 +569,10 @@ private:
 	int window_scale = 0;
 	Input input;
 	Overlay ov;
-	enum class Page { Main, Keys, Pad } page = Page::Main;
+	enum class Page { Main, Keys, Pad, Shader } page = Page::Main;
+	PostFx fx;                 // the picture shader, when one is chosen and works
+	std::string fx_loaded;     // the shader file fx holds ("" = none)
+	std::string fx_failed;     // the shader setting that failed (not retried until it changes)
 	int capture = -1;  // a Button being bound (keys or pad page), -1 = none
 	std::unique_ptr<Session> session;
 	std::string session_error;
@@ -561,6 +594,9 @@ private:
 	void finish_game_save();
 	void apply_window();
 	void apply_audio();
+	void apply_shader();
+	bool make_renderer(bool opengl);
+	float shader_value(const ShaderParam &p) const;
 	void edit(const std::function<void(Config &)> &f);
 	void save_settings();
 	bool restart_pending() const { return session && session_key(cfg) != session->key; }
@@ -598,6 +634,7 @@ void App::edit(const std::function<void(Config &)> &f)
 	// live: scale/filter (unless the hi-res text needs a restart for it)
 	if (session && !restart_pending())
 		session->set_video(cfg);
+	apply_shader();
 	build_menu();
 }
 
@@ -616,6 +653,94 @@ void App::apply_window()
 		if (cfg.vsync && !vsync_on)
 			log(std::string("VSync not available: ") + SDL_GetError());
 	}
+}
+
+// The renderer: SDL's default, or its OpenGL one (for shaders). Textures and the
+// shader's GL objects belong to the old renderer and go with it.
+bool App::make_renderer(bool opengl)
+{
+	if (ren) {
+		fx.detach();
+		fx_loaded.clear();
+		if (tex)
+			SDL_DestroyTexture(tex);
+		tex = nullptr;
+		tex_w = tex_h = 0;
+		SDL_DestroyRenderer(ren);
+		ren = nullptr;
+	}
+	if (opengl) {
+		ren = SDL_CreateRenderer(win, "opengl");
+		if (!ren)
+			log(std::string("no OpenGL renderer: ") + SDL_GetError());
+	}
+	if (!ren)
+		ren = SDL_CreateRenderer(win, nullptr);
+	if (!ren) {
+		std::fprintf(stderr, "SDL_CreateRenderer: %s\n", SDL_GetError());
+		return false;
+	}
+	log(std::string("renderer: ") + SDL_GetRendererName(ren));
+	vsync_on = !cfg.vsync;  // force apply_window to set it
+	apply_window();
+	return true;
+}
+
+float App::shader_value(const ShaderParam &p) const
+{
+	auto it = cfg.shader_params.find(shader_param_key(fx.shader().name, p.name));
+	return it != cfg.shader_params.end() ? std::clamp(it->second, std::min(p.min, p.max), std::max(p.min, p.max))
+	                                      : fx.shader().default_value(p);
+}
+
+// Loads the chosen shader (switching to the OpenGL renderer for it) and sets
+// its parameters. A shader that fails is reported once and the picture is
+// drawn without it.
+void App::apply_shader()
+{
+	if (cfg.shader == "none" || cfg.shader.empty()) {
+		if (fx.ready())
+			log("shader: none");
+		fx.unload();
+		fx_loaded.clear();
+		fx_failed.clear();
+		return;
+	}
+	if (cfg.shader == fx_failed)
+		return;
+	auto fail = [&](const std::string &e) {
+		fx_failed = cfg.shader;
+		fx.unload();
+		fx_loaded.clear();
+		message("shader " + cfg.shader + ": " + e);
+	};
+	std::string err;
+	const std::string path = resolve_shader(paths, cfg.shader, &err);
+	if (path.empty())
+		return fail(err);
+	fx_failed.clear();
+	if (path != fx_loaded) {
+		Shader s;
+		if (!load_shader(path, &s, &err))
+			return fail(err);
+		if (!fx.attached()) {
+			if (std::string(SDL_GetRendererName(ren)) != "opengl" && !make_renderer(true)) {
+				quit = true;
+				return;
+			}
+			if (!fx.attach(ren, &err))
+				return fail(err);
+			log("shaders: " + fx.gl_info());
+		}
+		if (!fx.load(s, &err)) {
+			log(err);
+			return fail("does not compile (the log has the details)");
+		}
+		fx_loaded = path;
+		log("shader: " + path + " (" + std::to_string(s.params.size()) + " parameters)");
+	}
+	for (const ShaderParam &p : fx.shader().params)
+		fx.set_param(p.name, shader_value(p));
 }
 
 void App::apply_audio()
@@ -815,6 +940,65 @@ void App::build_menu()
 		ov.fix_selection();
 		return;
 	}
+	if (page == Page::Shader) {
+		ov.title = "Shader: " + fx.shader().name;
+		if (!fx.ready())
+			ov.items.push_back({ "(no shader is running)", "", nullptr, nullptr, true });
+		const std::string sh = fx.shader().name;
+		for (const ShaderParam &p : fx.ready() ? fx.shader().params : std::vector<ShaderParam>{}) {
+			char buf[32];
+			std::snprintf(buf, sizeof buf, "%g", double(shader_value(p)));
+			// labels fit before the value column (23 characters): spaces collapsed,
+			// "[...]" notes dropped when too long, then cut
+			auto squeeze = [](const std::string &in) {
+				std::string o;
+				for (char c : in)
+					if (c != ' ' || (!o.empty() && o.back() != ' '))
+						o += c;
+				while (!o.empty() && o.back() == ' ')
+					o.pop_back();
+				return o;
+			};
+			std::string label = squeeze(p.label);
+			if (label.size() > 23) {
+				std::string t;
+				int depth = 0;
+				for (char c : label) {
+					depth += c == '[' ? 1 : 0;
+					if (depth == 0)
+						t += c;
+					depth -= c == ']' && depth > 0 ? 1 : 0;
+				}
+				if (!squeeze(t).empty())
+					label = squeeze(t);
+			}
+			if (label.size() > 23)
+				label = label.substr(0, 22) + ".";
+			ov.items.push_back({ label, buf, [this, p, sh](int d) {
+				                    const float step = p.step > 0 ? p.step : (p.max - p.min) / 20;
+				                    float v = shader_value(p) + float(d) * step;
+				                    v = std::clamp(v, std::min(p.min, p.max), std::max(p.min, p.max));
+				                    if (step > 0)  // keep values on the steps (no 0.30000001)
+					                    v = p.min + std::round((v - p.min) / step) * step;
+				                    v = float(std::round(double(v) * 1e5) / 1e5);
+				                    edit([&](Config &c) { c.shader_params[shader_param_key(sh, p.name)] = v; });
+			                    } });
+		}
+		ov.items.push_back({ "Reset to defaults", "", nullptr, [this, sh] {
+			                    edit([&](Config &c) {
+				                    for (auto it = c.shader_params.begin(); it != c.shader_params.end();)
+					                    it = it->first.rfind(sh + ".", 0) == 0 ? c.shader_params.erase(it) : std::next(it);
+			                    });
+		                    } });
+		ov.items.push_back({ "Back", "", nullptr, [this] {
+			                    page = Page::Main;
+			                    ov.selected = 0;
+			                    build_menu();
+		                    } });
+		ov.footer = "Left/Right: change   Esc/B: back";
+		ov.fix_selection();
+		return;
+	}
 	ov.title = "Card Fighters 2 - menu (game paused)";
 	ov.items.push_back({ "Resume", "", nullptr, [this] { open_menu(false); } });
 	// always second, so the items below do not move when a change becomes pending
@@ -844,6 +1028,26 @@ void App::build_menu()
 		                    const std::string f = cycle<std::string>({ "none", "nearest", "epx" }, cfg.filter, d);
 		                    edit([&](Config &c) { c.filter = f; });
 	                    } });
+	{
+		std::vector<std::string> names = { "none" };
+		for (const ShaderChoice &c : list_shaders(shader_dirs(paths)))
+			names.push_back(c.name);
+		if (std::find(names.begin(), names.end(), cfg.shader) == names.end())
+			names.push_back(cfg.shader);  // a file given by path
+		std::string label = cfg.shader;
+		if (label != "none" && cfg.shader == fx_failed)
+			label += " (failed)";
+		ov.items.push_back({ "Shader", label, [this, names](int d) {
+			                    const std::string next = cycle(names, cfg.shader, d);
+			                    edit([&](Config &c) { c.shader = next; });
+		                    } });
+		if (fx.ready() && !fx.shader().params.empty())
+			ov.items.push_back({ "Shader settings...", "", nullptr, [this] {
+				                    page = Page::Shader;
+				                    ov.selected = 0;
+				                    build_menu();
+			                    } });
+	}
 	ov.items.push_back({ "Smooth layer edges", onoff(cfg.edges), [this](int) { edit([&](Config &c) { c.edges = !c.edges; }); } });
 	ov.items.push_back({ "Fit to window", cfg.fit, [this](int) {
 		                    edit([&](Config &c) { c.fit = c.fit == "integer" ? "aspect" : "integer"; });
@@ -990,14 +1194,6 @@ void App::draw()
 	if (session) {
 		int pw = 0, ph = 0;
 		const uint32_t *px = session->picture(&pw, &ph);
-		if (!tex || pw != tex_w || ph != tex_h) {
-			if (tex)
-				SDL_DestroyTexture(tex);
-			tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, pw, ph);
-			tex_w = pw;
-			tex_h = ph;
-		}
-		SDL_UpdateTexture(tex, nullptr, px, pw * 4);
 		// where the picture goes: whole multiples of the console's 160x152, or the
 		// largest 160:152 rectangle
 		float dw, dh;
@@ -1010,11 +1206,22 @@ void App::draw()
 			dw = std::floor(k * ngpc::kScreenW);
 			dh = std::floor(k * ngpc::kScreenH);
 		}
-		// nearest when each texture pixel covers whole screen pixels, else linear
-		const bool whole = int(dw) % tex_w == 0 && int(dh) % tex_h == 0;
-		SDL_SetTextureScaleMode(tex, whole ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
 		const SDL_FRect dst{ std::floor((float(ow) - dw) / 2), std::floor((float(oh) - dh) / 2), dw, dh };
-		SDL_RenderTexture(ren, tex, nullptr, &dst);
+		// through the shader, when one runs; else SDL scales the picture
+		if (!fx.ready() || !fx.draw(px, pw, ph, int(dst.x), int(dst.y), int(dw), int(dh), oh, uint64_t(frame_count))) {
+			if (!tex || pw != tex_w || ph != tex_h) {
+				if (tex)
+					SDL_DestroyTexture(tex);
+				tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, pw, ph);
+				tex_w = pw;
+				tex_h = ph;
+			}
+			SDL_UpdateTexture(tex, nullptr, px, pw * 4);
+			// nearest when each texture pixel covers whole screen pixels, else linear
+			const bool whole = int(dw) % tex_w == 0 && int(dh) % tex_h == 0;
+			SDL_SetTextureScaleMode(tex, whole ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
+			SDL_RenderTexture(ren, tex, nullptr, &dst);
+		}
 	} else {
 		const float s = std::max(1.0f, std::floor(float(ow) / 360.0f));
 		SDL_SetRenderScale(ren, s, s);
@@ -1072,11 +1279,16 @@ int App::run()
 	}
 	if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD))
 		log(std::string("no gamepad support: ") + SDL_GetError());
-	if (!SDL_CreateWindowAndRenderer("Card Fighters 2", ngpc::kScreenW * cfg.scale, ngpc::kScreenH * cfg.scale,
-	                                 SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &win, &ren)) {
-		std::fprintf(stderr, "SDL_CreateWindowAndRenderer: %s\n", SDL_GetError());
+	// with a shader chosen, an OpenGL window and renderer from the start
+	const bool want_gl = !cfg.shader.empty() && cfg.shader != "none";
+	win = SDL_CreateWindow("Card Fighters 2", ngpc::kScreenW * cfg.scale, ngpc::kScreenH * cfg.scale,
+	                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (want_gl ? SDL_WINDOW_OPENGL : 0));
+	if (!win) {
+		std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
 		return 1;
 	}
+	if (!make_renderer(want_gl))
+		return 1;
 	for (const std::string &w : input.set_bindings(cfg))
 		message(w);
 	input.open_present_gamepads();
@@ -1086,8 +1298,8 @@ int App::run()
 		SDL_ResumeAudioStreamDevice(audio);
 	else
 		log(std::string("no audio: ") + SDL_GetError());
-	vsync_on = !cfg.vsync;  // force apply_window to set it
 	apply_window();
+	apply_shader();
 	if (const SDL_DisplayMode *dm = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win)))
 		log("display " + std::to_string(dm->w) + "x" + std::to_string(dm->h) + " at " + std::to_string(dm->refresh_rate) +
 		    " Hz, VSync " + (vsync_on ? "on" : "off") + ", video driver " + SDL_GetCurrentVideoDriver());
@@ -1251,6 +1463,7 @@ int App::run()
 		log("audio rate control: ratio " + std::to_string(drc_min) + " - " + std::to_string(drc_max) + ", " +
 		    std::to_string(pacer.resyncs) + " clock resyncs");
 	SDL_DestroyAudioStream(audio);
+	fx.detach();
 	if (tex)
 		SDL_DestroyTexture(tex);
 	SDL_DestroyRenderer(ren);

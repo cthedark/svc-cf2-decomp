@@ -12,13 +12,40 @@ Color, SNK, 2001) for Windows, Linux and macOS, built from your own cartridge im
 
 The game's TLCS-900/H machine code is translated into C++ (static recompilation,
 committed in `src/recompiled/`) and compiled into a normal program, `cf2`. It plays like the original, with
-included English and Korean translations, an upscaling renderer (2x to 8x), saves, gamepad
+included English and Korean translations, an upscaling renderer (2x to 8x), CRT/LCD/scanline shaders, saves, gamepad
 support and an in-game settings menu. Parts of the game are being rewritten as readable
 C++, each part checked against the original code.
 
 This repository and its downloads contain no ROM, BIOS or game assets: the graphics,
 text, music and sound come from your own cartridge image, which `cf2` reads when it runs.
 The game's code is included, recompiled to C++ (`src/recompiled/`).
+
+## Improvements over the original
+
+The original is a Japanese handheld game drawn at 160x152. `cf2` keeps the game as it was
+and adds these, each optional and switchable in the in-game menu (F1):
+
+- **Translations.** English and Korean are included: the text, and the lettering the game
+  draws as pictures (screenshots above). At scale 2 or more the text uses a sharper 16-pixel
+  font. A new language is a JSON file plus picture packs (`docs/l10n.md`).
+- **Upscaling, 2x to 8x.** The hi-res renderer redraws every frame at the chosen scale
+  from the video chip's state, line by line, so mid-frame effects stay right. Filter `epx`
+  smooths edges, "Smooth layer edges" also smooths where layers meet, and hi-res art packs
+  swap in upscaled art (`docs/upscale.md`).
+
+  <p align="center"><img src="docs/upscale-filters.png" alt="The title logo at 4x: native, epx, and epx with smoothed layer edges" width="100%"></p>
+
+- **Shaders.** CRT, LCD and scanline looks from RetroArch's open-source shaders:
+  `crt-hyllian`, `crt-lottes`, `lcd3x`, `dot` and `scanlines-sine-abs` are bundled, each
+  with its own settings in the menu, and more single-pass GLSL shaders can be added
+  (`docs/playing.md`, "Shaders").
+
+  <p align="center"><img src="docs/shaders.png" alt="The title logo at 4x without a shader and with each bundled shader" width="100%"></p>
+
+- **Playing on a PC.** Any window size or fullscreen (whole-pixel or as-large-as-fits),
+  keyboard and gamepads with rebinding, fast-forward (hold Tab), and saves written so that
+  a crash never corrupts them. The game runs at the console's 59.95 frames per second on
+  any display.
 
 ## Download and play
 

@@ -52,7 +52,9 @@ Playing
     Menu         F1 or Esc      Back / Guide
 
 The menu (F1) sets the language (Japanese, English, Korean), the window size and
-filter, fullscreen, volume and the key and gamepad bindings. Saves are written to
-your user folder (the menu's "Open the save folder" shows where).
+filter, a CRT, LCD or scanline shader, fullscreen, volume and the key and gamepad
+bindings. Saves are written to your user folder (the menu's "Open the save folder"
+shows where).
 
-Everything else: share/doc/cf2/playing.md.
+Everything else: share/doc/cf2/playing.md. The bundled shaders and their licences
+are in share/cf2/third_party/shaders/.
