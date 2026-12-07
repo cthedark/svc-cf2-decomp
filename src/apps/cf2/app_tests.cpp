@@ -4,6 +4,7 @@
 #include "fileutil.h"
 #include "pacer.h"
 #include "savefile.h"
+#include "shader.h"
 
 #include "../../../tests/test.h"
 
@@ -41,6 +42,9 @@ TEST_SUITE(app_config)
 	c.readable_code = true;
 	c.hires_text = false;
 	c.edges = true;
+	c.shader = "crt-hyllian";
+	c.shader_params["crt-hyllian.MASK_INTENSITY"] = 0.25f;
+	c.shader_params["lcd3x.brighten_lcd"] = 6;
 	c.bios_lang = "en";
 	c.keys[Button::A] = { "Space", "Z" };
 	c.pad[Button::Menu] = {};
@@ -208,4 +212,78 @@ TEST_SUITE(app_crc)
 {
 	const uint8_t s[] = { '1', '2', '3', '4', '5', '6', '7', '8', '9' };
 	CHECK_EQ(crc32(s, 9), 0xCBF43926u);  // the standard check value
+}
+
+TEST_SUITE(app_shader)
+{
+	// settings: shader names and parameters
+	{
+		Config c;
+		std::vector<std::string> w;
+		parse_ini("shader = dot\nshader_param.dot.gamma = 2.2\nshader_param.nodot = 1\nshader_param.dot.blend = x\n", c, &w);
+		CHECK(c.shader == "dot");
+		CHECK_EQ(c.shader_params.size(), size_t(1));
+		CHECK(c.shader_params["dot.gamma"] == 2.2f);
+		CHECK_EQ(w.size(), size_t(2));
+		parse_ini("shader =\n", c, &w);
+		CHECK(c.shader == "none");
+	}
+	// #pragma parameter lines
+	const std::string src = "/* header */\n"
+	                        "#version 120\n"
+	                        "#pragma parameter MASK \"Mask strength\" 0.5 0.0 1.0 0.1\n"
+	                        "  #pragma parameter  gamma \"Gamma\" 2.4 1 5\n"
+	                        "#pragma parameter bad \"no numbers\"\n"
+	                        "#pragma parameter MASK \"again\" 1 1 1 1\n"
+	                        "#if defined(VERTEX)\nvoid main() {}\n#elif defined(FRAGMENT)\nvoid main() {}\n#endif\n";
+	const auto ps = parse_shader_params(src);
+	CHECK_EQ(ps.size(), size_t(2));
+	if (ps.size() == 2) {
+		CHECK(ps[0].name == "MASK" && ps[0].label == "Mask strength");
+		CHECK(ps[0].def == 0.5f && ps[0].min == 0.0f && ps[0].max == 1.0f && ps[0].step == 0.1f);
+		CHECK(ps[1].name == "gamma" && ps[1].step == 0.0f);
+	}
+	// stage sources: defines right after #version, or a #version first
+	const std::string v = shader_stage_source(src, true);
+	CHECK(v.find("#version 120\n#define VERTEX\n#define PARAMETER_UNIFORM\n") != std::string::npos);
+	CHECK(v.find("/* header */") == 0);
+	const std::string f = shader_stage_source("void main() {}\n", false);
+	CHECK(f.rfind("#version 120\n#define FRAGMENT\n#define PARAMETER_UNIFORM\n", 0) == 0);
+
+	// files: a .glsl, a one-pass preset, a multi-pass preset, listing
+	const fs::path dir = u8path(scratch("shaders"));
+	std::error_code ec;
+	fs::remove_all(dir, ec);
+	fs::create_directories(dir / "sub", ec);
+	std::string e;
+	CHECK(write_file_atomic(u8string(dir / "sub" / "crt.glsl"), src.data(), src.size(), &e));
+	const std::string preset = "shaders = 1\nshader0 = \"sub/crt.glsl\"\nfilter_linear0 = true # smooth\nMASK = 0.2\nnot_a_param = 3\n";
+	CHECK(write_file_atomic(u8string(dir / "soft.glslp"), preset.data(), preset.size(), &e));
+	const std::string two = "shaders = 2\nshader0 = sub/crt.glsl\nshader1 = sub/crt.glsl\n";
+	CHECK(write_file_atomic(u8string(dir / "two.glslp"), two.data(), two.size(), &e));
+	const std::string slang = "#version 450\n#pragma stage vertex\n";
+	CHECK(write_file_atomic(u8string(dir / "sub" / "vk.glsl"), slang.data(), slang.size(), &e));
+
+	Shader s;
+	CHECK(load_shader(u8string(dir / "sub" / "crt.glsl"), &s, &e));
+	CHECK(s.name == "crt" && !s.linear && s.params.size() == 2 && s.preset.empty());
+	CHECK(s.fragment.find("#define FRAGMENT") != std::string::npos);
+	CHECK(load_shader(u8string(dir / "soft.glslp"), &s, &e));
+	CHECK(s.name == "soft" && s.linear);
+	CHECK_EQ(s.preset.size(), size_t(1));  // not_a_param is not one of the shader's
+	if (!s.params.empty())
+		CHECK(s.default_value(s.params[0]) == 0.2f);
+	e.clear();
+	CHECK(!load_shader(u8string(dir / "two.glslp"), &s, &e));
+	CHECK(e.find("2 passes") != std::string::npos);
+	CHECK(!load_shader(u8string(dir / "sub" / "vk.glsl"), &s, &e));
+	CHECK(!load_shader(u8string(dir / "missing.glsl"), &s, &e));
+
+	// listing: names from every folder, the first folder's wins
+	const auto list = list_shaders({ u8string(dir), u8string(dir / "sub"), u8string(dir / "nowhere") });
+	std::vector<std::string> names;
+	for (const ShaderChoice &c : list)
+		names.push_back(c.name);
+	CHECK((names == std::vector<std::string>{ "crt", "soft", "two", "vk" }));
+	fs::remove_all(dir, ec);
 }

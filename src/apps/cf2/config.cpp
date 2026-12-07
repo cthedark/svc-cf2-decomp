@@ -4,6 +4,8 @@
 #include "fileutil.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <sstream>
 
@@ -100,6 +102,17 @@ std::string set_value(Config &c, const std::string &key, const std::string &v)
 		if (v != "none" && v != "nearest" && v != "epx")
 			return "filter: none, nearest or epx";
 		c.filter = v;
+	} else if (key == "shader") {
+		c.shader = v.empty() ? "none" : v;
+	} else if (key.rfind("shader_param.", 0) == 0) {
+		const std::string k = key.substr(13);
+		char *end = nullptr;
+		const float f = std::strtof(v.c_str(), &end);
+		if (k.find('.') == std::string::npos || k.front() == '.' || k.back() == '.')
+			return "shader_param.SHADER.PARAMETER = number";
+		if (v.empty() || *end || !std::isfinite(f))
+			return "shader_param: a number";
+		c.shader_params[k] = f;
 	} else if (key == "fit") {
 		if (v != "integer" && v != "aspect")
 			return "fit: integer or aspect";
@@ -207,6 +220,12 @@ std::string write_ini(const Config &c)
 		put(p.on ? "hires" : "hires_off", p.path);
 	put("scale", std::to_string(c.scale));
 	put("filter", c.filter);
+	put("shader", c.shader);
+	for (const auto &[k, v] : c.shader_params) {
+		char buf[32];
+		std::snprintf(buf, sizeof buf, "%g", double(v));
+		put("shader_param." + k, buf);
+	}
 	put("fullscreen", c.fullscreen ? "on" : "off");
 	put("fit", c.fit);
 	put("vsync", c.vsync ? "on" : "off");
@@ -254,6 +273,7 @@ ArgResult apply_arg(Config &c, ArgState &st, int argc, char **argv, int i)
 	static const Map kValue[] = {
 		{ "--rom", "rom" },       { "--lang", "lang" },     { "--scale", "scale" },
 		{ "--filter", "filter" }, { "--fit", "fit" },       { "--volume", "volume" },
+		{ "--shader", "shader" },
 		{ "--bios-lang", "bios_lang" },
 	};
 	for (const Map &m : kValue) {
@@ -317,6 +337,8 @@ std::string settings_usage()
 	       "  --gfx PACK, --hires PACK   graphics / hi-res packs (repeat for more)\n"
 	       "  --scale N                  1-8: window size and hi-res scale\n"
 	       "  --filter none|nearest|epx  none = native 160x152 picture\n"
+	       "  --shader none|NAME|FILE    picture shader: crt-hyllian, crt-lottes, lcd3x, dot,\n"
+	       "                             scanlines-sine-abs, or a RetroArch .glsl/.glslp file\n"
 	       "  --fit integer|aspect       --fullscreen | --windowed   --vsync | --no-vsync\n"
 	       "  --volume 0-100             --bios-lang ja|en\n"
 	       "  --readable | --original    readable game routines on/off (on with a language)\n"

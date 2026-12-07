@@ -111,6 +111,8 @@ Left/Right change, Enter (A) selects, Esc (B) goes back.
 | Language * | the ROM's Japanese, or a language file from `lang/` | restart |
 | Scale | window size (1x-8x of 160x152) and the hi-res render size | now |
 | Filter | `none` = the console's picture, enlarged; `nearest` / `epx` = drawn by the hi-res renderer (epx smooths edges) | now |
+| Shader | `none`, or a picture shader: CRT, LCD or scanlines (see [Shaders](#shaders)) | now |
+| Shader settings... | the shader's own settings (scanline strength, mask, gamma...); "Reset to defaults" | now |
 | Fit to window | `integer` = whole multiples only (sharpest); `aspect` = as large as fits | now |
 | Fullscreen, VSync | | now |
 | Volume | 0-100% | now |
@@ -137,6 +139,8 @@ gfx = /path/to/pack      # graphics packs (repeat the line); gfx_off = keeps one
 hires = /path/to/pack    # hi-res packs; hires_off = ...
 scale = 4                # 1-8
 filter = none            # none | nearest | epx
+shader = none            # none | crt-hyllian | crt-lottes | lcd3x | dot | scanlines-sine-abs | NAME | a .glsl/.glslp path
+shader_param.crt-hyllian.MASK_INTENSITY = 0.3   # a shader setting (Menu > Shader settings writes these)
 fit = integer            # integer | aspect
 fullscreen = off
 vsync = on
@@ -151,11 +155,50 @@ pad.a = a                # SDL gamepad button names
 Command-line options override the file for one run (the ROM is remembered):
 `--rom PATH`, `--lang ja|CODE|FILE.json`, `--gfx PACK`, `--hires PACK` (repeat; they
 replace the file's list for this run), `--scale N`, `--filter none|nearest|epx`,
+`--shader none|NAME|FILE`,
 `--fit integer|aspect`, `--fullscreen`/`--windowed`, `--vsync`/`--no-vsync`,
 `--volume N`, `--bios-lang ja|en`, `--readable`/`--original`,
 `--hires-text`/`--no-hires-text`. Others: `--home DIR` (use DIR instead of the per-user
 folder, for example a portable folder on a USB stick; also `CF2_HOME`), `--save PATH`
 (use this save file), `--no-save`, `--paths` (print where things are), `--help`.
+
+## Shaders
+
+A shader redraws the picture as it is enlarged to the window, to look like the
+screens these games were made for. Choose one in Menu > Shader (or `--shader NAME`);
+Menu > Shader settings changes its look while the game runs. Bundled
+(third_party/shaders/, from RetroArch's
+[glsl-shaders](https://github.com/libretro/glsl-shaders); MIT or public domain):
+
+| Shader | Looks like |
+|---|---|
+| `crt-hyllian` | a CRT: scanlines that thicken in bright areas, a phosphor mask (Shader settings > PHOSPHOR LAYOUT picks the mask) |
+| `crt-lottes` | an arcade CRT: curved glass, shadow mask, glow |
+| `lcd3x` | an LCD: red/green/blue subpixels and the gaps between pixels |
+| `dot` | a handheld LCD: round dots, softly lit |
+| `scanlines-sine-abs` | dark lines between the picture's lines, nothing else |
+
+Tips:
+
+- Shaders look their best with a large picture: Fit `integer` at 4x or more, or
+  fullscreen. They draw at the window's resolution, so they cost the graphics card,
+  not the game.
+- They work on the picture the game draws, so with Filter `none` they see the
+  console's 160x152 lines. With the hi-res renderer on (Filter `nearest`/`epx`, hi-res
+  packs, or a language's hi-res text) the picture has Scale x more lines, and a CRT's
+  scanlines get that much finer; Scale 2 keeps them close to the console's.
+- Shaders need OpenGL 2.1. Choosing one switches `cf2` to SDL's OpenGL renderer (on
+  Windows SDL normally uses Direct3D); `none` keeps the current renderer until the
+  next start. If OpenGL or the shader fails, a message says so, the log has the
+  details, and the picture is drawn without the shader.
+- More shaders: put single-pass RetroArch **GLSL** shaders (`.glsl`, or a `.glslp`
+  preset with `shaders = 1`) in the `shaders` folder of the per-user folder
+  (`cf2 --paths`); they appear in the menu by file name. Multi-pass presets and slang
+  (`.slang`) shaders are not supported yet. Most of
+  [glsl-shaders](https://github.com/libretro/glsl-shaders) `crt/`, `handheld/` and
+  `scanlines/` single-pass shaders work, for example `zfast_crt`, `crt-pi`, `crt-geom`,
+  `crt-easymode`, `lcd1x`, `zfast_lcd` (those are GPL, which is why they are not
+  bundled).
 
 ## Packs
 
@@ -227,7 +270,11 @@ while you do.
   documentation), or rebind in Menu > Gamepad.
 - **Blurry picture**: set Fit to `integer`, or pick a Scale that fits your window; the
   picture is drawn sharp when it covers whole screen pixels and smoothed otherwise.
-- **Choppy on a slow machine**: set Filter to `none` (the hi-res renderer is off then).
+- **Choppy on a slow machine**: set Filter to `none` (the hi-res renderer is off then),
+  and Shader to `none` or a light one (`scanlines-sine-abs`, `lcd3x`).
+- **"shader ...: does not compile"**: the log has the GLSL compiler's message. Shaders
+  written for OpenGL ES or GLSL 1.30+ may not compile on macOS, which only has OpenGL
+  2.1 for SDL's renderer.
 - **Reset all settings**: quit and delete or rename `cf2.ini`; the save is not touched.
 
 ## Tested where

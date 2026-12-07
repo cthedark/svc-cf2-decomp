@@ -28,6 +28,8 @@ struct Config {
 	std::vector<PackEntry> hires;    // --hires: hi-res packs
 	int scale = 4;                   // 1-8: window size and hi-res render scale
 	std::string filter = "none";     // none (native picture) | nearest | epx
+	std::string shader = "none";     // none | a shader's name (shaders/NAME.glsl[p]) | a .glsl/.glslp file
+	std::map<std::string, float> shader_params;  // "SHADER.PARAM" -> value (shader.h)
 	bool fullscreen = false;
 	std::string fit = "integer";     // integer | aspect
 	bool vsync = true;
